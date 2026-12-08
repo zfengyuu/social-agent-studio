@@ -1,5 +1,10 @@
 # Design system and navigation
-Reference Loha demo layout, not proprietary code or brand. Use shadcn/ui current compatible release, Lucide and Tailwind semantic tokens, light/dark. Desktop sidebar, header, breadcrumbs, list/grid, tabs, detail sheet, dialog, searchable table, calendar, toasts, accessible focus and empty states. Proposed neutral background #FAFAFA, foreground #18181B, border #E4E4E7, primary #2563EB. Verify contrast and typography on target OS. No mocked actions in released modules.
+
+Reference the observed Loha demo layout only; do not copy proprietary code or branding. The F00-02 foundation uses Tailwind CSS v4 with its official Vite plugin, locally editable shadcn/ui base-nova components on Base UI, Lucide icons and semantic CSS variables for light and dark themes. The root `data-theme` attribute selects the palette; the local React theme provider persists the choice in `localStorage` under `social-agent-studio-theme`.
+
+Implemented primitives include sidebar, button, dialog, table, sheet, toast, status badge, alert, empty state, spinner, skeleton, input, separator and tooltip. Focus indicators are visible for keyboard users. The component preview has only local presentation state and makes no social or network writes. Contrast tests cover foreground/background, card foreground/card, muted foreground/muted, primary foreground/primary, destructive/background, sidebar foreground/sidebar and sidebar primary foreground/sidebar primary in both themes at WCAG AA 4.5:1 for text. The strict Tauri `style-src 'self'` policy is preserved: theme and sidebar widths are CSS tokens, with no inline style attributes in project-authored components.
+
+The initial palette is background #FAFAFA, foreground #18181B, border #E4E4E7 and primary #2563EB. Desktop navigation includes a sidebar, header, breadcrumbs, list/grid patterns, tabs, detail sheet, dialog, searchable table, calendar, toasts, accessible focus and empty states. Verify contrast and typography on each supported target OS. No mocked actions in released modules.
 
 | Route | Screen | Main feature |
 |---|---|---|
