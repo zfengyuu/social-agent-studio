@@ -60,10 +60,16 @@
 - [x] Run `cargo fmt --check --manifest-path src-tauri/Cargo.toml`, `cargo test --locked --manifest-path src-tauri/Cargo.toml`, and `cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`.
 - [x] Build the `.app` bundle on macOS 27.2 arm64; verify app-data initialization and document native-window visibility limitations.
 - [x] Run `python3 scripts/track.py --check`, review the full diff/lockfile, ignored local files and staged credential patterns, then regenerate roadmap and mark DONE with evidence.
-- [ ] Commit and push this feature branch, create a PR stacked on F00-03, self-review it, then move to the next eligible feature.
+- [x] Commit and push this feature branch, create a PR stacked on F00-03, and self-review the PR diff.
 
 ## Plan self-review
 
 - Spec coverage: first-launch database, version/path diagnostics, SQLx single writer, foreign keys, WAL, UTC timestamps, failed-migration rollback, upgrade fixture and restart persistence map to Tasks 1–4.
 - Placeholder scan: no credential handling, user-owned domain tables or unresolved access/dependency placeholder; future workspace schema remains with F00-05.
 - Version check: SQLx 0.9.1 is documented for Rust 1.94.0, compatible with the pinned Rust 1.95.0 toolchain; official source references are recorded in ADR-013.
+
+## PR review record
+
+- PR [#4](https://github.com/zfengyuu/social-agent-studio/pull/4) targets `feature/F00-03-app-shell-route-registry`; the remote head matched local commit `7c0262c1a8254d2cbd3a6953689aab80bfca4142` at review time and GitHub reported `CLEAN` / mergeable.
+- Manual self-review covered migration constraints and rollback, one-connection setup, read-only diagnostics, scope boundaries, lockfile, generated roadmap, ignored database sidecars and staged credential patterns; no findings remained.
+- GitHub reported CodeRabbit checks as passed with the note that reviews are disabled for this non-default stacked base. The PR had no submitted reviews or inline review threads.
