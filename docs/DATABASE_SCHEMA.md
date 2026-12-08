@@ -1,6 +1,8 @@
 # Logical database schema (not SQL migrations)
 All domain IDs UUID text, timestamps UTC ISO-8601, workspace_id FK except global metadata, explicit created_at/updated_at where mutable. Enable foreign_keys and WAL. Add physical migrations incrementally with corresponding features. Index workspace_id + status/time and external identifiers. Avoid polymorphic FK without validated domain discriminator. Keep secret references, not credentials. Files outside DB, relative controlled paths + hashes. Use transactional state changes and test upgrades.
 
+F00-04 bootstraps one global metadata table: `app_metadata(key PRIMARY KEY, value_json, created_at, updated_at)`. Its JSON value is non-secret application metadata only and it has no `workspace_id`; workspace settings and all domain tables are added by their owning features. Timestamps use UTC ISO-8601 text.
+
 | Domain | Tables and key relationships |
 |---|---|
 | Workspace | workspaces(id,name,timezone); settings(workspace_id,key,value_json); folders(parent_id); tags; profile_tags(profile_id,tag_id unique) |

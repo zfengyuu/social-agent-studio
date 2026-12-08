@@ -25,6 +25,7 @@ cookies/
 *.sqlite
 *.sqlite3
 *.sqlite-*
+*.sqlite3-*
 *.log
 node_modules/
 dist/
