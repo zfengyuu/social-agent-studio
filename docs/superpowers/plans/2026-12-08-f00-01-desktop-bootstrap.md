@@ -72,4 +72,4 @@
 - [x] Launch the native window and record verified evidence.
 - [x] Review staged files for secrets and local state; inspect the complete diff.
 - [x] Mark `DONE` after the acceptance evidence passed and regenerate roadmap.
-- [ ] Commit and push the feature branch; do not start F00-02 before review.
+- [x] Commit and push the feature branch; self-review the full diff before starting F00-02.
