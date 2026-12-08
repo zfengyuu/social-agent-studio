@@ -86,7 +86,12 @@ pub(crate) async fn update_selected_workspace_settings(database: &Database, time
 - [x] Run `cargo fmt --check --manifest-path src-tauri/Cargo.toml`, `cargo test --locked --manifest-path src-tauri/Cargo.toml` (8 tests), `cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`, `npm test -- --reporter=dot` (23 tests), `npm run typecheck`, and `python3 scripts/track.py --check`.
 - [x] Build the `.app` on macOS 27.2 arm64 (6.14 MiB), verify startup and schema version 3, and report that native-window visual inspection is unavailable through the local controller.
 - [x] Review schema migration, full diff, lockfile, selected-workspace scoping, ignored local artifacts and staged credential patterns; update feature evidence and mark DONE after acceptance.
-- [ ] Commit, push, create PR #5 stacked on F00-04, verify the remote head and self-review before starting another feature.
+- [x] Commit, push, create PR #5 stacked on F00-04, verify the remote head and self-review before starting another feature.
+
+## Review record
+
+- Reviewed PR #5 at head `8ea2ce52f6d353b5e771ea7311a01dd69477379a`; the GitHub diff matches the locally verified commit, the PR merge state is `CLEAN`, and there are no review comments or actionable findings from the manual schema, Rust IPC/storage, UI state, test, tracker, and staged-file review.
+- GitHub CodeRabbit check passed with “Review skipped: reviews are disabled for this base branch.” No automated or human GitHub review was submitted; this review record is the manual review for the stacked feature branch. PR #5 remains open and unmerged.
 
 ## Plan self-review
 
