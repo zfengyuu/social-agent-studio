@@ -1,4 +1,5 @@
 pub mod database;
+mod workspace;
 
 #[tauri::command]
 async fn get_database_info(
@@ -10,10 +11,68 @@ async fn get_database_info(
         .map_err(|_| "Database diagnostics are unavailable.".to_owned())
 }
 
+#[tauri::command]
+async fn list_workspaces(
+    database: tauri::State<'_, database::Database>,
+) -> Result<Vec<workspace::WorkspaceSummary>, String> {
+    workspace::list_workspaces(database.inner())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn get_selected_workspace(
+    database: tauri::State<'_, database::Database>,
+) -> Result<Option<workspace::WorkspaceSettings>, String> {
+    workspace::get_selected_workspace(database.inner())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn create_workspace(
+    database: tauri::State<'_, database::Database>,
+    name: String,
+    timezone: String,
+    content_language: String,
+) -> Result<workspace::WorkspaceSettings, String> {
+    workspace::create_workspace(database.inner(), &name, &timezone, &content_language)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn select_workspace(
+    database: tauri::State<'_, database::Database>,
+    workspace_id: String,
+) -> Result<workspace::WorkspaceSettings, String> {
+    workspace::select_workspace(database.inner(), &workspace_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn update_selected_workspace_settings(
+    database: tauri::State<'_, database::Database>,
+    timezone: String,
+    content_language: String,
+) -> Result<workspace::WorkspaceSettings, String> {
+    workspace::update_selected_workspace_settings(database.inner(), &timezone, &content_language)
+        .await
+        .map_err(|error| error.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_database_info])
+        .invoke_handler(tauri::generate_handler![
+            get_database_info,
+            list_workspaces,
+            get_selected_workspace,
+            create_workspace,
+            select_workspace,
+            update_selected_workspace_settings
+        ])
         .setup(|app| {
             use tauri::Manager;
 

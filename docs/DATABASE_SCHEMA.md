@@ -3,6 +3,8 @@ All domain IDs UUID text, timestamps UTC ISO-8601, workspace_id FK except global
 
 F00-04 bootstraps one global metadata table: `app_metadata(key PRIMARY KEY, value_json, created_at, updated_at)`. Its JSON value is non-secret application metadata only and it has no `workspace_id`; workspace settings and all domain tables are added by their owning features. Timestamps use UTC ISO-8601 text.
 
+F00-05 adds `workspaces(id UUID text PRIMARY KEY, name, timezone, created_at, updated_at)` and `settings(workspace_id FK ON DELETE CASCADE, key, value_json, created_at, updated_at, PRIMARY KEY(workspace_id,key))`. The global `app_metadata.selected_workspace_id` JSON string identifies the selected workspace; `settings.key='content_language'` stores the workspace's default content language. Rust validates IANA timezones and language values, and preference queries are scoped to the selected workspace. The Settings screen displays the existing database file path read-only; it does not allow moving the database.
+
 | Domain | Tables and key relationships |
 |---|---|
 | Workspace | workspaces(id,name,timezone); settings(workspace_id,key,value_json); folders(parent_id); tags; profile_tags(profile_id,tag_id unique) |
