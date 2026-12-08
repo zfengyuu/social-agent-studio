@@ -65,7 +65,7 @@
 - [x] Run all frontend tests (40 across 9 files), `npm run typecheck`, `npm run build`, `python3 scripts/track.py --check` (120 features), and `git diff --check`.
 - [x] Build the native macOS 27.2 arm64 `.app` bundle (6.27 MiB).
 - [x] Review the complete diff; no dependencies, data providers, IPC commands, external writes, secrets or user data were added. Mark F00-08 DONE with the evidence above.
-- [ ] Commit implementation and documentation, push `feature/F00-08-global-search-shell`, open a stacked PR against F00-07, verify remote head and manually review before starting another feature.
+- [x] Commit `d5c6c3a`, push `feature/F00-08-global-search-shell`, open stacked [PR #8](https://github.com/zfengyuu/social-agent-studio/pull/8) against F00-07, verify the remote head and manually review before starting another feature.
 
 ## Plan self-review
 
@@ -76,6 +76,12 @@
 ## Next roadmap gate
 
 - F00-09 dependencies are DONE, but its release target OS remains explicitly open in ADR-009 and `docs/MASTER_SCHEMA.md`. Record the actual blocker in its feature spec and do not choose the release target without the user's scope decision.
+
+## PR review closeout
+
+- Verified PR #8 is open against `feature/F00-07-diagnostics-error-shell`; its remote head matches `d5c6c3a7bf7faafc15cfe4bb76709b6453d5d086`. No submitted reviews or inline findings are present.
+- CodeRabbit skipped automated review because the PR targets a non-default stacked branch. Manual review of the full diff found no blocking findings; all local checks above passed.
+- The PR remains unmerged as instructed by the stacked review flow. F00-09 remains BLOCKED until the release target OS is selected.
 
 ## Official references checked
 
