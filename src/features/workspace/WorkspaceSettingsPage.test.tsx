@@ -55,7 +55,8 @@ describe("WorkspaceSettingsPage", () => {
       .mockResolvedValueOnce([] as never)
       .mockResolvedValueOnce(null as never)
       .mockResolvedValueOnce(databaseInfo as never)
-      .mockResolvedValueOnce(created as never);
+      .mockResolvedValueOnce(created as never)
+      .mockResolvedValueOnce({ state: "missing" } as never);
     render(<WorkspaceSettingsPage />);
 
     await screen.findByRole("button", { name: "Create workspace" });
@@ -77,7 +78,9 @@ describe("WorkspaceSettingsPage", () => {
       ] as never)
       .mockResolvedValueOnce(workspaceA as never)
       .mockResolvedValueOnce(databaseInfo as never)
-      .mockResolvedValueOnce(workspaceB as never);
+      .mockResolvedValueOnce({ state: "missing" } as never)
+      .mockResolvedValueOnce(workspaceB as never)
+      .mockResolvedValueOnce({ state: "missing" } as never);
     render(<WorkspaceSettingsPage />);
 
     const selector = await screen.findByLabelText("Current workspace");
@@ -99,6 +102,7 @@ describe("WorkspaceSettingsPage", () => {
       ] as never)
       .mockResolvedValueOnce(workspaceA as never)
       .mockResolvedValueOnce(databaseInfo as never)
+      .mockResolvedValueOnce({ state: "missing" } as never)
       .mockRejectedValueOnce("Choose a valid IANA timezone." as never);
     render(<WorkspaceSettingsPage />);
 
@@ -126,6 +130,7 @@ describe("WorkspaceSettingsPage", () => {
       ] as never)
       .mockResolvedValueOnce(workspaceA as never)
       .mockResolvedValueOnce(databaseInfo as never)
+      .mockResolvedValueOnce({ state: "missing" } as never)
       .mockResolvedValueOnce(saved as never);
     render(<WorkspaceSettingsPage />);
 
