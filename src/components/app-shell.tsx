@@ -25,6 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { GlobalSearchPalette } from "@/components/global-search-palette";
 import { Badge } from "@/components/ui/badge";
 import {
   Sidebar,
@@ -165,7 +166,10 @@ export function AppShell({
               </ol>
             </nav>
           </div>
-          <ThemeToggle />
+          <div className="flex items-center gap-2">
+            <GlobalSearchPalette />
+            <ThemeToggle />
+          </div>
         </header>
         <div className="min-h-0 flex-1">{children}</div>
       </SidebarInset>
