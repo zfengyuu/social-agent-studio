@@ -76,10 +76,11 @@
 - [x] Run `npm ci`, `npm test -- --reporter=dot`, `npm run typecheck`, `npm run build`, `npm audit --audit-level=moderate`, and `python3 scripts/track.py --check`.
 - [x] Build the macOS app on macOS 27.2 arm64; inspect the route shell, direct pathname reload, sidebar hash navigation, and dark theme without staging screenshots.
 - [x] Review changed files, lockfile, ignored state and staged secret patterns; regenerate roadmap and mark DONE only when acceptance passes.
-- [ ] Commit and push this feature branch, create a PR stacked on F00-02, then self-review the full diff before starting another feature.
+- [x] Commit and push this feature branch, create a PR stacked on F00-02, then self-review the full diff before starting another feature.
 
 ## Plan self-review
 
 - Spec coverage: grouped sidebar, breadcrumbs/top bar, typed registry, feature flags, responsive shell, all routes, direct navigation/reload and honest future-route placeholders map to Tasks 1–4.
 - Placeholder scan: no unresolved dependency, API or verification placeholders; planned route entries are enumerated in `docs/DESIGN_SYSTEM.md`.
 - Type consistency: registry resolver and href functions are defined before shell use; `:id` is matched by path segments and rendered as a route template without inventing profile data.
+- Final PR review: GitHub PR #3 contains the same head SHA as the local reviewed commit; all 11 changed files were checked and the remote patch contains no credential-pattern matches. The automated review bot skipped this stacked PR because its base is not the default branch, so the local code review and verification results remain the review evidence.
