@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "No renderer privileges are enabled until a feature requires them.",
+  "windows": ["main"],
+  "permissions": []
+}

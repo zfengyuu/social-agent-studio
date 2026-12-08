@@ -1,12 +1,31 @@
 # Social Agent Studio
-Local-first desktop social operations workspace. Architecture first, feature by feature. **Planning repository only; no app has been built or tested.**
+
+Local-first desktop social operations workspace. The desktop bootstrap is implemented; social features are not yet available. Architecture first, feature by feature.
 
 Start with [Master schema](docs/MASTER_SCHEMA.md), [tracking dashboard](docs/ROADMAP.md), [database schema](docs/DATABASE_SCHEMA.md), [UI map](docs/DESIGN_SYSTEM.md), and [agent instructions](AGENTS.md). Original demo observations: [research](docs/research/loha_feature_inventory.md). Historical MVP notes in `docs/research/` predate the Tauri decision and are not authoritative.
 
-## Workflow
-1. Select the earliest unblocked feature, review its Markdown and update status to `IN_PROGRESS`.
-2. Implement only that feature on a branch `feature/<ID>-slug`. Commit changes, tests, evidence, and status together.
-3. Run `python3 scripts/track.py` to regenerate roadmap; `python3 scripts/track.py --check` validates consistency.
-4. Mark `DONE` only after its acceptance checks pass; do not mark simulated data as real functionality.
+## Development environment
 
-First feature: [F00-01](docs/phases/P00/F00-01.md). All future features remain planned. Local MVP excludes Docker, cloud DB and commercial billing.
+F00-01 was built and launched on the available native development host: macOS 27.2, arm64. This records the tested development target only; the release installer OS remains open in [the decision log](docs/DECISIONS.md).
+
+Pinned tools: Node.js 26.14.0 with npm 11.21.3, and Rust 1.95.0. macOS desktop development requires Xcode Command Line Tools. Tauri's current [macOS prerequisites](https://v2.tauri.app/start/prerequisites/) document the native requirements.
+
+The repository includes `.nvmrc` for Node version managers. This host already has the pinned Node and npm versions installed.
+
+```sh
+npm ci
+npm test
+npm run typecheck
+npm run tauri:dev
+```
+
+Build the frontend with `npm run build`, or build a native macOS app and DMG with `npm run tauri:build`. The app currently shows an honest local shell; it has no connected social accounts or social actions.
+
+## Workflow
+
+1. Select the earliest eligible feature from its canonical Markdown frontmatter and review its specification.
+2. Implement only that feature on a branch named `feature/<ID>-slug`. Write tests first for behavior changes, then implement and verify.
+3. Run `python3 scripts/track.py` to regenerate the roadmap and `python3 scripts/track.py --check` to validate consistency.
+4. Review the full diff and acceptance evidence. Commit the feature, tests, evidence, and status together. Mark `DONE` only after acceptance passes; do not present simulated data as real functionality.
+
+First feature: [F00-01](docs/phases/P00/F00-01.md). Local MVP excludes Docker, cloud DB, and commercial billing.

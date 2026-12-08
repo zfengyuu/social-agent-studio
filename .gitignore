@@ -1,0 +1,55 @@
+# OS and editor metadata
+.DS_Store
+
+# Local credentials and configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+tokens/
+cookies/
+
+# Local browser state and user data
+**/browser-profiles/
+**/browser_profiles/
+**/playwright-profiles/
+**/user-content/
+**/user_content/
+**/screenshots/
+
+# Local database and runtime artifacts
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.log
+node_modules/
+dist/
+target/
+
+# Tauri build output
+src-tauri/target/
+
+# TypeScript build metadata and generated config output
+*.tsbuildinfo
+/vite.config.js
+/vite.config.d.ts
+/vitest.config.js
+/vitest.config.d.ts
+
+# Unused upstream template branding
+/src/assets/react.svg
+
+# Credential exports and additional local state files
+*.token
+*_token.*
+*token*.txt
+*.cookie
+*.cookies
+cookies*.json
+user-data/
+user_data/
+*.db-*
