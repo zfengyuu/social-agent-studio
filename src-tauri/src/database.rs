@@ -55,6 +55,10 @@ impl Error for DatabaseError {
 }
 
 impl Database {
+    pub(crate) fn pool(&self) -> &SqlitePool {
+        &self.pool
+    }
+
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, DatabaseError> {
         let path = path.as_ref().to_path_buf();
         if let Some(parent) = path
@@ -153,7 +157,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let database = Database::open(&path).await.expect("open fresh database");
             let info = database.info().await.expect("read database info");
-            assert_eq!(info.schema_version, 2);
+            assert_eq!(info.schema_version, 3);
             assert_eq!(info.path, path.to_string_lossy());
             assert_eq!(info.journal_mode.to_ascii_lowercase(), "wal");
             assert_eq!(database.pool.options().get_max_connections(), 1);
@@ -210,7 +214,7 @@ mod tests {
 
             let upgraded = Database::open(&path).await.expect("upgrade fixture");
             let info = upgraded.info().await.expect("read upgraded database info");
-            assert_eq!(info.schema_version, 2);
+            assert_eq!(info.schema_version, 3);
 
             let row = sqlx::query(
                 "SELECT value_json, created_at, updated_at \

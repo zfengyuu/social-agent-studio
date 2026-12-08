@@ -5,10 +5,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
 import App from "./App";
 
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+
+const invokeMock = vi.mocked(invoke);
+
 beforeEach(() => {
+  invokeMock.mockReset();
   localStorage.clear();
   document.documentElement.dataset.theme = "light";
   window.history.replaceState({}, "", "/");
@@ -176,5 +182,23 @@ describe("application route shell", () => {
     render(<App />);
 
     expect(screen.getByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+  });
+
+  it("opens the functional workspace settings route", async () => {
+    invokeMock
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce(null as never)
+      .mockResolvedValueOnce({
+        path: "/Users/test/Library/Application Support/social-agent-studio.sqlite3",
+      } as never);
+    window.location.hash = "#/settings";
+    render(<App />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Workspace settings" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Create your first workspace to get started."))
+      .toBeInTheDocument();
+    expect(screen.queryByText("Not implemented")).not.toBeInTheDocument();
   });
 });

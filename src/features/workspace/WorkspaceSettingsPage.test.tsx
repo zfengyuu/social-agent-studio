@@ -1,0 +1,160 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import WorkspaceSettingsPage from "./WorkspaceSettingsPage";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+
+const invokeMock = vi.mocked(invoke);
+const databaseInfo = {
+  path: "/Users/test/Library/Application Support/social-agent-studio.sqlite3",
+  schemaVersion: 3,
+  journalMode: "wal",
+};
+
+const workspaceA = {
+  id: "54cc45d8-c3ee-4381-89bc-9ee10a6ab05f",
+  name: "Workspace A",
+  timezone: "Asia/Ho_Chi_Minh",
+  contentLanguage: "vi",
+};
+
+const workspaceB = {
+  id: "06fd34be-af58-4a93-9288-01fb25b39b9a",
+  name: "Workspace B",
+  timezone: "Asia/Tokyo",
+  contentLanguage: "en",
+};
+
+describe("WorkspaceSettingsPage", () => {
+  beforeEach(() => invokeMock.mockReset());
+
+  it("shows an empty state and the read-only local database path", async () => {
+    invokeMock
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce(null as never)
+      .mockResolvedValueOnce(databaseInfo as never);
+    render(<WorkspaceSettingsPage />);
+
+    expect(await screen.findByRole("heading", { name: "Workspace settings" }))
+      .toBeInTheDocument();
+    expect(screen.getByText("Create your first workspace to get started."))
+      .toBeInTheDocument();
+    expect(screen.getByLabelText("Database location")).toHaveValue(databaseInfo.path);
+    expect(screen.getByLabelText("Database location")).toHaveAttribute("readonly");
+  });
+
+  it("creates a workspace with the defaults and shows it as selected", async () => {
+    const created = {
+      ...workspaceA,
+      name: "New workspace",
+      timezone: "Asia/Ho_Chi_Minh",
+      contentLanguage: "vi",
+    };
+    invokeMock
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce(null as never)
+      .mockResolvedValueOnce(databaseInfo as never)
+      .mockResolvedValueOnce(created as never);
+    render(<WorkspaceSettingsPage />);
+
+    await screen.findByRole("button", { name: "Create workspace" });
+    expect(screen.getByLabelText("Workspace name")).toHaveValue("New workspace");
+    expect(screen.getByLabelText("Timezone (IANA)")).toHaveValue("Asia/Ho_Chi_Minh");
+    expect(screen.getByLabelText("Default content language")).toHaveValue("vi");
+    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
+
+    expect(await screen.findByLabelText("Current workspace")).toHaveValue(created.id);
+    expect(screen.getByRole("option", { name: "New workspace" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Timezone (IANA)")).toHaveValue("Asia/Ho_Chi_Minh");
+  });
+
+  it("loads another workspace's own settings after switching selection", async () => {
+    invokeMock
+      .mockResolvedValueOnce([
+        { id: workspaceA.id, name: workspaceA.name, isSelected: true },
+        { id: workspaceB.id, name: workspaceB.name, isSelected: false },
+      ] as never)
+      .mockResolvedValueOnce(workspaceA as never)
+      .mockResolvedValueOnce(databaseInfo as never)
+      .mockResolvedValueOnce(workspaceB as never);
+    render(<WorkspaceSettingsPage />);
+
+    const selector = await screen.findByLabelText("Current workspace");
+    fireEvent.change(selector, { target: { value: workspaceB.id } });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Timezone (IANA)")).toHaveValue("Asia/Tokyo");
+      expect(screen.getByLabelText("Default content language")).toHaveValue("en");
+    });
+    expect(invokeMock).toHaveBeenCalledWith("select_workspace", {
+      workspaceId: workspaceB.id,
+    });
+  });
+
+  it("shows timezone validation errors without claiming settings were saved", async () => {
+    invokeMock
+      .mockResolvedValueOnce([
+        { id: workspaceA.id, name: workspaceA.name, isSelected: true },
+      ] as never)
+      .mockResolvedValueOnce(workspaceA as never)
+      .mockResolvedValueOnce(databaseInfo as never)
+      .mockRejectedValueOnce("Choose a valid IANA timezone." as never);
+    render(<WorkspaceSettingsPage />);
+
+    await screen.findByLabelText("Timezone (IANA)");
+    fireEvent.change(screen.getByLabelText("Timezone (IANA)"), {
+      target: { value: "Mars/Olympus_Mons" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Choose a valid IANA timezone.",
+    );
+    expect(screen.queryByText("Workspace settings saved.")).not.toBeInTheDocument();
+  });
+
+  it("saves the selected workspace's language and timezone", async () => {
+    const saved = {
+      ...workspaceA,
+      timezone: "Europe/London",
+      contentLanguage: "en",
+    };
+    invokeMock
+      .mockResolvedValueOnce([
+        { id: workspaceA.id, name: workspaceA.name, isSelected: true },
+      ] as never)
+      .mockResolvedValueOnce(workspaceA as never)
+      .mockResolvedValueOnce(databaseInfo as never)
+      .mockResolvedValueOnce(saved as never);
+    render(<WorkspaceSettingsPage />);
+
+    await screen.findByLabelText("Timezone (IANA)");
+    fireEvent.change(screen.getByLabelText("Timezone (IANA)"), {
+      target: { value: "Europe/London" },
+    });
+    fireEvent.change(screen.getByLabelText("Default content language"), {
+      target: { value: "en" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Workspace settings saved.",
+    );
+    expect(screen.getByLabelText("Timezone (IANA)")).toHaveValue("Europe/London");
+    expect(screen.getByLabelText("Default content language")).toHaveValue("en");
+  });
+
+  it("does not expose unexpected load error details", async () => {
+    invokeMock
+      .mockRejectedValueOnce({ message: "private SQL and stored workspace value" })
+      .mockResolvedValueOnce(null as never)
+      .mockResolvedValueOnce(databaseInfo as never);
+    render(<WorkspaceSettingsPage />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Workspace data is unavailable.",
+    );
+    expect(screen.queryByText(/private SQL/)).not.toBeInTheDocument();
+  });
+});

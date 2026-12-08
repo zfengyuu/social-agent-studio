@@ -5,6 +5,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Badge } from "@/components/ui/badge";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import WorkspaceSettingsPage from "@/features/workspace/WorkspaceSettingsPage";
 import {
   resolveRoute,
   routePathFromLocation,
@@ -55,6 +56,10 @@ function RouteContent({ route }: { route: RouteDefinition | undefined }) {
 
   if (route.implemented && route.path === "/design-system") {
     return <DesignSystemPreview />;
+  }
+
+  if (route.path === "/settings") {
+    return <WorkspaceSettingsPage />;
   }
 
   return <RoutePlaceholder route={route} />;

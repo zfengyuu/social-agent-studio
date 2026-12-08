@@ -182,7 +182,7 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Settings",
     group: "System",
     featureIds: ["F00-05", "F06-03"],
-    implemented: false,
+    implemented: true,
     navigation: true,
   },
   {
