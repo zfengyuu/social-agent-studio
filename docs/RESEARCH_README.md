@@ -1,0 +1,2 @@
+# Research references
+The three prior research documents are preserved in `research/`. Their old stack/Windows assumptions are historical; current master schema uses Tauri and does not assume the target OS. The reference catalog W001-W057 maps one-to-one to the observed numbered workflow inventory. Deferred entries are not implementation commitments. WordPress is separate (F05-08). Pricing/licensing is deferred (F06-04). No live social or ads run was performed in the research.

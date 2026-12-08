@@ -1,0 +1,23 @@
+# Master schema v1.0 (proposed)
+
+Local-first modular monolith: Tauri v2 shell + React/TypeScript/Vite + shadcn/ui + Tailwind v4; TanStack Router/Query, Zustand only for local UI state, Zod validation. Rust commands/services/repositories own SQLite via SQLx. Node Playwright sidecar uses named persistent browser profiles, not the default Chrome directory. Versioned JSON RPC over stdio, no arbitrary shell execution from renderer. Rust owns job state, approval and audit; AI proposes typed actions, worker executes only approved actions. Provider interfaces separate browser, social APIs, LLM, search and media. SQLite FTS5 local search. OS keychain or Stronghold for secret references. Validate versions and platform packaging during Foundation; no dependencies installed yet.
+
+```mermaid
+flowchart TD
+ UI[React / shadcn UI] --> IPC[Tauri commands and permissions]
+ IPC --> CORE[Rust services and SQLite]
+ CORE --> JOB[Persistent queue and approval]
+ JOB --> WORK[Playwright Node sidecar]
+ JOB --> API[Authorized platform API adapters]
+ CORE --> AI[LLM / search / knowledge interfaces]
+ AI --> JOB
+ WORK --> VERIFY[Evidence and reconciliation]
+ API --> VERIFY
+ VERIFY --> CORE
+```
+
+## Invariants
+Workspace scoped records; browser profile != social account != actor != target. Job plans and approved content revisions immutable. Queue has unique idempotency keys and one live lease per profile. State transitions: QUEUED -> RUNNING -> SUCCEEDED / FAILED / WAITING_HUMAN / UNKNOWN_RESULT / CANCELLED. A write that may have been sent is never retried without reconciliation. Publishing has separate PENDING_MODERATION, PLATFORM_SCHEDULED and PUBLISHED_VERIFIED outcomes. Local schedules require a running worker. Model text or website content cannot expand authorization. Only actual metrics or explicitly labeled fixtures.
+
+## Phases
+P00 Foundation; P01 profiles; P02 runtime; P03 AI/knowledge; P04 Facebook vertical slice; P05 expansion; P06 advanced. See roadmap and individual specs. The 57 observed workflows are catalog references, not verified implementations; some are deferred or restricted. Ads is an added module. Source notes: Loha demo 2.1.1, 132 observations; no real social actions tested. Prior Electron recommendation is superseded by Tauri. Target installer OS remains to be confirmed.
