@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import SecretSettingsPanel from "@/features/secrets/SecretSettingsPanel";
 
 type WorkspaceSummary = {
   id: string;
@@ -415,6 +416,11 @@ export default function WorkspaceSettingsPage() {
           </div>
         )}
       </section>
+
+      <SecretSettingsPanel
+        key={selected?.id ?? "no-workspace"}
+        workspaceId={selected?.id ?? null}
+      />
 
       <section
         aria-labelledby="storage-heading"

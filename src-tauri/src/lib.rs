@@ -1,4 +1,5 @@
 pub mod database;
+mod secrets;
 mod workspace;
 
 #[tauri::command]
@@ -62,16 +63,57 @@ async fn update_selected_workspace_settings(
         .map_err(|error| error.to_string())
 }
 
+#[tauri::command(rename_all = "camelCase")]
+async fn get_ai_provider_key_status(
+    database: tauri::State<'_, database::Database>,
+    vault: tauri::State<'_, secrets::SecretVault>,
+    workspace_id: String,
+) -> Result<Option<secrets::SecretStatus>, String> {
+    vault
+        .status(database.inner(), &workspace_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn save_ai_provider_key(
+    database: tauri::State<'_, database::Database>,
+    vault: tauri::State<'_, secrets::SecretVault>,
+    workspace_id: String,
+    api_key: String,
+) -> Result<secrets::SecretStatus, String> {
+    vault
+        .save_ai_provider_key(database.inner(), &workspace_id, api_key)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn remove_ai_provider_key(
+    database: tauri::State<'_, database::Database>,
+    vault: tauri::State<'_, secrets::SecretVault>,
+    workspace_id: String,
+) -> Result<secrets::SecretStatus, String> {
+    vault
+        .remove_ai_provider_key(database.inner(), &workspace_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(secrets::SecretVault::from_system_keychain())
         .invoke_handler(tauri::generate_handler![
             get_database_info,
             list_workspaces,
             get_selected_workspace,
             create_workspace,
             select_workspace,
-            update_selected_workspace_settings
+            update_selected_workspace_settings,
+            get_ai_provider_key_status,
+            save_ai_provider_key,
+            remove_ai_provider_key
         ])
         .setup(|app| {
             use tauri::Manager;

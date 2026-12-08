@@ -1,7 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "No renderer privileges are enabled until a feature requires them.",
+  "description": "Only the main application window may call the registered local application commands.",
   "windows": ["main"],
-  "permissions": []
+  "permissions": [
+    "allow-get-database-info",
+    "allow-list-workspaces",
+    "allow-get-selected-workspace",
+    "allow-create-workspace",
+    "allow-select-workspace",
+    "allow-update-selected-workspace-settings",
+    "allow-get-ai-provider-key-status",
+    "allow-save-ai-provider-key",
+    "allow-remove-ai-provider-key"
+  ]
 }

@@ -1,4 +1,17 @@
 fn main() {
     println!("cargo:rerun-if-changed=migrations");
-    tauri_build::build()
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
+            "get_database_info",
+            "list_workspaces",
+            "get_selected_workspace",
+            "create_workspace",
+            "select_workspace",
+            "update_selected_workspace_settings",
+            "get_ai_provider_key_status",
+            "save_ai_provider_key",
+            "remove_ai_provider_key",
+        ]),
+    ))
+    .expect("failed to run tauri-build");
 }
