@@ -11,10 +11,12 @@ import App from "./App";
 beforeEach(() => {
   localStorage.clear();
   document.documentElement.dataset.theme = "light";
+  window.history.replaceState({}, "", "/");
 });
 
 describe("design system preview", () => {
   it("shows a labeled sidebar, component preview, and accessible theme control", () => {
+    window.location.hash = "#/design-system";
     render(<App />);
 
     expect(
@@ -26,13 +28,14 @@ describe("design system preview", () => {
     });
     expect(
       within(navigation).getByRole("link", { name: "Foundations" }),
-    ).toHaveAttribute("href", "#foundations");
+    ).toHaveAttribute("href", "#/design-system#foundations");
     expect(
       screen.getByRole("button", { name: "Switch to dark theme" }),
     ).toBeInTheDocument();
   });
 
   it("persists the selected theme and restores it on a fresh mount", async () => {
+    window.location.hash = "#/design-system";
     const { unmount } = render(<App />);
 
     fireEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
@@ -54,6 +57,7 @@ describe("design system preview", () => {
   });
 
   it("falls back to light when the saved theme value is invalid", async () => {
+    window.location.hash = "#/design-system";
     localStorage.setItem("social-agent-studio-theme", "system");
     render(<App />);
 
@@ -67,6 +71,7 @@ describe("design system preview", () => {
   });
 
   it("closes the dialog with Escape and restores focus to its trigger", async () => {
+    window.location.hash = "#/design-system";
     render(<App />);
 
     const trigger = screen.getByRole("button", { name: "Open dialog" });
@@ -86,6 +91,7 @@ describe("design system preview", () => {
   });
 
   it("closes the detail sheet with Escape and restores focus to its trigger", async () => {
+    window.location.hash = "#/design-system";
     render(<App />);
 
     const trigger = screen.getByRole("button", { name: "Open detail sheet" });
@@ -105,11 +111,70 @@ describe("design system preview", () => {
   });
 
   it("shows a local toast without claiming an external action", async () => {
+    window.location.hash = "#/design-system";
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Show local toast" }));
 
     expect(
       await screen.findByText("This preview notification stays in this window."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("application route shell", () => {
+  it("shows grouped navigation and an honest Dashboard placeholder", () => {
+    render(<App />);
+
+    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByText("Not implemented")).toBeInTheDocument();
+    expect(screen.getByText("F04-12")).toBeInTheDocument();
+
+    const navigation = screen.getByRole("navigation", { name: "Main navigation" });
+    expect(within(navigation).getByRole("link", { name: "Accounts" })).toHaveAttribute(
+      "href",
+      "#/profiles",
+    );
+    expect(within(navigation).getByRole("link", { name: "Automation" })).toHaveAttribute(
+      "href",
+      "#/automation",
+    );
+    expect(within(navigation).getByRole("link", { name: "Design system" })).toHaveAttribute(
+      "href",
+      "#/design-system",
+    );
+  });
+
+  it("opens a future route from the sidebar without showing fake actions", async () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("link", { name: "Accounts" }));
+
+    expect(await screen.findByRole("heading", { name: "Accounts" })).toBeInTheDocument();
+    expect(screen.getByText("Not implemented")).toBeInTheDocument();
+    expect(screen.getByText("F01-01")).toBeInTheDocument();
+  });
+
+  it("loads a route directly from its hash URL", () => {
+    window.location.hash = "#/approvals";
+    render(<App />);
+
+    expect(screen.getByRole("heading", { name: "Approvals" })).toBeInTheDocument();
+    expect(screen.getByText("F04-06")).toBeInTheDocument();
+  });
+
+  it("resolves a concrete profile detail pathname without inventing a record", () => {
+    window.history.replaceState({}, "", "/profiles/42");
+    render(<App />);
+
+    expect(screen.getByRole("heading", { name: "Profile details" })).toBeInTheDocument();
+    expect(screen.getByText("F01-07")).toBeInTheDocument();
+    expect(screen.queryByText("42")).not.toBeInTheDocument();
+  });
+
+  it("shows a not-found state for an unknown route", () => {
+    window.location.hash = "#/unknown-route";
+    render(<App />);
+
+    expect(screen.getByRole("heading", { name: "Page not found" })).toBeInTheDocument();
   });
 });
