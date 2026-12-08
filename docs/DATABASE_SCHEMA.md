@@ -7,6 +7,8 @@ F00-05 adds `workspaces(id UUID text PRIMARY KEY, name, timezone, created_at, up
 
 F00-06 reuses workspace `settings` for `secret_ref.ai_provider_api_key`; the JSON string is an opaque UUID for the selected workspace's Keychain item. No secret value is stored in SQLite. The renderer can list only saved/missing/unavailable status and cannot retrieve a secret reference or value.
 
+F00-07 adds no tables or migrations. The local health report reads the current migration version and journal mode but omits the database path and all workspace rows; an unavailable database is reported without exposing the underlying system error.
+
 | Domain | Tables and key relationships |
 |---|---|
 | Workspace | workspaces(id,name,timezone); settings(workspace_id,key,value_json); folders(parent_id); tags; profile_tags(profile_id,tag_id unique) |

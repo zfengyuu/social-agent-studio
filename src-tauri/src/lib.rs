@@ -1,103 +1,135 @@
 pub mod database;
+mod diagnostics;
+mod errors;
 mod secrets;
 mod workspace;
 
 #[tauri::command]
 async fn get_database_info(
-    database: tauri::State<'_, database::Database>,
-) -> Result<database::DatabaseInfo, String> {
-    database
-        .info()
-        .await
-        .map_err(|_| "Database diagnostics are unavailable.".to_owned())
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+) -> Result<database::DatabaseInfo, errors::AppError> {
+    let database = state.database().await?;
+    database.info().await.map_err(errors::AppError::from)
 }
 
 #[tauri::command]
 async fn list_workspaces(
-    database: tauri::State<'_, database::Database>,
-) -> Result<Vec<workspace::WorkspaceSummary>, String> {
-    workspace::list_workspaces(database.inner())
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+) -> Result<Vec<workspace::WorkspaceSummary>, errors::AppError> {
+    let database = state.database().await?;
+    workspace::list_workspaces(&database)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(errors::AppError::from)
 }
 
 #[tauri::command]
 async fn get_selected_workspace(
-    database: tauri::State<'_, database::Database>,
-) -> Result<Option<workspace::WorkspaceSettings>, String> {
-    workspace::get_selected_workspace(database.inner())
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+) -> Result<Option<workspace::WorkspaceSettings>, errors::AppError> {
+    let database = state.database().await?;
+    workspace::get_selected_workspace(&database)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(errors::AppError::from)
 }
 
 #[tauri::command(rename_all = "camelCase")]
 async fn create_workspace(
-    database: tauri::State<'_, database::Database>,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
     name: String,
     timezone: String,
     content_language: String,
-) -> Result<workspace::WorkspaceSettings, String> {
-    workspace::create_workspace(database.inner(), &name, &timezone, &content_language)
+) -> Result<workspace::WorkspaceSettings, errors::AppError> {
+    let database = state.database().await?;
+    workspace::create_workspace(&database, &name, &timezone, &content_language)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(errors::AppError::from)
 }
 
 #[tauri::command(rename_all = "camelCase")]
 async fn select_workspace(
-    database: tauri::State<'_, database::Database>,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
     workspace_id: String,
-) -> Result<workspace::WorkspaceSettings, String> {
-    workspace::select_workspace(database.inner(), &workspace_id)
+) -> Result<workspace::WorkspaceSettings, errors::AppError> {
+    let database = state.database().await?;
+    workspace::select_workspace(&database, &workspace_id)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(errors::AppError::from)
 }
 
 #[tauri::command(rename_all = "camelCase")]
 async fn update_selected_workspace_settings(
-    database: tauri::State<'_, database::Database>,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
     timezone: String,
     content_language: String,
-) -> Result<workspace::WorkspaceSettings, String> {
-    workspace::update_selected_workspace_settings(database.inner(), &timezone, &content_language)
+) -> Result<workspace::WorkspaceSettings, errors::AppError> {
+    let database = state.database().await?;
+    workspace::update_selected_workspace_settings(&database, &timezone, &content_language)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(errors::AppError::from)
 }
 
 #[tauri::command(rename_all = "camelCase")]
 async fn get_ai_provider_key_status(
-    database: tauri::State<'_, database::Database>,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
     vault: tauri::State<'_, secrets::SecretVault>,
     workspace_id: String,
-) -> Result<Option<secrets::SecretStatus>, String> {
+) -> Result<Option<secrets::SecretStatus>, errors::AppError> {
+    let database = state.database().await?;
     vault
-        .status(database.inner(), &workspace_id)
+        .status(&database, &workspace_id)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(errors::AppError::from)
 }
 
 #[tauri::command(rename_all = "camelCase")]
 async fn save_ai_provider_key(
-    database: tauri::State<'_, database::Database>,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
     vault: tauri::State<'_, secrets::SecretVault>,
     workspace_id: String,
     api_key: String,
-) -> Result<secrets::SecretStatus, String> {
+) -> Result<secrets::SecretStatus, errors::AppError> {
+    let database = state.database().await?;
     vault
-        .save_ai_provider_key(database.inner(), &workspace_id, api_key)
+        .save_ai_provider_key(&database, &workspace_id, api_key)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(errors::AppError::from)
 }
 
 #[tauri::command(rename_all = "camelCase")]
 async fn remove_ai_provider_key(
-    database: tauri::State<'_, database::Database>,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
     vault: tauri::State<'_, secrets::SecretVault>,
     workspace_id: String,
-) -> Result<secrets::SecretStatus, String> {
+) -> Result<secrets::SecretStatus, errors::AppError> {
+    let database = state.database().await?;
     vault
-        .remove_ai_provider_key(database.inner(), &workspace_id)
+        .remove_ai_provider_key(&database, &workspace_id)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command]
+async fn get_diagnostics(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+) -> Result<diagnostics::AppDiagnostics, errors::AppError> {
+    Ok(diagnostics::AppDiagnostics::collect(state.inner()).await)
+}
+
+#[tauri::command]
+async fn retry_database(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+) -> Result<diagnostics::AppDiagnostics, errors::AppError> {
+    use tauri::Manager;
+
+    let data_directory = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| errors::AppError::database_unavailable())?;
+    state
+        .retry(data_directory.join("social-agent-studio.sqlite3"))
+        .await?;
+    Ok(diagnostics::AppDiagnostics::collect(state.inner()).await)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -113,17 +145,24 @@ pub fn run() {
             update_selected_workspace_settings,
             get_ai_provider_key_status,
             save_ai_provider_key,
-            remove_ai_provider_key
+            remove_ai_provider_key,
+            get_diagnostics,
+            retry_database
         ])
         .setup(|app| {
             use tauri::Manager;
 
-            let database_path = app
+            let database = app
                 .path()
-                .app_data_dir()?
-                .join("social-agent-studio.sqlite3");
-            let database = tauri::async_runtime::block_on(database::Database::open(database_path))?;
-            app.manage(database);
+                .app_data_dir()
+                .ok()
+                .map(|data_directory| {
+                    tauri::async_runtime::block_on(database::Database::open(
+                        data_directory.join("social-agent-studio.sqlite3"),
+                    ))
+                })
+                .and_then(Result::ok);
+            app.manage(diagnostics::DatabaseState::new(database));
             Ok(())
         })
         .run(tauri::generate_context!())

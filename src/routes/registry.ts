@@ -186,6 +186,14 @@ export const routeRegistry: readonly RouteDefinition[] = [
     navigation: true,
   },
   {
+    path: "/diagnostics",
+    label: "Diagnostics",
+    group: "System",
+    featureIds: ["F00-07"],
+    implemented: true,
+    navigation: true,
+  },
+  {
     path: "/design-system",
     label: "Design system",
     group: "System",

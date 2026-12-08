@@ -7,6 +7,7 @@ import {
   ChartNoAxesCombined,
   CircleCheck,
   FileText,
+  HeartPulse,
   Inbox,
   LayoutDashboard,
   Megaphone,
@@ -63,6 +64,7 @@ const routeIcons: Record<string, LucideIcon> = {
   "/extensions": Puzzle,
   "/integrations": Plug,
   "/settings": Settings,
+  "/diagnostics": HeartPulse,
   "/design-system": Palette,
 };
 

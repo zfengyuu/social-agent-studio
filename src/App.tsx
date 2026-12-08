@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
+import { AppErrorBoundary } from "@/components/app-error-boundary";
 import { DesignSystemPreview } from "@/components/design-system-preview";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Badge } from "@/components/ui/badge";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import WorkspaceSettingsPage from "@/features/workspace/WorkspaceSettingsPage";
+import DiagnosticsPage from "@/features/diagnostics/DiagnosticsPage";
 import {
   resolveRoute,
   routePathFromLocation,
@@ -62,6 +64,10 @@ function RouteContent({ route }: { route: RouteDefinition | undefined }) {
     return <WorkspaceSettingsPage />;
   }
 
+  if (route.path === "/diagnostics") {
+    return <DiagnosticsPage />;
+  }
+
   return <RoutePlaceholder route={route} />;
 }
 
@@ -88,12 +94,14 @@ function App() {
 
   return (
     <ThemeProvider>
-      <TooltipProvider>
-        <AppShell route={route}>
-          <RouteContent route={route} />
-        </AppShell>
-        <Toaster position="bottom-right" />
-      </TooltipProvider>
+      <AppErrorBoundary key={path} resetKey={path}>
+        <TooltipProvider>
+          <AppShell route={route}>
+            <RouteContent route={route} />
+          </AppShell>
+          <Toaster position="bottom-right" />
+        </TooltipProvider>
+      </AppErrorBoundary>
     </ThemeProvider>
   );
 }

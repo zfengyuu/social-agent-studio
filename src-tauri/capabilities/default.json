@@ -12,6 +12,8 @@
     "allow-update-selected-workspace-settings",
     "allow-get-ai-provider-key-status",
     "allow-save-ai-provider-key",
-    "allow-remove-ai-provider-key"
+    "allow-remove-ai-provider-key",
+    "allow-get-diagnostics",
+    "allow-retry-database"
   ]
 }
