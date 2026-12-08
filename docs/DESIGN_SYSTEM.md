@@ -6,6 +6,8 @@ Implemented primitives include sidebar, button, dialog, table, sheet, toast, sta
 
 The initial palette is background #FAFAFA, foreground #18181B, border #E4E4E7 and primary #2563EB. Desktop navigation includes a sidebar, header, breadcrumbs, list/grid patterns, tabs, detail sheet, dialog, searchable table, calendar, toasts, accessible focus and empty states. Verify contrast and typography on each supported target OS. No mocked actions in released modules.
 
+The application route registry follows the groups and feature ownership in the table below. Shell links use hash paths such as `/#/profiles` so the embedded Tauri frontend can load its packaged `index.html` on every navigation; the Vite preview also accepts direct paths such as `/profiles/42`. Tauri embeds assets from `frontendDist` and uses `index.html` as its frontend entry point, so the shell does not depend on a server-side history fallback ([configuration](https://v2.tauri.app/reference/config/), [frontend configuration](https://v2.tauri.app/start/frontend/)). Until the owning feature is implemented, each planned destination remains an explicit placeholder with no data or actions.
+
 | Route | Screen | Main feature |
 |---|---|---|
 | / | Dashboard | F04-12 |

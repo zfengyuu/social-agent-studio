@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+
+const registryModules = import.meta.glob("./registry.ts");
+
+type RegistryModule = {
+  routeRegistry: Array<{ path: string; featureIds: string[] }>;
+  resolveRoute: (path: string) => { path: string } | undefined;
+  routePathFromLocation: (location: { pathname: string; hash: string }) => string;
+  routeHref: (path: string) => string;
+};
+
+const expectedFeatureRoutes = [
+  "/",
+  "/profiles",
+  "/profiles/:id",
+  "/automation",
+  "/activity",
+  "/inbox",
+  "/approvals",
+  "/content",
+  "/posts",
+  "/targets",
+  "/analysis",
+  "/agent",
+  "/office",
+  "/brain",
+  "/products",
+  "/skills",
+  "/ads",
+  "/network",
+  "/extensions",
+  "/integrations",
+  "/settings",
+];
+
+async function loadRegistry() {
+  const loader = registryModules["./registry.ts"] as
+    | (() => Promise<RegistryModule>)
+    | undefined;
+
+  expect(loader).toBeTypeOf("function");
+  if (!loader) throw new Error("Route registry module is missing.");
+  return loader();
+}
+
+describe("typed route registry", () => {
+  it("contains every planned route and resolves concrete profile detail paths", async () => {
+    const { routeRegistry, resolveRoute } = await loadRegistry();
+    const featureRoutes = routeRegistry.filter(
+      (route) => !route.featureIds.includes("F00-02"),
+    );
+
+    expect(featureRoutes.map((route) => route.path)).toEqual(expectedFeatureRoutes);
+
+    for (const path of expectedFeatureRoutes) {
+      const concretePath = path === "/profiles/:id" ? "/profiles/42" : path;
+      expect(resolveRoute(concretePath)?.path).toBe(path);
+    }
+  });
+
+  it("uses a hash route for Tauri-safe links and honors hash or pathname entry", async () => {
+    const { routePathFromLocation, routeHref } = await loadRegistry();
+
+    expect(routeHref("/profiles")).toBe("#/profiles");
+    expect(
+      routePathFromLocation({ pathname: "/", hash: "#/profiles/42" }),
+    ).toBe("/profiles/42");
+    expect(
+      routePathFromLocation({ pathname: "/profiles/42/", hash: "" }),
+    ).toBe("/profiles/42");
+  });
+
+  it("does not resolve paths outside the registry", async () => {
+    const { resolveRoute } = await loadRegistry();
+
+    expect(resolveRoute("/outside-the-app")).toBeUndefined();
+  });
+});
