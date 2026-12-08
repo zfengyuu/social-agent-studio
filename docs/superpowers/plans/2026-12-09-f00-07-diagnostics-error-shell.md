@@ -64,7 +64,24 @@
 - [x] Run Rust formatting, 22 Rust tests, Clippy with warnings denied, 36 frontend tests, TypeScript typecheck, tracker validation (120 features), and `git diff --check`.
 - [x] Build the macOS 27.2 arm64 `.app` (6.27 MiB), verify the generated 11-command release ACL is restricted to `main`, and confirm no migration or external reporting was added.
 - [x] Review changed files and confirm the native controller still returns `cgWindowNotFound`; do not claim a screenshot.
-- [ ] Commit, push, open a stacked PR against F00-06, verify remote head and self-review before starting another feature.
+- [x] Commit `1e457fb`, push branch `feature/F00-07-diagnostics-error-shell`, open stacked [PR #7](https://github.com/zfengyuu/social-agent-studio/pull/7) against F00-06, verify the remote head and self-review before starting another feature.
+
+## Plan self-review
+
+- Spec coverage: resilient startup, database retry and health, stable safe command errors, the redacted report allowlist, clipboard fallback and render-error recovery map to Tasks 1–4.
+- Scope: no telemetry, persistent error store, migration, new dependency, external write, or diagnostic database path/content is introduced.
+- Compatibility and platform: no new runtime dependency; native build target remains macOS 27.2 arm64.
+
+## PR review closeout
+
+- Verified PR #7 is open against `feature/F00-06-secret-storage`; its remote head matches `1e457fb4f21a8d4ff284170351e4e0e328d14def`. No submitted reviews or inline findings are present.
+- CodeRabbit skipped automated review because the PR targets a non-default stacked branch. Manual review of the complete diff found no blocking findings; all local checks above passed.
+- The PR remains unmerged as instructed by the stacked review flow. The next feature's declared dependencies are checked below before implementation.
+
+## Roadmap scan
+
+- `python3 scripts/track.py --check` validates all 120 features and the generated roadmap.
+- F00-08 declares F00-03 and F00-05, both DONE, while its frontmatter remains BLOCKED and its blocker text says dependencies are not DONE. No separate blocking decision is documented. F00-08's declared route-only command-palette scope is unchanged; resolve the stale status and record that decision in its implementation PR before proceeding.
 
 ## Official references checked for this feature
 
