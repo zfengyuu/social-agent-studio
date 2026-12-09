@@ -287,6 +287,16 @@ impl From<SocialIdentityError> for AppError {
                 "The requested identity and target link is unavailable.",
                 false,
             ),
+            PermissionNotConfirmed => Self::new(
+                "identity_target_permission_not_confirmed",
+                "Confirm access for this identity and target before an action.",
+                false,
+            ),
+            AccountNotActionReady => Self::new(
+                "identity_target_account_not_action_ready",
+                "The linked social account is not verified and ready.",
+                false,
+            ),
             PlatformMismatch => Self::new(
                 "social_identity_platform_mismatch",
                 "The identity and target must use the same platform.",
@@ -562,14 +572,28 @@ mod tests {
     fn identity_and_target_failures_use_safe_stable_envelopes() {
         let invalid_url = AppError::from(SocialIdentityError::InvalidTargetUrl);
         let mismatch = AppError::from(SocialIdentityError::PlatformMismatch);
+        let permission = AppError::from(SocialIdentityError::PermissionNotConfirmed);
+        let account = AppError::from(SocialIdentityError::AccountNotActionReady);
         let invalid_json = serde_json::to_value(invalid_url).expect("invalid URL envelope");
         let mismatch_json = serde_json::to_value(mismatch).expect("platform mismatch envelope");
+        let permission_json = serde_json::to_value(permission).expect("permission envelope");
+        let account_json = serde_json::to_value(account).expect("account readiness envelope");
 
         assert_eq!(invalid_json["code"], "invalid_social_target_url");
         assert_eq!(invalid_json["retryable"], false);
         assert_eq!(mismatch_json["code"], "social_identity_platform_mismatch");
+        assert_eq!(
+            permission_json["code"],
+            "identity_target_permission_not_confirmed"
+        );
+        assert_eq!(
+            account_json["code"],
+            "identity_target_account_not_action_ready"
+        );
         assert!(!invalid_json.to_string().contains("access_token"));
         assert!(!mismatch_json.to_string().contains("sqlite"));
+        assert!(!permission_json.to_string().contains("cookie"));
+        assert!(!account_json.to_string().contains("sqlite"));
     }
 
     #[test]

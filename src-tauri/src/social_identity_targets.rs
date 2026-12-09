@@ -22,6 +22,19 @@ pub(crate) enum SocialTargetKind {
     Other,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum IdentityTargetPermissionState {
+    NeedsConfirmation,
+    UserConfirmed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum IdentityTargetPermissionSource {
+    UserConfirmation,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SocialIdentity {
@@ -43,7 +56,22 @@ pub(crate) struct IdentityTarget {
     pub kind: SocialTargetKind,
     pub canonical_url: String,
     pub external_id: Option<String>,
+    pub permission_state: IdentityTargetPermissionState,
+    pub permission_source: Option<IdentityTargetPermissionSource>,
+    pub permission_confirmed_at: Option<String>,
 }
+
+type IdentityTargetRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    String,
+    Option<String>,
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SocialIdentityError {
@@ -60,6 +88,8 @@ pub(crate) enum SocialIdentityError {
     TargetConflict,
     DuplicateRelationship,
     IdentityTargetNotFound,
+    PermissionNotConfirmed,
+    AccountNotActionReady,
     PlatformMismatch,
     NoWorkspaceSelected,
     Database,
@@ -83,6 +113,8 @@ impl fmt::Display for SocialIdentityError {
             Self::IdentityTargetNotFound => {
                 "The requested identity and target link is unavailable."
             }
+            Self::PermissionNotConfirmed => "This identity-target link needs user confirmation.",
+            Self::AccountNotActionReady => "The linked social account is not verified and ready.",
             Self::PlatformMismatch => "The identity and target must use the same platform.",
             Self::NoWorkspaceSelected => {
                 "Select a workspace before managing identities and targets."
@@ -203,10 +235,10 @@ pub(crate) async fn list_identity_targets(
 ) -> Result<Vec<IdentityTarget>, SocialIdentityError> {
     let mut transaction = database.pool().begin().await?;
     let workspace_id = selected_workspace_id(&mut transaction).await?;
-    let rows = sqlx::query_as::<_, (String, String, String, String, String, String, Option<String>)>(
+    let rows = sqlx::query_as::<_, IdentityTargetRow>(
         "SELECT identity_targets.id, identity_targets.identity_id, social_targets.id, \
                 social_targets.platform, social_targets.kind, social_targets.canonical_url, \
-                social_targets.external_id \
+                social_targets.external_id, identity_targets.permissions_json, identity_targets.verified_at \
          FROM identity_targets \
          JOIN social_identities ON social_identities.id = identity_targets.identity_id \
          JOIN social_targets ON social_targets.id = identity_targets.target_id \
@@ -311,7 +343,7 @@ pub(crate) async fn create_identity_target(
     };
 
     let mapping_id = Uuid::new_v4().to_string();
-    let row = sqlx::query_as::<_, (String, String, String, String, String, String, Option<String>)>(
+    let row = sqlx::query_as::<_, IdentityTargetRow>(
         "INSERT INTO identity_targets \
              (id, workspace_id, identity_id, target_id, permissions_json, verified_at, created_at, updated_at) \
          VALUES (?1, ?2, ?3, ?4, '{}', NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), \
@@ -319,7 +351,7 @@ pub(crate) async fn create_identity_target(
          RETURNING id, identity_id, target_id, ?5, \
              (SELECT kind FROM social_targets WHERE id = ?4), \
              (SELECT canonical_url FROM social_targets WHERE id = ?4), \
-             (SELECT external_id FROM social_targets WHERE id = ?4)",
+             (SELECT external_id FROM social_targets WHERE id = ?4), permissions_json, verified_at",
     )
     .bind(&mapping_id)
     .bind(&workspace_id)
@@ -335,6 +367,81 @@ pub(crate) async fn create_identity_target(
         }
         Err(error) => return Err(error.into()),
     };
+    transaction.commit().await?;
+    identity_target_from_row(row)
+}
+
+pub(crate) async fn set_identity_target_permission(
+    database: &Database,
+    mapping_id: &str,
+    permission_state: IdentityTargetPermissionState,
+) -> Result<IdentityTarget, SocialIdentityError> {
+    let mapping_id = validate_uuid(mapping_id, SocialIdentityError::InvalidTargetReference)?;
+    let mut transaction = database.pool().begin().await?;
+    let workspace_id = selected_workspace_id(&mut transaction).await?;
+    let profile_status = sqlx::query_scalar::<_, String>(
+        "SELECT profiles.status FROM identity_targets \
+         JOIN social_identities ON social_identities.id = identity_targets.identity_id \
+         JOIN social_accounts ON social_accounts.id = social_identities.account_id \
+         JOIN profiles ON profiles.id = social_accounts.profile_id \
+         WHERE identity_targets.id = ?1 AND identity_targets.workspace_id = ?2 \
+             AND social_identities.workspace_id = ?2 AND profiles.workspace_id = ?2",
+    )
+    .bind(&mapping_id)
+    .bind(&workspace_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or(SocialIdentityError::IdentityTargetNotFound)?;
+    match (permission_state, profile_status.as_str()) {
+        (IdentityTargetPermissionState::UserConfirmed, "archived") => {
+            return Err(SocialIdentityError::ProfileArchived);
+        }
+        (IdentityTargetPermissionState::UserConfirmed, "active")
+        | (IdentityTargetPermissionState::NeedsConfirmation, "active")
+        | (IdentityTargetPermissionState::NeedsConfirmation, "archived") => {}
+        _ => return Err(SocialIdentityError::Database),
+    }
+
+    let (permission_json, state_name) = match permission_state {
+        IdentityTargetPermissionState::NeedsConfirmation => ("{}", "needs_confirmation"),
+        IdentityTargetPermissionState::UserConfirmed => (
+            r#"{"state":"user_confirmed","source":"user_confirmation"}"#,
+            "user_confirmed",
+        ),
+    };
+    let updated = sqlx::query(
+        "UPDATE identity_targets \
+         SET permissions_json = ?1, \
+             verified_at = CASE WHEN ?2 = 'user_confirmed' \
+                 THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE NULL END, \
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+         WHERE id = ?3 AND workspace_id = ?4",
+    )
+    .bind(permission_json)
+    .bind(state_name)
+    .bind(&mapping_id)
+    .bind(&workspace_id)
+    .execute(&mut *transaction)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err(SocialIdentityError::IdentityTargetNotFound);
+    }
+    let row = sqlx::query_as::<_, IdentityTargetRow>(
+        "SELECT identity_targets.id, identity_targets.identity_id, social_targets.id, \
+                social_accounts.platform, social_targets.kind, social_targets.canonical_url, \
+                social_targets.external_id, identity_targets.permissions_json, identity_targets.verified_at \
+         FROM identity_targets \
+         JOIN social_identities ON social_identities.id = identity_targets.identity_id \
+         JOIN social_targets ON social_targets.id = identity_targets.target_id \
+         JOIN social_accounts ON social_accounts.id = social_identities.account_id \
+         JOIN profiles ON profiles.id = social_accounts.profile_id \
+         WHERE identity_targets.id = ?1 AND identity_targets.workspace_id = ?2 \
+             AND profiles.workspace_id = ?2",
+    )
+    .bind(&mapping_id)
+    .bind(&workspace_id)
+    .fetch_one(&mut *transaction)
+    .await?;
     transaction.commit().await?;
     identity_target_from_row(row)
 }
@@ -359,7 +466,7 @@ pub(crate) async fn remove_identity_target(
 }
 
 #[allow(dead_code)] // Used by action adapters; F01-06 itself performs no external actions.
-pub(crate) async fn assert_actor_target_match(
+pub(crate) async fn assert_identity_target_action_ready(
     database: &Database,
     identity_id: &str,
     target_id: &str,
@@ -368,8 +475,22 @@ pub(crate) async fn assert_actor_target_match(
     let target_id = validate_uuid(target_id, SocialIdentityError::InvalidTargetReference)?;
     let mut transaction = database.pool().begin().await?;
     let workspace_id = selected_workspace_id(&mut transaction).await?;
-    let row = sqlx::query_as::<_, (String, String, String)>(
-        "SELECT social_accounts.platform, social_targets.platform, profiles.status FROM identity_targets \
+    let row = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+            String,
+            Option<String>,
+        ),
+    >(
+        "SELECT social_accounts.platform, social_targets.platform, profiles.status, \
+                social_accounts.health, social_accounts.verified_at, \
+                identity_targets.permissions_json, identity_targets.verified_at \
+         FROM identity_targets \
          JOIN social_identities ON social_identities.id = identity_targets.identity_id \
          JOIN social_targets ON social_targets.id = identity_targets.target_id \
          JOIN social_accounts ON social_accounts.id = social_identities.account_id \
@@ -385,11 +506,28 @@ pub(crate) async fn assert_actor_target_match(
     .await?;
     transaction.commit().await?;
     match row {
-        Some((identity_platform, target_platform, _)) if identity_platform != target_platform => {
+        Some((identity_platform, target_platform, _, _, _, _, _))
+            if identity_platform != target_platform =>
+        {
             Err(SocialIdentityError::PlatformMismatch)
         }
-        Some((_, _, status)) if status == "archived" => Err(SocialIdentityError::ProfileArchived),
-        Some((_, _, status)) if status == "active" => Ok(()),
+        Some((_, _, status, _, _, _, _)) if status == "archived" => {
+            Err(SocialIdentityError::ProfileArchived)
+        }
+        Some((_, _, status, health, account_verified_at, permissions, permission_confirmed_at))
+            if status == "active" =>
+        {
+            if health != "verified" || account_verified_at.is_none() {
+                return Err(SocialIdentityError::AccountNotActionReady);
+            }
+            let (permission_state, _, _) =
+                permission_fields(&permissions, permission_confirmed_at)?;
+            if permission_state == IdentityTargetPermissionState::UserConfirmed {
+                Ok(())
+            } else {
+                Err(SocialIdentityError::PermissionNotConfirmed)
+            }
+        }
         Some(_) => Err(SocialIdentityError::Database),
         None => Err(SocialIdentityError::IdentityTargetNotFound),
     }
@@ -494,17 +632,9 @@ fn identity_from_row(
     })
 }
 
-fn identity_target_from_row(
-    row: (
-        String,
-        String,
-        String,
-        String,
-        String,
-        String,
-        Option<String>,
-    ),
-) -> Result<IdentityTarget, SocialIdentityError> {
+fn identity_target_from_row(row: IdentityTargetRow) -> Result<IdentityTarget, SocialIdentityError> {
+    let (permission_state, permission_source, permission_confirmed_at) =
+        permission_fields(&row.7, row.8)?;
     Ok(IdentityTarget {
         id: row.0,
         identity_id: row.1,
@@ -520,15 +650,51 @@ fn identity_target_from_row(
         },
         canonical_url: row.5,
         external_id: row.6,
+        permission_state,
+        permission_source,
+        permission_confirmed_at,
     })
+}
+
+fn permission_fields(
+    permissions_json: &str,
+    permission_confirmed_at: Option<String>,
+) -> Result<
+    (
+        IdentityTargetPermissionState,
+        Option<IdentityTargetPermissionSource>,
+        Option<String>,
+    ),
+    SocialIdentityError,
+> {
+    let value: serde_json::Value =
+        serde_json::from_str(permissions_json).map_err(|_| SocialIdentityError::Database)?;
+    match (value, permission_confirmed_at) {
+        (serde_json::Value::Object(fields), None) if fields.is_empty() => {
+            Ok((IdentityTargetPermissionState::NeedsConfirmation, None, None))
+        }
+        (serde_json::Value::Object(fields), Some(confirmed_at))
+            if fields.len() == 2
+                && fields.get("state") == Some(&serde_json::json!("user_confirmed"))
+                && fields.get("source") == Some(&serde_json::json!("user_confirmation")) =>
+        {
+            Ok((
+                IdentityTargetPermissionState::UserConfirmed,
+                Some(IdentityTargetPermissionSource::UserConfirmation),
+                Some(confirmed_at),
+            ))
+        }
+        _ => Err(SocialIdentityError::Database),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        SocialIdentityError, SocialIdentityKind, SocialTargetKind, assert_actor_target_match,
+        IdentityTargetPermissionSource, IdentityTargetPermissionState, SocialIdentityError,
+        SocialIdentityKind, SocialTargetKind, assert_identity_target_action_ready,
         create_identity_target, create_social_identity, list_identity_targets,
-        list_social_identities,
+        list_social_identities, set_identity_target_permission,
     };
     use crate::{
         database::Database,
@@ -642,16 +808,31 @@ mod tests {
             .await
             .unwrap();
 
+            set_identity_target_permission(
+                &database,
+                &first_target.id,
+                IdentityTargetPermissionState::UserConfirmed,
+            )
+            .await
+            .unwrap();
+            set_identity_target_permission(
+                &database,
+                &second_mapping.id,
+                IdentityTargetPermissionState::UserConfirmed,
+            )
+            .await
+            .unwrap();
+
             assert_eq!(
                 first_target.canonical_url,
                 "https://example.test/groups/one"
             );
             assert_eq!(first_target.target_id, second_mapping.target_id);
             assert_ne!(first_target.id, second_mapping.id);
-            assert_actor_target_match(&database, &page_one.id, &first_target.target_id)
+            assert_identity_target_action_ready(&database, &page_one.id, &first_target.target_id)
                 .await
                 .unwrap();
-            assert_actor_target_match(&database, &page_two.id, &first_target.target_id)
+            assert_identity_target_action_ready(&database, &page_two.id, &first_target.target_id)
                 .await
                 .unwrap();
             assert_eq!(list_identity_targets(&database).await.unwrap().len(), 2);
@@ -717,13 +898,202 @@ mod tests {
                 Err(SocialIdentityError::DuplicateRelationship)
             );
             assert_eq!(
-                assert_actor_target_match(
+                assert_identity_target_action_ready(
                     &database,
                     "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
                     &target.target_id,
                 )
                 .await,
                 Err(SocialIdentityError::IdentityTargetNotFound)
+            );
+        });
+    }
+
+    #[test]
+    fn an_identity_target_without_user_confirmation_is_not_action_ready() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let (database, account_id) = fixture(&temp).await;
+            let identity = create_social_identity(
+                &database,
+                &account_id,
+                SocialIdentityKind::Page,
+                "page-one",
+                "Page One",
+            )
+            .await
+            .unwrap();
+            let target = create_identity_target(
+                &database,
+                &identity.id,
+                SocialTargetKind::Page,
+                "https://example.test/page/one",
+                None,
+            )
+            .await
+            .unwrap();
+
+            let result =
+                assert_identity_target_action_ready(&database, &identity.id, &target.target_id)
+                    .await;
+            assert_eq!(
+                result.map_err(|error| error.to_string()),
+                Err("This identity-target link needs user confirmation.".to_owned())
+            );
+        });
+    }
+
+    #[test]
+    fn a_user_can_confirm_and_revoke_access_for_one_identity_target() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let (database, account_id) = fixture(&temp).await;
+            let identity = create_social_identity(
+                &database,
+                &account_id,
+                SocialIdentityKind::Page,
+                "page-one",
+                "Page One",
+            )
+            .await
+            .unwrap();
+            let target = create_identity_target(
+                &database,
+                &identity.id,
+                SocialTargetKind::Page,
+                "https://example.test/page/one",
+                None,
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                target.permission_state,
+                IdentityTargetPermissionState::NeedsConfirmation
+            );
+            assert_eq!(target.permission_source, None);
+            assert_eq!(target.permission_confirmed_at, None);
+            assert_eq!(
+                assert_identity_target_action_ready(&database, &identity.id, &target.target_id)
+                    .await,
+                Err(SocialIdentityError::PermissionNotConfirmed)
+            );
+
+            let confirmed = set_identity_target_permission(
+                &database,
+                &target.id,
+                IdentityTargetPermissionState::UserConfirmed,
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                confirmed.permission_state,
+                IdentityTargetPermissionState::UserConfirmed
+            );
+            assert_eq!(
+                confirmed.permission_source,
+                Some(IdentityTargetPermissionSource::UserConfirmation)
+            );
+            assert!(confirmed.permission_confirmed_at.is_some());
+            assert_identity_target_action_ready(&database, &identity.id, &target.target_id)
+                .await
+                .unwrap();
+
+            let revoked = set_identity_target_permission(
+                &database,
+                &target.id,
+                IdentityTargetPermissionState::NeedsConfirmation,
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                revoked.permission_state,
+                IdentityTargetPermissionState::NeedsConfirmation
+            );
+            assert_eq!(revoked.permission_source, None);
+            assert_eq!(revoked.permission_confirmed_at, None);
+            assert_eq!(
+                assert_identity_target_action_ready(&database, &identity.id, &target.target_id)
+                    .await,
+                Err(SocialIdentityError::PermissionNotConfirmed)
+            );
+        });
+    }
+
+    #[test]
+    fn malformed_permission_metadata_fails_closed() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let (database, account_id) = fixture(&temp).await;
+            let identity = create_social_identity(
+                &database,
+                &account_id,
+                SocialIdentityKind::Page,
+                "page-one",
+                "Page One",
+            )
+            .await
+            .unwrap();
+            let target = create_identity_target(
+                &database,
+                &identity.id,
+                SocialTargetKind::Page,
+                "https://example.test/page/one",
+                None,
+            )
+            .await
+            .unwrap();
+            sqlx::query("UPDATE identity_targets SET permissions_json = ?1 WHERE id = ?2")
+                .bind(r#"{"state":"user_confirmed"}"#)
+                .bind(&target.id)
+                .execute(database.pool())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                list_identity_targets(&database).await,
+                Err(SocialIdentityError::Database)
+            );
+            assert_eq!(
+                assert_identity_target_action_ready(&database, &identity.id, &target.target_id)
+                    .await,
+                Err(SocialIdentityError::Database)
+            );
+        });
+    }
+
+    #[test]
+    fn action_readiness_requires_a_verified_social_account() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let (database, account_id) = fixture(&temp).await;
+            set_social_account_health(&database, &account_id, SocialAccountHealth::Expired)
+                .await
+                .unwrap();
+            let identity = create_social_identity(
+                &database,
+                &account_id,
+                SocialIdentityKind::Page,
+                "page-one",
+                "Page One",
+            )
+            .await
+            .unwrap();
+            let target = create_identity_target(
+                &database,
+                &identity.id,
+                SocialTargetKind::Page,
+                "https://example.test/page/one",
+                None,
+            )
+            .await
+            .unwrap();
+
+            let result =
+                assert_identity_target_action_ready(&database, &identity.id, &target.target_id)
+                    .await;
+            assert_eq!(
+                result.map_err(|error| error.to_string()),
+                Err("The linked social account is not verified and ready.".to_owned())
             );
         });
     }
@@ -789,7 +1159,8 @@ mod tests {
             .await
             .is_err());
             assert_eq!(
-                assert_actor_target_match(&database, &identity.id, &target.target_id).await,
+                assert_identity_target_action_ready(&database, &identity.id, &target.target_id)
+                    .await,
                 Err(SocialIdentityError::IdentityTargetNotFound)
             );
         });
@@ -888,6 +1259,15 @@ mod tests {
             )
             .await
             .unwrap();
+            let target = create_identity_target(
+                &database,
+                &identity.id,
+                SocialTargetKind::Page,
+                "https://example.test/page/1",
+                None,
+            )
+            .await
+            .unwrap();
 
             archive_profile(&database, &profile.id)
                 .await
@@ -899,6 +1279,15 @@ mod tests {
                     SocialIdentityKind::Page,
                     "page-2",
                     "Page Two",
+                )
+                .await,
+                Err(SocialIdentityError::ProfileArchived)
+            );
+            assert_eq!(
+                set_identity_target_permission(
+                    &database,
+                    &target.id,
+                    IdentityTargetPermissionState::UserConfirmed,
                 )
                 .await,
                 Err(SocialIdentityError::ProfileArchived)

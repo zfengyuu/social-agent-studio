@@ -31,6 +31,9 @@ export type IdentityTarget = {
   kind: "page" | "group" | "profile" | "channel" | "other";
   canonicalUrl: string;
   externalId: string | null;
+  permissionState: "needs_confirmation" | "user_confirmed";
+  permissionSource: "user_confirmation" | null;
+  permissionConfirmedAt: string | null;
 };
 
 type PendingRemoval =
@@ -143,6 +146,29 @@ export function ProfileSocialIdentities({
     setBusy(false);
   }
 
+  async function handleSetTargetPermission(
+    target: IdentityTarget,
+    permissionState: IdentityTarget["permissionState"],
+  ) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await invoke("set_identity_target_permission", {
+        mappingId: target.id,
+        permissionState,
+      });
+    } catch (actionError) {
+      setError(
+        errorMessage(actionError, "The access confirmation could not be updated."),
+      );
+      setBusy(false);
+      return;
+    }
+    await refreshAfterSave("The access confirmation was updated, but its list could not be refreshed.");
+    setBusy(false);
+  }
+
   async function confirmRemoval() {
     if (!pendingRemoval || busy) return;
     setBusy(true);
@@ -193,7 +219,7 @@ export function ProfileSocialIdentities({
       </div>
       <p className="text-xs text-muted-foreground">
         Record a personal identity or Page and its destination URLs separately.
-        Access is not checked and no platform action is performed.
+        Confirming declares that this identity can access the destination. The platform does not check this declaration, and it does not approve a specific post, message, or other external action.
       </p>
       {accountIdentities.length === 0 ? (
         <p className="text-sm text-muted-foreground">No identities recorded.</p>
@@ -226,26 +252,51 @@ export function ProfileSocialIdentities({
                         key={target.id}
                         className="flex flex-wrap items-center justify-between gap-2 text-xs"
                       >
-                        <span className="break-all">
+                        <span className="flex flex-wrap items-center gap-2 break-all">
                           <Badge variant="secondary" className="me-2">
                             {target.kind}
                           </Badge>
                           <code>{target.canonicalUrl}</code>
+                          <Badge variant={target.permissionState === "user_confirmed" ? "outline" : "secondary"}>
+                            {target.permissionState === "user_confirmed"
+                              ? "User confirmed · not platform verified"
+                              : "Access needs confirmation"}
+                          </Badge>
                         </span>
-                        {!readOnly && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            disabled={busy}
-                            onClick={() => {
-                              setError(null);
-                              setPendingRemoval({ kind: "target", target });
-                            }}
-                          >
-                            Unlink target
-                          </Button>
-                        )}
+                        <span className="flex flex-wrap items-center gap-2">
+                          {!readOnly && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() => void handleSetTargetPermission(
+                                target,
+                                target.permissionState === "user_confirmed"
+                                  ? "needs_confirmation"
+                                  : "user_confirmed",
+                              )}
+                            >
+                              {target.permissionState === "user_confirmed"
+                                ? `Revoke access confirmation for ${identity.displayName}`
+                                : `Confirm access for ${identity.displayName}`}
+                            </Button>
+                          )}
+                          {!readOnly && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() => {
+                                setError(null);
+                                setPendingRemoval({ kind: "target", target });
+                              }}
+                            >
+                              Unlink target
+                            </Button>
+                          )}
+                        </span>
                       </li>
                     ))}
                   </ul>

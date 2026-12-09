@@ -34,6 +34,7 @@
     "allow-list-identity-targets",
     "allow-create-identity-target",
     "allow-remove-identity-target",
+    "allow-set-identity-target-permission",
     "allow-launch-profile-browser",
     "allow-close-profile-browser",
     "allow-get-profile-browser-status",

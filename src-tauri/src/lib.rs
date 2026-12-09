@@ -360,6 +360,22 @@ async fn remove_identity_target(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+async fn set_identity_target_permission(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    mapping_id: String,
+    permission_state: social_identity_targets::IdentityTargetPermissionState,
+) -> Result<social_identity_targets::IdentityTarget, errors::AppError> {
+    let database = state.database().await?;
+    social_identity_targets::set_identity_target_permission(
+        &database,
+        &mapping_id,
+        permission_state,
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
 async fn launch_profile_browser(
     app: tauri::AppHandle,
     state: tauri::State<'_, diagnostics::DatabaseState>,
@@ -700,6 +716,7 @@ pub fn run() {
             list_identity_targets,
             create_identity_target,
             remove_identity_target,
+            set_identity_target_permission,
             launch_profile_browser,
             close_profile_browser,
             get_profile_browser_status,

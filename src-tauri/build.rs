@@ -32,6 +32,7 @@ fn main() {
             "list_identity_targets",
             "create_identity_target",
             "remove_identity_target",
+            "set_identity_target_permission",
             "launch_profile_browser",
             "close_profile_browser",
             "get_profile_browser_status",

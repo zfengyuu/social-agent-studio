@@ -32,6 +32,10 @@ const SAFE_ERROR_MESSAGES: Record<string, string> = {
   social_account_not_action_ready:
     "Confirm this account manually before using it for an action.",
   social_account_data_unavailable: "Social account data is unavailable.",
+  identity_target_permission_not_confirmed:
+    "Confirm access for this identity and target before an action.",
+  identity_target_account_not_action_ready:
+    "The linked social account is not verified and ready.",
   browser_profile_storage_unavailable:
     "Browser profile storage is unavailable.",
   browser_runtime_unavailable: "The bundled browser runtime is unavailable.",

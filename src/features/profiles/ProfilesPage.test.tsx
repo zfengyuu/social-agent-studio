@@ -51,6 +51,9 @@ type TestIdentityTarget = {
   kind: "page" | "group" | "profile" | "channel" | "other";
   canonicalUrl: string;
   externalId: string | null;
+  permissionState: "needs_confirmation" | "user_confirmed";
+  permissionSource: "user_confirmation" | null;
+  permissionConfirmedAt: string | null;
 };
 type TestLeaseStatus = {
   browserStatus: "closed" | "launching" | "running" | "busy";
@@ -711,6 +714,9 @@ describe("ProfilesPage", () => {
             kind: input.kind,
             canonicalUrl: input.targetUrl.split("?")[0],
             externalId: input.externalId,
+            permissionState: "needs_confirmation",
+            permissionSource: null,
+            permissionConfirmedAt: null,
           }];
           return targets[0];
         },
@@ -785,6 +791,99 @@ describe("ProfilesPage", () => {
     expect(invokeMock).toHaveBeenCalledWith("remove_social_identity", {
       identityId: "10a83bb7-8146-47e8-8b92-9a312784b681",
     });
+  });
+
+  it("confirms and revokes per-target access with clear verification wording", async () => {
+    const account: TestSocialAccount = {
+      id: "6a83bb78-8146-47e8-8b92-9a312784b682",
+      profileId: profileA.id,
+      platform: "facebook",
+      externalId: "@studio",
+      health: "verified",
+      verifiedAt: "2026-12-09T10:00:00.000Z",
+      checkedAt: "2026-12-09T10:00:00.000Z",
+    };
+    const identity: TestSocialIdentity = {
+      id: "10a83bb7-8146-47e8-8b92-9a312784b681",
+      accountId: account.id,
+      platform: "facebook",
+      kind: "page",
+      externalId: "north-page",
+      displayName: "North Page",
+    };
+    const target: TestIdentityTarget = {
+      id: "20a83bb7-8146-47e8-8b92-9a312784b682",
+      identityId: identity.id,
+      targetId: "30a83bb7-8146-47e8-8b92-9a312784b683",
+      platform: "facebook",
+      kind: "page",
+      canonicalUrl: "https://example.test/page/north",
+      externalId: null,
+      permissionState: "needs_confirmation",
+      permissionSource: null,
+      permissionConfirmedAt: null,
+    };
+    let targets = [target];
+    let failNextPermissionChange = false;
+    mockApi({
+      profiles: [profileA],
+      operations: {
+        list_social_accounts: () => [account],
+        list_social_identities: () => [identity],
+        list_identity_targets: () => targets,
+        set_identity_target_permission: (args) => {
+          if (failNextPermissionChange) {
+            throw {
+              code: "identity_target_permission_not_confirmed",
+              message: "private /Users/test/browser-profile token",
+            };
+          }
+          const input = args as {
+            mappingId: string;
+            permissionState: TestIdentityTarget["permissionState"];
+          };
+          targets = targets.map((item) => item.id === input.mappingId
+            ? {
+                ...item,
+                permissionState: input.permissionState,
+                permissionSource: input.permissionState === "user_confirmed" ? "user_confirmation" : null,
+                permissionConfirmedAt: input.permissionState === "user_confirmed" ? "2026-12-09T12:00:00.000Z" : null,
+              }
+            : item);
+          return targets[0];
+        },
+      },
+    });
+    render(<ProfilesPage />);
+
+    expect(await screen.findByText("Access needs confirmation")).toBeInTheDocument();
+    expect(screen.getByText(/platform does not check this declaration/i)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm access for North Page" }));
+    expect(await screen.findByText("User confirmed · not platform verified")).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("set_identity_target_permission", {
+      mappingId: target.id,
+      permissionState: "user_confirmed",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Revoke access confirmation for North Page" }));
+    expect(await screen.findByText("Access needs confirmation")).toBeInTheDocument();
+    const permissionCalls = invokeMock.mock.calls.filter(
+      ([command]) => command === "set_identity_target_permission",
+    );
+    expect(permissionCalls[permissionCalls.length - 1]).toEqual([
+      "set_identity_target_permission",
+      {
+        mappingId: target.id,
+        permissionState: "needs_confirmation",
+      },
+    ]);
+
+    failNextPermissionChange = true;
+    fireEvent.click(screen.getByRole("button", { name: "Confirm access for North Page" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Confirm access for this identity and target before an action.",
+    );
+    expect(screen.queryByText(/private \/Users\/test/)).not.toBeInTheDocument();
   });
 
   it("shows a launching state and redacts a browser startup error", async () => {
