@@ -80,4 +80,5 @@
 - [x] Run Rust tests, frontend tests, sidecar tests, typecheck/build, Clippy with `-D warnings`, formatting, tracker check, diff whitespace check, and a macOS arm64 app build with the documented unsigned-build flag.
 - [x] Review the complete diff for credentials in SQLite/logs/IPC, the same-host relay trust boundary, cross-workspace assignments, and active-session mutations; record every failed check and its retest in `F01-08.md`.
 - [x] Update `DATABASE_SCHEMA.md`, ADR-027, the feature evidence, and generated roadmap in this feature branch.
-- [ ] Commit and push `feature/F01-08-network-settings` for the owner review gate.
+- [x] Commit and push `feature/F01-08-network-settings`; open PR #17 against `develop`.
+- [ ] Wait for owner review before merge or beginning another feature.
