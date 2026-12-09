@@ -16,6 +16,22 @@ function validParams(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function validLoopbackProxyServer(value) {
+  if (typeof value !== "string") return false;
+  try {
+    const server = new URL(value);
+    const port = Number(server.port);
+    return server.protocol === "socks5:"
+      && server.hostname === "127.0.0.1"
+      && Number.isInteger(port) && port >= 1 && port <= 65535
+      && !server.username && !server.password
+      && (server.pathname === "" || server.pathname === "/")
+      && !server.search && !server.hash;
+  } catch {
+    return false;
+  }
+}
+
 async function ensureProfileDirectory(profileRoot, storageKey) {
   const rootPath = resolve(profileRoot);
   const targetPath = join(rootPath, storageKey);
@@ -76,9 +92,15 @@ export function createBrowserWorker({
       switch (request.method) {
         case "launch_profile": {
           const { profileId, storageKey } = params;
+          if (Object.keys(params).some((key) => !["profileId", "storageKey", "proxyServer"].includes(key))) {
+            return safeResponse(id, "invalid_request");
+          }
           if (typeof profileId !== "string" || !UUID_PATTERN.test(profileId)
             || typeof storageKey !== "string" || !UUID_PATTERN.test(storageKey)) {
             return safeResponse(id, "invalid_profile_reference");
+          }
+          if (params.proxyServer !== undefined && !validLoopbackProxyServer(params.proxyServer)) {
+            return safeResponse(id, "invalid_proxy_server");
           }
           const existing = sessions.get(profileId);
           if (existing) {
@@ -92,6 +114,7 @@ export function createBrowserWorker({
             headless,
             acceptDownloads: false,
             ...(channel ? { channel } : {}),
+            ...(params.proxyServer ? { proxy: { server: params.proxyServer } } : {}),
           });
           const session = { storageKey, context };
           sessions.set(profileId, session);

@@ -65,6 +65,76 @@ describe("browser sidecar protocol", () => {
     assert.equal(JSON.stringify(response).includes(root), false);
   });
 
+  it("passes a validated loopback proxy server to Playwright without proxy credentials", async () => {
+    let options;
+    const context = { on() {}, async close() {} };
+    const isolatedWorker = createBrowserWorker({
+      chromium: {
+        launchPersistentContext: async (_directory, receivedOptions) => {
+          options = receivedOptions;
+          return context;
+        },
+      },
+      profileRoot: root,
+      headless: true,
+      channel: "chromium",
+      log: () => {},
+    });
+    const response = await isolatedWorker.handle({
+      id: 13,
+      version: PROTOCOL_VERSION,
+      method: "launch_profile",
+      params: {
+        profileId: profileA,
+        storageKey: storageA,
+        proxyServer: "socks5://127.0.0.1:43127",
+      },
+    });
+
+    assert.equal(response.result.state, "running");
+    assert.deepEqual(options.proxy, { server: "socks5://127.0.0.1:43127" });
+    assert.equal("username" in options.proxy, false);
+    assert.equal("password" in options.proxy, false);
+    await isolatedWorker.closeAll();
+  });
+
+  it("rejects remote proxy endpoints and credential-bearing sidecar parameters", async () => {
+    let launchCount = 0;
+    const isolatedWorker = createBrowserWorker({
+      chromium: {
+        launchPersistentContext: async () => {
+          launchCount += 1;
+          return { on() {}, async close() {} };
+        },
+      },
+      profileRoot: root,
+      headless: true,
+      channel: "chromium",
+      log: () => {},
+    });
+    const remote = await isolatedWorker.handle({
+      id: 14, version: PROTOCOL_VERSION, method: "launch_profile",
+      params: { profileId: profileA, storageKey: storageA, proxyServer: "socks5://proxy.example:1080" },
+    });
+    const credentials = await isolatedWorker.handle({
+      id: 15, version: PROTOCOL_VERSION, method: "launch_profile",
+      params: {
+        profileId: profileB,
+        storageKey: storageB,
+        proxyServer: "socks5://127.0.0.1:43127",
+        proxyUsername: "proxy-user",
+        proxyPassword: "proxy-secret-canary",
+      },
+    });
+
+    assert.deepEqual(remote.error, { code: "invalid_proxy_server" });
+    assert.deepEqual(credentials.error, { code: "invalid_request" });
+    assert.equal(launchCount, 0);
+    assert.equal(JSON.stringify(remote).includes("proxy-secret-canary"), false);
+    assert.equal(JSON.stringify(credentials).includes("proxy-secret-canary"), false);
+    await isolatedWorker.closeAll();
+  });
+
   it("isolates two profiles and preserves each profile's own local storage after close and reopen", async () => {
     const launchedA = await worker.handle({
       id: 4, version: PROTOCOL_VERSION, method: "launch_profile", params: { profileId: profileA, storageKey: storageA },

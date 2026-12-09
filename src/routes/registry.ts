@@ -158,7 +158,7 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Network",
     group: "System",
     featureIds: ["F01-08"],
-    implemented: false,
+    implemented: true,
     navigation: true,
   },
   {

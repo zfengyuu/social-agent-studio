@@ -1,8 +1,9 @@
 use crate::{
-    browser::BrowserError, database::DatabaseError, organization::OrganizationError,
-    profile_details::ProfileDetailError, profile_leases::ProfileLeaseError, profiles::ProfileError,
-    secrets::SecretError, social_accounts::SocialAccountError,
-    social_identity_targets::SocialIdentityError, workspace::WorkspaceError,
+    browser::BrowserError, database::DatabaseError, network_configs::NetworkConfigError,
+    organization::OrganizationError, profile_details::ProfileDetailError,
+    profile_leases::ProfileLeaseError, profiles::ProfileError, secrets::SecretError,
+    social_accounts::SocialAccountError, social_identity_targets::SocialIdentityError,
+    workspace::WorkspaceError,
 };
 use serde::Serialize;
 
@@ -35,6 +36,86 @@ impl AppError {
 impl From<DatabaseError> for AppError {
     fn from(_error: DatabaseError) -> Self {
         Self::database_unavailable()
+    }
+}
+
+impl From<NetworkConfigError> for AppError {
+    fn from(error: NetworkConfigError) -> Self {
+        match error {
+            NetworkConfigError::InvalidName => Self::new(
+                "invalid_network_name",
+                "Proxy name must be between 1 and 80 characters.",
+                false,
+            ),
+            NetworkConfigError::InvalidProtocol => Self::new(
+                "invalid_network_protocol",
+                "Choose HTTP, HTTPS, or SOCKS5.",
+                false,
+            ),
+            NetworkConfigError::InvalidHost => Self::new(
+                "invalid_network_host",
+                "Enter a valid proxy host without a scheme, credentials, path, or port.",
+                false,
+            ),
+            NetworkConfigError::InvalidPort => Self::new(
+                "invalid_network_port",
+                "Proxy port must be between 1 and 65,535.",
+                false,
+            ),
+            NetworkConfigError::InvalidLocation => Self::new(
+                "invalid_network_location",
+                "Proxy location must be 120 characters or fewer.",
+                false,
+            ),
+            NetworkConfigError::CredentialsRequireHttps
+            | NetworkConfigError::IncompleteCredentials
+            | NetworkConfigError::InvalidCredentials => Self::new(
+                "invalid_network_credentials",
+                "Credentials require a valid HTTPS proxy username and password.",
+                false,
+            ),
+            NetworkConfigError::NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before managing network settings.",
+                false,
+            ),
+            NetworkConfigError::WorkspaceChanged => Self::new(
+                "workspace_changed",
+                "The selected workspace changed. Retry the network settings action.",
+                true,
+            ),
+            NetworkConfigError::NotFound => Self::new(
+                "network_resource_not_found",
+                "The requested network configuration or profile is no longer available.",
+                false,
+            ),
+            NetworkConfigError::ConfigurationChanged => Self::new(
+                "network_configuration_changed",
+                "The proxy configuration changed while the connection test was running. Run the test again.",
+                true,
+            ),
+            NetworkConfigError::DuplicateName => Self::new(
+                "duplicate_network_name",
+                "A network configuration with this name already exists in the workspace.",
+                false,
+            ),
+            NetworkConfigError::ProfileActive => Self::new(
+                "network_profile_active",
+                "Close the assigned browser profile before changing its network configuration.",
+                false,
+            ),
+            NetworkConfigError::ProfileArchived => Self::new(
+                "network_profile_archived",
+                "Archived profiles cannot be assigned a network configuration.",
+                false,
+            ),
+            NetworkConfigError::SecretUnavailable => Self::new(
+                "keychain_unavailable",
+                "Proxy credentials could not be stored securely in macOS Keychain.",
+                true,
+            ),
+            NetworkConfigError::Database => Self::database_unavailable(),
+        }
     }
 }
 

@@ -2,6 +2,8 @@ mod browser;
 pub mod database;
 mod diagnostics;
 mod errors;
+mod network_configs;
+mod network_proxy;
 mod organization;
 mod profile_details;
 mod profile_leases;
@@ -10,6 +12,34 @@ mod secrets;
 mod social_accounts;
 mod social_identity_targets;
 mod workspace;
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CreateNetworkConfigInput {
+    workspace_id: String,
+    name: String,
+    protocol: String,
+    host: String,
+    port: u32,
+    location: Option<String>,
+    username: Option<String>,
+    password: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UpdateNetworkConfigInput {
+    workspace_id: String,
+    config_id: String,
+    name: String,
+    protocol: String,
+    host: String,
+    port: u32,
+    location: Option<String>,
+    username: Option<String>,
+    password: Option<String>,
+    clear_credentials: bool,
+}
 
 #[tauri::command]
 async fn get_database_info(
@@ -433,9 +463,176 @@ async fn set_identity_target_permission(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+async fn list_network_configs(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+) -> Result<Vec<network_configs::NetworkConfigSummary>, errors::AppError> {
+    let database = state.database().await?;
+    network_configs::list_network_configs(&database, &workspace_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn create_network_config(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    vault: tauri::State<'_, secrets::SecretVault>,
+    input: CreateNetworkConfigInput,
+) -> Result<network_configs::NetworkConfigSummary, errors::AppError> {
+    let database = state.database().await?;
+    let username = input.username.map(zeroize::Zeroizing::new);
+    let password = input.password.map(zeroize::Zeroizing::new);
+    let config = network_configs::validate_network_config(
+        &input.name,
+        &input.protocol,
+        &input.host,
+        input.port,
+        input.location.as_deref(),
+        username.as_ref().map(|value| value.as_str()),
+        password.as_ref().map(|value| value.as_str()),
+    )
+    .map_err(errors::AppError::from)?;
+    network_configs::create_network_config(&database, vault.inner(), &input.workspace_id, config)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn update_network_config(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    vault: tauri::State<'_, secrets::SecretVault>,
+    input: UpdateNetworkConfigInput,
+) -> Result<network_configs::NetworkConfigSummary, errors::AppError> {
+    let database = state.database().await?;
+    let username = input.username.map(zeroize::Zeroizing::new);
+    let password = input.password.map(zeroize::Zeroizing::new);
+    let config = network_configs::validate_network_config(
+        &input.name,
+        &input.protocol,
+        &input.host,
+        input.port,
+        input.location.as_deref(),
+        username.as_ref().map(|value| value.as_str()),
+        password.as_ref().map(|value| value.as_str()),
+    )
+    .map_err(errors::AppError::from)?;
+    network_configs::update_network_config(
+        &database,
+        vault.inner(),
+        &input.workspace_id,
+        &input.config_id,
+        config,
+        input.clear_credentials,
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn delete_network_config(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    vault: tauri::State<'_, secrets::SecretVault>,
+    workspace_id: String,
+    config_id: String,
+) -> Result<(), errors::AppError> {
+    let database = state.database().await?;
+    network_configs::delete_network_config(&database, vault.inner(), &workspace_id, &config_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn set_profile_network_config(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    profile_id: String,
+    network_config_id: Option<String>,
+) -> Result<Option<String>, errors::AppError> {
+    let database = state.database().await?;
+    network_configs::set_profile_network_config(
+        &database,
+        &workspace_id,
+        &profile_id,
+        network_config_id.as_deref(),
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NetworkConnectionTest {
+    connected: bool,
+    latency_ms: Option<u64>,
+}
+
+async fn resolve_proxy_config(
+    record: network_configs::AssignedNetworkProxy,
+    vault: &secrets::SecretVault,
+) -> Result<network_proxy::ProxyConfig, errors::AppError> {
+    let protocol = network_proxy::ProxyProtocol::parse(&record.protocol).map_err(|_| {
+        errors::AppError::from(network_configs::NetworkConfigError::InvalidProtocol)
+    })?;
+    let port = u16::try_from(record.port)
+        .ok()
+        .filter(|port| *port > 0)
+        .ok_or_else(|| errors::AppError::from(network_configs::NetworkConfigError::InvalidPort))?;
+    let credentials = match record.secret_ref {
+        Some(reference) => Some(
+            vault
+                .resolve_opaque_secret(&reference)
+                .await
+                .map_err(errors::AppError::from)?,
+        ),
+        None => None,
+    };
+    Ok(network_proxy::ProxyConfig::new(
+        protocol,
+        record.host,
+        port,
+        credentials,
+    ))
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn test_network_config(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    vault: tauri::State<'_, secrets::SecretVault>,
+    workspace_id: String,
+    config_id: String,
+) -> Result<NetworkConnectionTest, errors::AppError> {
+    let database = state.database().await?;
+    let record = network_configs::get_network_proxy_by_id(&database, &workspace_id, &config_id)
+        .await
+        .map_err(errors::AppError::from)?;
+    let revision = record.revision;
+    let proxy = resolve_proxy_config(record, vault.inner()).await;
+    let test_result = match proxy {
+        Ok(proxy) => network_proxy::test_connection(proxy).await.ok(),
+        Err(_) => None,
+    };
+    let connected = test_result.is_some();
+    network_configs::persist_network_test(
+        &database,
+        &workspace_id,
+        &config_id,
+        revision,
+        connected,
+        test_result,
+    )
+    .await
+    .map_err(errors::AppError::from)?;
+    Ok(NetworkConnectionTest {
+        connected,
+        latency_ms: test_result,
+    })
+}
+
+#[tauri::command(rename_all = "camelCase")]
 async fn launch_profile_browser(
     app: tauri::AppHandle,
     state: tauri::State<'_, diagnostics::DatabaseState>,
+    vault: tauri::State<'_, secrets::SecretVault>,
     runtime: tauri::State<'_, browser::BrowserRuntime>,
     leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
     profile_id: String,
@@ -456,6 +653,41 @@ async fn launch_profile_browser(
         .claim_open(&database, &profile.id)
         .await
         .map_err(errors::AppError::from)?;
+    let assigned_proxy = match network_configs::get_profile_network_proxy(
+        &database,
+        &profile.workspace_id,
+        &profile.id,
+    )
+    .await
+    {
+        Ok(proxy) => proxy,
+        Err(error) => {
+            let _ = lease_manager.stop(&database, &profile.id).await;
+            return Err(errors::AppError::from(error));
+        }
+    };
+    let proxy_config = match assigned_proxy {
+        Some(proxy) => match resolve_proxy_config(proxy, vault.inner()).await {
+            Ok(proxy) => Some(proxy),
+            Err(error) => {
+                let _ = lease_manager.stop(&database, &profile.id).await;
+                return Err(error);
+            }
+        },
+        None => None,
+    };
+    let launch_relay = match proxy_config {
+        Some(proxy) => match network_proxy::ProxyRelay::start(proxy).await {
+            Ok(relay) => Some(relay),
+            Err(_) => {
+                let _ = lease_manager.stop(&database, &profile.id).await;
+                return Err(errors::AppError::from(
+                    browser::BrowserError::OperationFailed,
+                ));
+            }
+        },
+        None => None,
+    };
     let app_data_dir = app.path().app_data_dir();
     let app_data_dir = match app_data_dir {
         Ok(path) => path,
@@ -479,6 +711,7 @@ async fn launch_profile_browser(
             profile_root,
             &launch_profile.id,
             &launch_profile.storage_key,
+            launch_relay,
         )
     })
     .await;
@@ -779,6 +1012,12 @@ pub fn run() {
             create_identity_target,
             remove_identity_target,
             set_identity_target_permission,
+            list_network_configs,
+            create_network_config,
+            update_network_config,
+            delete_network_config,
+            set_profile_network_config,
+            test_network_config,
             launch_profile_browser,
             close_profile_browser,
             get_profile_browser_status,

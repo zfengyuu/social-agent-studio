@@ -7,6 +7,7 @@ use zeroize::Zeroizing;
 const SECRET_SERVICE: &str = "com.zfengyuu.social-agent-studio";
 const SECRET_SETTING_KEY: &str = "secret_ref.ai_provider_api_key";
 const MAX_SECRET_BYTES: usize = 4096;
+const MAX_OPAQUE_SECRET_BYTES: usize = 8193;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -121,7 +122,7 @@ impl SecretVault {
     }
 
     #[cfg(test)]
-    fn with_backend(backend: Arc<dyn CredentialBackend>) -> Self {
+    pub(crate) fn with_backend(backend: Arc<dyn CredentialBackend>) -> Self {
         Self { backend }
     }
 
@@ -254,6 +255,81 @@ impl SecretVault {
                 CredentialError::Unavailable => SecretError::KeychainUnavailable,
             })
     }
+
+    /// Store a secret by an opaque UUID reference for trusted Rust services only.
+    /// Never register this method as a Tauri command or forward its value to the renderer/sidecar.
+    pub(crate) async fn store_opaque_secret(
+        &self,
+        reference: &str,
+        secret: Zeroizing<Vec<u8>>,
+    ) -> Result<(), SecretError> {
+        validate_canonical_reference(reference)?;
+        if secret.is_empty() || secret.len() > MAX_OPAQUE_SECRET_BYTES {
+            return Err(SecretError::InvalidSecret);
+        }
+
+        let reference = reference.to_owned();
+        let expected = Zeroizing::new(secret.to_vec());
+        let backend = Arc::clone(&self.backend);
+        let reference_for_reconciliation = reference.clone();
+        let write_result =
+            tauri::async_runtime::spawn_blocking(move || backend.write(&reference, &secret)).await;
+        if !matches!(write_result, Ok(Ok(()))) {
+            let backend = Arc::clone(&self.backend);
+            let observed = tauri::async_runtime::spawn_blocking(move || {
+                backend.read(&reference_for_reconciliation)
+            })
+            .await
+            .map_err(|_| SecretError::SaveFailed)?;
+            if !matches!(observed, Ok(value) if value.as_slice() == expected.as_slice()) {
+                return Err(SecretError::SaveFailed);
+            }
+        }
+        Ok(())
+    }
+
+    /// Resolve an opaque secret for trusted Rust proxy services only.
+    pub(crate) async fn resolve_opaque_secret(
+        &self,
+        reference: &str,
+    ) -> Result<Zeroizing<Vec<u8>>, SecretError> {
+        validate_canonical_reference(reference)?;
+        let reference = reference.to_owned();
+        let backend = Arc::clone(&self.backend);
+        tauri::async_runtime::spawn_blocking(move || backend.read(&reference))
+            .await
+            .map_err(|_| SecretError::KeychainUnavailable)?
+            .map_err(|error| match error {
+                CredentialError::Missing => SecretError::NoSavedKey,
+                CredentialError::Unavailable => SecretError::KeychainUnavailable,
+            })
+    }
+
+    /// Delete an opaque secret and reconcile an ambiguous Keychain result.
+    pub(crate) async fn delete_opaque_secret(&self, reference: &str) -> Result<(), SecretError> {
+        validate_canonical_reference(reference)?;
+        let reference = reference.to_owned();
+        let reference_for_reconciliation = reference.clone();
+        let backend = Arc::clone(&self.backend);
+        let delete_result =
+            tauri::async_runtime::spawn_blocking(move || backend.delete(&reference)).await;
+        match delete_result {
+            Ok(Ok(())) | Ok(Err(CredentialError::Missing)) => Ok(()),
+            Ok(Err(CredentialError::Unavailable)) | Err(_) => {
+                let backend = Arc::clone(&self.backend);
+                let observed = tauri::async_runtime::spawn_blocking(move || {
+                    backend.read(&reference_for_reconciliation)
+                })
+                .await
+                .map_err(|_| SecretError::RemoveFailed)?;
+                if matches!(observed, Err(CredentialError::Missing)) {
+                    Ok(())
+                } else {
+                    Err(SecretError::RemoveFailed)
+                }
+            }
+        }
+    }
 }
 
 fn validate_secret(secret: &str) -> Result<(), SecretError> {
@@ -371,6 +447,14 @@ fn validate_uuid(reference: &str) -> Result<(), SecretError> {
         .map_err(|_| SecretError::InvalidReference)
 }
 
+fn validate_canonical_reference(reference: &str) -> Result<(), SecretError> {
+    let id = Uuid::parse_str(reference).map_err(|_| SecretError::InvalidReference)?;
+    if id.hyphenated().to_string() != reference {
+        return Err(SecretError::InvalidReference);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{CredentialBackend, CredentialError, SecretError, SecretState, SecretVault};
@@ -396,6 +480,8 @@ mod tests {
         writes: Arc<AtomicUsize>,
         write_then_fail: Arc<AtomicBool>,
         delete_then_fail: Arc<AtomicBool>,
+        write_then_panic: Arc<AtomicBool>,
+        delete_then_panic: Arc<AtomicBool>,
     }
 
     impl CredentialBackend for MemoryKeychain {
@@ -408,6 +494,9 @@ mod tests {
                 .lock()
                 .expect("memory keychain lock")
                 .insert(reference.to_owned(), secret.to_vec());
+            if self.write_then_panic.swap(false, Ordering::SeqCst) {
+                panic!("fixture panic after writing keychain value");
+            }
             if self.write_then_fail.swap(false, Ordering::SeqCst) {
                 return Err(CredentialError::Unavailable);
             }
@@ -437,6 +526,9 @@ mod tests {
                 .expect("memory keychain lock")
                 .remove(reference)
                 .is_some();
+            if removed && self.delete_then_panic.swap(false, Ordering::SeqCst) {
+                panic!("fixture panic after deleting keychain value");
+            }
             if removed && self.delete_then_fail.swap(false, Ordering::SeqCst) {
                 return Err(CredentialError::Unavailable);
             }
@@ -549,6 +641,69 @@ mod tests {
                 .expect("resolve internally");
             assert_eq!(resolved.as_slice(), CANARY.as_bytes());
             assert!(serde_json::to_string(&saved).unwrap().contains("saved"));
+        });
+    }
+
+    #[test]
+    fn opaque_network_secret_reconciles_keychain_writes_and_deletes() {
+        const REFERENCE: &str = "4f74a0ce-1479-452e-9275-f109f6fe80c0";
+        let keychain = MemoryKeychain::default();
+        let vault = create_vault(keychain.clone());
+        keychain.write_then_fail.store(true, Ordering::SeqCst);
+
+        tauri::async_runtime::block_on(async {
+            vault
+                .store_opaque_secret(REFERENCE, Zeroizing::new(CANARY.as_bytes().to_vec()))
+                .await
+                .expect("reconcile a write that succeeded before its error");
+            assert_eq!(
+                vault
+                    .resolve_opaque_secret(REFERENCE)
+                    .await
+                    .expect("resolve opaque value in Rust")
+                    .as_slice(),
+                CANARY.as_bytes()
+            );
+
+            keychain.delete_then_fail.store(true, Ordering::SeqCst);
+            vault
+                .delete_opaque_secret(REFERENCE)
+                .await
+                .expect("reconcile a delete that succeeded before its error");
+            assert_eq!(
+                vault.resolve_opaque_secret(REFERENCE).await,
+                Err(SecretError::NoSavedKey)
+            );
+            assert!(matches!(
+                vault
+                    .store_opaque_secret("not-a-uuid", Zeroizing::new(b"value".to_vec()))
+                    .await,
+                Err(SecretError::InvalidReference)
+            ));
+        });
+    }
+
+    #[test]
+    fn keychain_join_errors_reconcile_ambiguous_writes_and_deletes() {
+        const REFERENCE: &str = "b9a0916b-4573-4695-b69b-70c4cc7a9716";
+        let keychain = MemoryKeychain::default();
+        let vault = create_vault(keychain.clone());
+        keychain.write_then_panic.store(true, Ordering::SeqCst);
+
+        tauri::async_runtime::block_on(async {
+            vault
+                .store_opaque_secret(REFERENCE, Zeroizing::new(CANARY.as_bytes().to_vec()))
+                .await
+                .expect("reconcile a write that completed before the worker panicked");
+            keychain.delete_then_panic.store(true, Ordering::SeqCst);
+            vault
+                .delete_opaque_secret(REFERENCE)
+                .await
+                .expect("reconcile a delete that completed before the worker panicked");
+            assert_eq!(
+                vault.resolve_opaque_secret(REFERENCE).await,
+                Err(SecretError::NoSavedKey)
+            );
         });
     }
 

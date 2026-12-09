@@ -200,6 +200,20 @@ describe("application route shell", () => {
     expect(await screen.findByText("Database available")).toBeInTheDocument();
   });
 
+  it("opens the implemented Network settings route", async () => {
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "get_selected_workspace") return { id: "workspace-a" } as never;
+      if (command === "list_network_configs" || command === "list_profiles") return [] as never;
+      return undefined as never;
+    });
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("link", { name: "Network" }));
+
+    expect(await screen.findByRole("heading", { name: "Network settings" })).toBeInTheDocument();
+    expect(screen.queryByText("Not implemented")).not.toBeInTheDocument();
+  });
+
   it("loads a route directly from its hash URL", () => {
     window.location.hash = "#/approvals";
     render(<App />);

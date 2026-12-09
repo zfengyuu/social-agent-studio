@@ -47,6 +47,22 @@ const SAFE_ERROR_MESSAGES: Record<string, string> = {
   browser_launch_failed:
     "The browser could not launch. Check the local app and try again.",
   browser_operation_failed: "The browser action could not be completed.",
+  invalid_network_name: "Proxy name must be between 1 and 80 characters.",
+  invalid_network_protocol: "Choose HTTP, HTTPS, or SOCKS5.",
+  invalid_network_host:
+    "Enter a valid proxy host without a scheme, credentials, path, or port.",
+  invalid_network_port: "Proxy port must be between 1 and 65,535.",
+  invalid_network_location: "Proxy location must be 120 characters or fewer.",
+  invalid_network_credentials:
+    "Credentials require a valid HTTPS proxy username and password.",
+  duplicate_network_name:
+    "A network configuration with this name already exists in the workspace.",
+  network_resource_not_found:
+    "The requested network configuration or profile is no longer available.",
+  network_profile_active:
+    "Close the assigned browser profile before changing its network configuration.",
+  network_profile_archived:
+    "Archived profiles cannot be assigned a network configuration.",
   invalid_timezone: "Choose a valid IANA timezone.",
   unsupported_content_language: "Choose English or Vietnamese.",
   workspace_not_found: "The requested workspace is no longer available.",
