@@ -26,6 +26,16 @@ type TestOrganization = {
   folderId: string | null;
   tagIds: string[];
 };
+type TestLeaseStatus = {
+  browserStatus: "closed" | "launching" | "running" | "busy";
+  ownerLabel: string | null;
+  controlMode: "worker" | "paused" | "manual" | null;
+};
+const closedSession: TestLeaseStatus = {
+  browserStatus: "closed",
+  ownerLabel: null,
+  controlMode: null,
+};
 
 const profileA: TestProfile = {
   id: "54cc45d8-c3ee-4381-89bc-9ee10a6ab05f",
@@ -46,7 +56,7 @@ type ApiOptions = {
   folders?: TestFolder[];
   tags?: TestTag[];
   organizations?: TestOrganization[];
-  status?: "closed" | "running";
+  status?: TestLeaseStatus;
   onList?: (archived: boolean) => unknown;
   operations?: Record<string, (args: unknown) => unknown>;
 };
@@ -66,8 +76,12 @@ function mockApi(options: ApiOptions = {}) {
     if (command === "list_tags") return options.tags ?? [];
     if (command === "list_profile_organizations")
       return options.organizations ?? [];
-    if (command === "get_profile_browser_status")
-      return options.status ?? "closed";
+    if (command === "get_profile_browser_status") {
+      const operation = options.operations?.[command];
+      return operation
+        ? operation(args)
+        : (options.status ?? closedSession);
+    }
     const operation = options.operations?.[command];
     if (operation) return operation(args);
     throw new Error(`Unexpected command ${String(command)}`);
@@ -301,8 +315,12 @@ describe("ProfilesPage", () => {
     mockApi({
       profiles: [profileA],
       operations: {
-        launch_profile_browser: () => "running",
-        close_profile_browser: () => "closed",
+        launch_profile_browser: () => ({
+          browserStatus: "running",
+          ownerLabel: "This app",
+          controlMode: "worker",
+        }),
+        close_profile_browser: () => closedSession,
       },
     });
     render(<ProfilesPage />);
@@ -323,12 +341,75 @@ describe("ProfilesPage", () => {
     expect(launchArgs).not.toHaveProperty("workspaceId");
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Close browser for Market team" }),
+      screen.getByRole("button", { name: "Stop session for Market team" }),
     );
     expect(await screen.findByText("Browser closed")).toBeInTheDocument();
     expect(invokeMock).toHaveBeenCalledWith("close_profile_browser", {
       profileId: profileA.id,
     });
+  });
+
+  it("shows a busy profile owner without offering a second launch", async () => {
+    mockApi({
+      profiles: [profileA],
+      status: {
+        browserStatus: "busy",
+        ownerLabel: "Another app instance",
+        controlMode: "manual",
+      },
+    });
+    render(<ProfilesPage />);
+
+    expect(await screen.findByText("Browser busy")).toBeInTheDocument();
+    expect(screen.getByText("Owned by Another app instance · Manual control"))
+      .toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Launch browser for Market team" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Refresh browser status for Market team" }),
+    ).toBeInTheDocument();
+  });
+
+  it("pauses worker control for manual takeover and resumes it explicitly", async () => {
+    let mode: TestLeaseStatus["controlMode"] = "worker";
+    mockApi({
+      profiles: [profileA],
+      status: {
+        browserStatus: "running",
+        ownerLabel: "This app",
+        controlMode: mode,
+      },
+      operations: {
+        set_profile_control_mode: (args) => {
+          mode = (args as { mode: TestLeaseStatus["controlMode"] }).mode;
+        },
+        get_profile_browser_status: () => ({
+          browserStatus: "running",
+          ownerLabel: "This app",
+          controlMode: mode,
+        }),
+      },
+    });
+    render(<ProfilesPage />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Take over Market team" }),
+    );
+    expect(
+      await screen.findByText("Owned by This app · Manual control"),
+    ).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("set_profile_control_mode", {
+      profileId: profileA.id,
+      mode: "manual",
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Resume worker input for Market team" }),
+    );
+    expect(
+      await screen.findByText("Owned by This app · Worker input allowed"),
+    ).toBeInTheDocument();
   });
 
   it("shows a launching state and redacts a browser startup error", async () => {
@@ -343,12 +424,12 @@ describe("ProfilesPage", () => {
       )
         return Promise.resolve([]) as never;
       if (command === "get_profile_browser_status")
-        return Promise.resolve("closed") as never;
+        return Promise.resolve(closedSession) as never;
       if (command === "launch_profile_browser")
         return new Promise((_resolve, reject) => {
           rejectLaunch = reject;
         }) as never;
-      return Promise.resolve("closed") as never;
+      return Promise.resolve(closedSession) as never;
     });
     render(<ProfilesPage />);
 

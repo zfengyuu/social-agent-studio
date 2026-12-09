@@ -1,6 +1,7 @@
 use crate::{
     browser::BrowserError, database::DatabaseError, organization::OrganizationError,
-    profiles::ProfileError, secrets::SecretError, workspace::WorkspaceError,
+    profile_leases::ProfileLeaseError, profiles::ProfileError, secrets::SecretError,
+    workspace::WorkspaceError,
 };
 use serde::Serialize;
 
@@ -106,6 +107,49 @@ impl From<ProfileError> for AppError {
                 false,
             ),
             ProfileError::Database => Self::database_unavailable(),
+        }
+    }
+}
+
+impl From<ProfileLeaseError> for AppError {
+    fn from(error: ProfileLeaseError) -> Self {
+        match error {
+            ProfileLeaseError::InvalidProfileReference => Self::new(
+                "invalid_profile_reference",
+                "The requested profile reference is invalid.",
+                false,
+            ),
+            ProfileLeaseError::NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before managing profile sessions.",
+                false,
+            ),
+            ProfileLeaseError::NotFound => Self::new(
+                "profile_not_found",
+                "The requested profile is no longer available.",
+                false,
+            ),
+            ProfileLeaseError::Archived => Self::new(
+                "profile_archived",
+                "Archived profiles cannot be opened.",
+                false,
+            ),
+            ProfileLeaseError::Busy => Self::new(
+                "profile_busy",
+                "This profile is busy in another app instance.",
+                true,
+            ),
+            ProfileLeaseError::NotOwner => Self::new(
+                "profile_lease_not_owned",
+                "This app instance does not own the profile session.",
+                false,
+            ),
+            ProfileLeaseError::WorkerInputBlocked => Self::new(
+                "worker_input_blocked",
+                "Worker input is paused or under manual control.",
+                false,
+            ),
+            ProfileLeaseError::Database => Self::database_unavailable(),
         }
     }
 }
@@ -273,8 +317,8 @@ impl From<SecretError> for AppError {
 mod tests {
     use super::AppError;
     use crate::{
-        browser::BrowserError, organization::OrganizationError, profiles::ProfileError,
-        secrets::SecretError, workspace::WorkspaceError,
+        browser::BrowserError, organization::OrganizationError, profile_leases::ProfileLeaseError,
+        profiles::ProfileError, secrets::SecretError, workspace::WorkspaceError,
     };
 
     #[test]
@@ -327,6 +371,24 @@ mod tests {
         assert_eq!(archived_json["code"], "profile_archived");
         assert_eq!(archived_json["retryable"], false);
         assert!(!archived_json.to_string().contains("sqlite"));
+    }
+
+    #[test]
+    fn profile_lease_failures_use_safe_owner_and_control_messages() {
+        let busy = AppError::from(ProfileLeaseError::Busy);
+        let blocked = AppError::from(ProfileLeaseError::WorkerInputBlocked);
+        let busy_json = serde_json::to_value(busy).expect("busy envelope");
+        let blocked_json = serde_json::to_value(blocked).expect("worker guard envelope");
+
+        assert_eq!(busy_json["code"], "profile_busy");
+        assert_eq!(busy_json["retryable"], true);
+        assert_eq!(
+            busy_json["message"],
+            "This profile is busy in another app instance."
+        );
+        assert_eq!(blocked_json["code"], "worker_input_blocked");
+        assert!(!busy_json.to_string().contains("aaaaaaaa"));
+        assert!(!busy_json.to_string().contains("owner_id"));
     }
 
     #[test]
