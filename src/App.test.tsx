@@ -150,14 +150,15 @@ describe("application route shell", () => {
     );
   });
 
-  it("opens a future route from the sidebar without showing fake actions", async () => {
+  it("opens the functional Accounts route from the sidebar", async () => {
+    invokeMock.mockResolvedValueOnce([] as never);
     render(<App />);
 
     fireEvent.click(screen.getByRole("link", { name: "Accounts" }));
 
     expect(await screen.findByRole("heading", { name: "Accounts" })).toBeInTheDocument();
-    expect(screen.getByText("Not implemented")).toBeInTheDocument();
-    expect(screen.getByText("F01-01")).toBeInTheDocument();
+    expect(await screen.findByText("No profiles yet")).toBeInTheDocument();
+    expect(screen.queryByText("Not implemented")).not.toBeInTheDocument();
   });
 
   it("opens local diagnostics from the system navigation", async () => {
@@ -165,7 +166,7 @@ describe("application route shell", () => {
       appVersion: "0.1.0",
       operatingSystem: "macos",
       architecture: "aarch64",
-      database: { status: "available", schemaVersion: 3, journalMode: "wal" },
+      database: { status: "available", schemaVersion: 4, journalMode: "wal" },
     } as never);
     render(<App />);
 

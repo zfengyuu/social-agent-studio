@@ -1,4 +1,7 @@
-use crate::{database::DatabaseError, secrets::SecretError, workspace::WorkspaceError};
+use crate::{
+    database::DatabaseError, profiles::ProfileError, secrets::SecretError,
+    workspace::WorkspaceError,
+};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -64,6 +67,34 @@ impl From<WorkspaceError> for AppError {
     }
 }
 
+impl From<ProfileError> for AppError {
+    fn from(error: ProfileError) -> Self {
+        match error {
+            ProfileError::InvalidName => Self::new(
+                "invalid_profile_name",
+                "Profile name must be between 1 and 80 characters.",
+                false,
+            ),
+            ProfileError::NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before managing profiles.",
+                false,
+            ),
+            ProfileError::NotFound => Self::new(
+                "profile_not_found",
+                "The requested profile is no longer available.",
+                false,
+            ),
+            ProfileError::Archived => Self::new(
+                "profile_archived",
+                "Archived profiles cannot be changed.",
+                false,
+            ),
+            ProfileError::Database => Self::database_unavailable(),
+        }
+    }
+}
+
 impl From<SecretError> for AppError {
     fn from(error: SecretError) -> Self {
         match error {
@@ -115,7 +146,7 @@ impl From<SecretError> for AppError {
 #[cfg(test)]
 mod tests {
     use super::AppError;
-    use crate::{secrets::SecretError, workspace::WorkspaceError};
+    use crate::{profiles::ProfileError, secrets::SecretError, workspace::WorkspaceError};
 
     #[test]
     fn database_errors_serialize_to_a_safe_stable_envelope() {
@@ -153,5 +184,19 @@ mod tests {
         assert_eq!(secret_json["code"], "provider_key_save_failed");
         assert_eq!(secret_json["retryable"], true);
         assert!(!secret_json.to_string().contains("canary"));
+    }
+
+    #[test]
+    fn profile_failures_use_stable_codes_without_database_details() {
+        let invalid_name = AppError::from(ProfileError::InvalidName);
+        let archived = AppError::from(ProfileError::Archived);
+        let invalid_json = serde_json::to_value(invalid_name).expect("invalid name envelope");
+        let archived_json = serde_json::to_value(archived).expect("archived envelope");
+
+        assert_eq!(invalid_json["code"], "invalid_profile_name");
+        assert_eq!(invalid_json["retryable"], false);
+        assert_eq!(archived_json["code"], "profile_archived");
+        assert_eq!(archived_json["retryable"], false);
+        assert!(!archived_json.to_string().contains("sqlite"));
     }
 }

@@ -30,7 +30,7 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Accounts",
     group: "Profiles",
     featureIds: ["F01-01"],
-    implemented: false,
+    implemented: true,
     navigation: true,
   },
   {

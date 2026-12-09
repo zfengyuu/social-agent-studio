@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import WorkspaceSettingsPage from "@/features/workspace/WorkspaceSettingsPage";
+import ProfilesPage from "@/features/profiles/ProfilesPage";
 import DiagnosticsPage from "@/features/diagnostics/DiagnosticsPage";
 import {
   resolveRoute,
@@ -62,6 +63,10 @@ function RouteContent({ route }: { route: RouteDefinition | undefined }) {
 
   if (route.path === "/settings") {
     return <WorkspaceSettingsPage />;
+  }
+
+  if (route.path === "/profiles") {
+    return <ProfilesPage />;
   }
 
   if (route.path === "/diagnostics") {

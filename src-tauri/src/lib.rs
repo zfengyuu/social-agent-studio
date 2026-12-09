@@ -1,6 +1,7 @@
 pub mod database;
 mod diagnostics;
 mod errors;
+mod profiles;
 mod secrets;
 mod workspace;
 
@@ -64,6 +65,51 @@ async fn update_selected_workspace_settings(
 ) -> Result<workspace::WorkspaceSettings, errors::AppError> {
     let database = state.database().await?;
     workspace::update_selected_workspace_settings(&database, &timezone, &content_language)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn list_profiles(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    archived: bool,
+) -> Result<Vec<profiles::ProfileSummary>, errors::AppError> {
+    let database = state.database().await?;
+    profiles::list_profiles(&database, archived)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command]
+async fn create_profile(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    name: String,
+) -> Result<profiles::ProfileSummary, errors::AppError> {
+    let database = state.database().await?;
+    profiles::create_profile(&database, &name)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn update_profile(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    profile_id: String,
+    name: String,
+) -> Result<profiles::ProfileSummary, errors::AppError> {
+    let database = state.database().await?;
+    profiles::update_profile(&database, &profile_id, &name)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn archive_profile(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    profile_id: String,
+) -> Result<profiles::ProfileSummary, errors::AppError> {
+    let database = state.database().await?;
+    profiles::archive_profile(&database, &profile_id)
         .await
         .map_err(errors::AppError::from)
 }
@@ -143,6 +189,10 @@ pub fn run() {
             create_workspace,
             select_workspace,
             update_selected_workspace_settings,
+            list_profiles,
+            create_profile,
+            update_profile,
+            archive_profile,
             get_ai_provider_key_status,
             save_ai_provider_key,
             remove_ai_provider_key,

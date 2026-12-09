@@ -11,7 +11,7 @@ const healthyReport = {
   appVersion: "0.1.0",
   operatingSystem: "macos",
   architecture: "aarch64",
-  database: { status: "available", schemaVersion: 3, journalMode: "wal" },
+  database: { status: "available", schemaVersion: 4, journalMode: "wal" },
 };
 
 describe("DiagnosticsPage", () => {
@@ -33,7 +33,7 @@ describe("DiagnosticsPage", () => {
     render(<DiagnosticsPage />);
 
     expect(await screen.findByText("Database available")).toBeInTheDocument();
-    expect(screen.getByText("Schema version 3")).toBeInTheDocument();
+    expect(screen.getByText("Schema version 4")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Copy diagnostics" }));
 
     await waitFor(() =>

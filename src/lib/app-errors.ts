@@ -2,6 +2,9 @@ const SAFE_ERROR_MESSAGES: Record<string, string> = {
   database_unavailable:
     "The local database is unavailable. Check app data access and retry.",
   invalid_workspace_name: "Workspace name must be between 1 and 80 characters.",
+  invalid_profile_name: "Profile name must be between 1 and 80 characters.",
+  profile_not_found: "The requested profile is no longer available.",
+  profile_archived: "Archived profiles cannot be changed.",
   invalid_timezone: "Choose a valid IANA timezone.",
   unsupported_content_language: "Choose English or Vietnamese.",
   workspace_not_found: "The requested workspace is no longer available.",
