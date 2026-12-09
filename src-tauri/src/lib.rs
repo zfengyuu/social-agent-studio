@@ -3,6 +3,7 @@ pub mod database;
 mod diagnostics;
 mod errors;
 mod organization;
+mod profile_details;
 mod profile_leases;
 mod profiles;
 mod secrets;
@@ -227,6 +228,62 @@ async fn update_profile_organization(
 ) -> Result<profiles::ProfileOrganization, errors::AppError> {
     let database = state.database().await?;
     profiles::update_profile_organization(&database, &profile_id, folder_id.as_deref(), &tag_ids)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn get_profile_detail(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    profile_id: String,
+) -> Result<profile_details::ProfileDetail, errors::AppError> {
+    let database = state.database().await?;
+    profile_details::get_profile_detail(&database, &profile_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn update_profile_notes(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    profile_id: String,
+    notes: String,
+) -> Result<profile_details::ProfileDetail, errors::AppError> {
+    let database = state.database().await?;
+    profile_details::update_profile_notes(&database, &profile_id, &notes)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn list_profile_incidents(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    profile_id: String,
+) -> Result<Vec<profile_details::ProfileIncident>, errors::AppError> {
+    let database = state.database().await?;
+    profile_details::list_profile_incidents(&database, &profile_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn resolve_profile_incident(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    incident_id: String,
+) -> Result<profile_details::ProfileIncident, errors::AppError> {
+    let database = state.database().await?;
+    profile_details::resolve_profile_incident(&database, &incident_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn list_profile_session_history(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    profile_id: String,
+) -> Result<Vec<profile_details::ProfileSessionEvent>, errors::AppError> {
+    let database = state.database().await?;
+    profile_details::list_profile_session_history(&database, &profile_id)
         .await
         .map_err(errors::AppError::from)
 }
@@ -706,6 +763,11 @@ pub fn run() {
             remove_tag,
             list_profile_organizations,
             update_profile_organization,
+            get_profile_detail,
+            update_profile_notes,
+            list_profile_incidents,
+            resolve_profile_incident,
+            list_profile_session_history,
             list_social_accounts,
             create_social_account,
             set_social_account_health,

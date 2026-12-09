@@ -247,6 +247,9 @@ describe("ProfilesPage", () => {
     render(<ProfilesPage />);
 
     await screen.findByText("Market team");
+    expect(
+      screen.getByRole("link", { name: "Details for Market team" }),
+    ).toHaveAttribute("href", `#/profiles/${profileA.id}`);
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search profiles" }),
       {
@@ -258,6 +261,9 @@ describe("ProfilesPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "List view" }));
     expect(screen.getByRole("table", { name: "Profiles" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Details for Support team" }),
+    ).toHaveAttribute("href", `#/profiles/${profileB.id}`);
     fireEvent.click(screen.getByRole("button", { name: "Grid view" }));
     expect(
       screen.getByRole("article", { name: "Support team" }),

@@ -189,6 +189,32 @@ pub(crate) async fn set_social_account_health(
     .bind(&profile.0)
     .fetch_one(&mut *transaction)
     .await?;
+    let checked_at = row.6.as_deref().ok_or(SocialAccountError::Database)?;
+    let check_sequence = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO social_account_health_checks (account_id, health, checked_at, source) \
+         VALUES (?1, ?2, ?3, 'user_confirmation') RETURNING id",
+    )
+    .bind(&account_id)
+    .bind(name)
+    .bind(checked_at)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if health == SocialAccountHealth::Expired {
+        sqlx::query(
+            "INSERT INTO profile_incidents \
+                 (id, profile_id, social_account_id, opening_check_sequence, kind, status, opened_at) \
+             SELECT ?1, ?2, ?3, ?4, 'login_failure', 'open', ?5 \
+             WHERE NOT EXISTS (SELECT 1 FROM profile_incidents \
+                 WHERE social_account_id = ?3 AND kind = 'login_failure' AND status = 'open')",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&profile.0)
+        .bind(&account_id)
+        .bind(check_sequence)
+        .bind(checked_at)
+        .execute(&mut *transaction)
+        .await?;
+    }
     transaction.commit().await?;
     account_from_row(row)
 }
@@ -472,6 +498,34 @@ mod tests {
                 assert_action_ready(&database, &profile_id, &first.id).await,
                 Err(SocialAccountError::NotActionReady)
             );
+            let health_checks: Vec<(i64, String, String)> = sqlx::query_as(
+                "SELECT id, health, source FROM social_account_health_checks \
+                 WHERE account_id = ?1 ORDER BY id",
+            )
+            .bind(&first.id)
+            .fetch_all(database.pool())
+            .await
+            .unwrap();
+            assert_eq!(health_checks.len(), 2);
+            assert_eq!(health_checks[0].1, "verified");
+            assert_eq!(health_checks[1].1, "expired");
+            assert!(
+                health_checks
+                    .iter()
+                    .all(|check| check.2 == "user_confirmation")
+            );
+
+            let incident: (String, String, i64) = sqlx::query_as(
+                "SELECT status, opened_at, opening_check_sequence FROM profile_incidents \
+                 WHERE social_account_id = ?1 AND kind = 'login_failure'",
+            )
+            .bind(&first.id)
+            .fetch_one(database.pool())
+            .await
+            .unwrap();
+            assert_eq!(incident.0, "open");
+            assert_eq!(incident.1, expired.checked_at.unwrap());
+            assert_eq!(incident.2, health_checks[1].0);
             assert_eq!(second.health, SocialAccountHealth::NeedsHuman);
         });
     }

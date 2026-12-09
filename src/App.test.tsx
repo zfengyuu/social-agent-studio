@@ -210,15 +210,195 @@ describe("application route shell", () => {
     expect(screen.getByText("F04-06")).toBeInTheDocument();
   });
 
-  it("resolves a concrete profile detail pathname without inventing a record", () => {
+  it("loads a concrete profile detail route from its selected local records", async () => {
+    invokeMock.mockImplementation(async (command) => {
+      switch (command) {
+        case "get_profile_detail":
+          return {
+            id: "42",
+            name: "Studio profile",
+            status: "active",
+            archivedAt: null,
+            createdAt: "2026-12-01T10:00:00.000Z",
+            updatedAt: "2026-12-02T10:00:00.000Z",
+            notes: "Local profile notes",
+            folderName: "Clients",
+            tags: ["priority"],
+          } as never;
+        case "list_social_accounts":
+        case "list_social_identities":
+        case "list_identity_targets":
+          return [] as never;
+        case "list_profile_incidents":
+          return [
+            {
+              id: "incident-1",
+              socialAccountId: "account-1",
+              accountLabel: "instagram · @studio",
+              kind: "login_failure",
+              status: "open",
+              openedAt: "2026-12-03T10:00:00.000Z",
+              resolvedAt: null,
+              userReported: true,
+              canResolve: false,
+            },
+          ] as never;
+        case "list_profile_session_history":
+          return [
+            {
+              id: 1,
+              sessionOpenedAt: "2026-12-03T09:00:00.000Z",
+              observedState: "running",
+              observedAt: "2026-12-03T09:01:00.000Z",
+            },
+          ] as never;
+        case "get_profile_browser_status":
+          return {
+            browserStatus: "closed",
+            ownerLabel: null,
+            controlMode: null,
+          } as never;
+        default:
+          return undefined as never;
+      }
+    });
     window.history.replaceState({}, "", "/profiles/42");
+    const { container } = render(<App />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Studio profile" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Notes for Studio profile" })).toHaveValue("Local profile notes");
+    expect(screen.getByText("Clients")).toBeInTheDocument();
+    expect(screen.getByText("priority")).toBeInTheDocument();
+    expect(screen.getByText("Active")).toBeInTheDocument();
+    expect(screen.getByLabelText("Current browser status")).toHaveTextContent(
+      "Browser closed",
+    );
+    expect(screen.getByText("User-reported")).toBeInTheDocument();
+    expect(screen.getByText(/Record a new manual verified health check/)).toBeInTheDocument();
+    expect(screen.getByText("running")).toBeInTheDocument();
+    expect(
+      container.querySelector('time[datetime="2026-12-03T10:00:00.000Z"]'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Resolve incident" })).toBeDisabled();
+    expect(screen.queryByText("Not implemented")).not.toBeInTheDocument();
+    const calledCommands = invokeMock.mock.calls.map(([command]) => command);
+    expect(calledCommands.indexOf("get_profile_browser_status")).toBeLessThan(
+      calledCommands.indexOf("list_profile_session_history"),
+    );
+  });
+
+  it("keeps an archived profile readable with edit and incident actions disabled", async () => {
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "get_profile_browser_status")
+        return { browserStatus: "closed", ownerLabel: null, controlMode: null } as never;
+      if (command === "get_profile_detail")
+        return {
+          id: "archived-42",
+          name: "Archived profile",
+          status: "archived",
+          archivedAt: "2026-12-03T10:00:00.000Z",
+          createdAt: "2026-12-01T10:00:00.000Z",
+          updatedAt: "2026-12-03T10:00:00.000Z",
+          notes: "Retained local note",
+          folderName: null,
+          tags: [],
+        } as never;
+      if (command === "list_profile_incidents")
+        return [
+          {
+            id: "archived-incident",
+            socialAccountId: "account-archived",
+            accountLabel: "instagram · @archived",
+            kind: "login_failure",
+            status: "open",
+            openedAt: "2026-12-02T10:00:00.000Z",
+            resolvedAt: null,
+            userReported: true,
+            canResolve: true,
+          },
+        ] as never;
+      if (
+        [
+          "list_social_accounts",
+          "list_social_identities",
+          "list_identity_targets",
+          "list_profile_session_history",
+        ].includes(command)
+      )
+        return [] as never;
+      return undefined as never;
+    });
+    window.history.replaceState({}, "", "/profiles/archived-42");
     render(<App />);
 
     expect(
-      screen.getByRole("heading", { name: "Profile details" }),
+      await screen.findByRole("heading", { name: "Archived profile" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("F01-07")).toBeInTheDocument();
-    expect(screen.queryByText("42")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Notes for Archived profile" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Notes for Archived profile" })).toHaveValue(
+      "Retained local note",
+    );
+    expect(screen.queryByRole("button", { name: "Save notes" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Resolve incident" })).not.toBeInTheDocument();
+    expect(screen.getByText("User-reported")).toBeInTheDocument();
+  });
+
+  it("resolves an incident only through the explicit command after it is marked eligible", async () => {
+    let resolved = false;
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "get_profile_browser_status")
+        return { browserStatus: "closed", ownerLabel: null, controlMode: null } as never;
+      if (command === "get_profile_detail")
+        return {
+          id: "verified-42",
+          name: "Rechecked profile",
+          status: "active",
+          archivedAt: null,
+          createdAt: "2026-12-01T10:00:00.000Z",
+          updatedAt: "2026-12-03T10:00:00.000Z",
+          notes: "",
+          folderName: null,
+          tags: [],
+        } as never;
+      if (command === "list_profile_incidents")
+        return [
+          {
+            id: "incident-ready",
+            socialAccountId: "account-ready",
+            accountLabel: "instagram · @studio",
+            kind: "login_failure",
+            status: resolved ? "resolved" : "open",
+            openedAt: "2026-12-02T10:00:00.000Z",
+            resolvedAt: resolved ? "2026-12-03T10:00:00.000Z" : null,
+            userReported: true,
+            canResolve: !resolved,
+          },
+        ] as never;
+      if (
+        [
+          "list_social_accounts",
+          "list_social_identities",
+          "list_identity_targets",
+          "list_profile_session_history",
+        ].includes(command)
+      )
+        return [] as never;
+      if (command === "resolve_profile_incident") {
+        resolved = true;
+        return { id: "incident-ready", status: "resolved" } as never;
+      }
+      return undefined as never;
+    });
+    window.history.replaceState({}, "", "/profiles/verified-42");
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Resolve incident" }));
+    expect(await screen.findByText("resolved")).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("resolve_profile_incident", {
+      incidentId: "incident-ready",
+    });
   });
 
   it("shows a not-found state for an unknown route", () => {

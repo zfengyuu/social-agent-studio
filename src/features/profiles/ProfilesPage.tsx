@@ -40,6 +40,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { appErrorMessage } from "@/lib/app-errors";
+import { routeHref } from "@/routes/registry";
 
 type ProfileSummary = {
   id: string;
@@ -1101,7 +1102,15 @@ export default function ProfilesPage() {
           <TableBody>
             {visibleProfiles.map((profile) => (
               <TableRow key={profile.id}>
-                <TableCell className="font-medium">{profile.name}</TableCell>
+                <TableCell className="font-medium">
+                  <a
+                    className="text-primary underline-offset-4 hover:underline"
+                    href={routeHref(`/profiles/${profile.id}`)}
+                    aria-label={`Details for ${profile.name}`}
+                  >
+                    {profile.name}
+                  </a>
+                </TableCell>
                 <TableCell>{organizationLabels(profile)}</TableCell>
                 <TableCell>
                   <Badge variant={archived ? "outline" : "secondary"}>
@@ -1175,7 +1184,15 @@ export default function ProfilesPage() {
                 <Badge variant={archived ? "outline" : "secondary"}>
                   {archived ? "Archived" : "Active"}
                 </Badge>
-                <h2 className="text-lg font-semibold">{profile.name}</h2>
+                <h2 className="text-lg font-semibold">
+                  <a
+                    className="text-primary underline-offset-4 hover:underline"
+                    href={routeHref(`/profiles/${profile.id}`)}
+                    aria-label={`Details for ${profile.name}`}
+                  >
+                    {profile.name}
+                  </a>
+                </h2>
                 {organizationLabels(profile)}
                 {archived && profile.archivedAt && (
                   <p className="text-sm text-muted-foreground">

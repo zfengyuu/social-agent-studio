@@ -157,7 +157,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let database = Database::open(&path).await.expect("open fresh database");
             let info = database.info().await.expect("read database info");
-            assert_eq!(info.schema_version, 8);
+            assert_eq!(info.schema_version, 9);
             assert_eq!(info.path, path.to_string_lossy());
             assert_eq!(info.journal_mode.to_ascii_lowercase(), "wal");
             assert_eq!(database.pool.options().get_max_connections(), 1);
@@ -197,6 +197,177 @@ mod tests {
             .expect("list profile session tables");
 
             assert_eq!(tables, ["browser_sessions", "profile_leases"]);
+        });
+    }
+
+    #[test]
+    fn fresh_database_creates_profile_detail_and_history_schema() {
+        let temp = TempDirectory::new("profile-details");
+
+        tauri::async_runtime::block_on(async {
+            let database = Database::open(temp.path().join("workspace.sqlite3"))
+                .await
+                .expect("open fresh database");
+            let info = database.info().await.expect("read current schema version");
+            assert_eq!(info.schema_version, 9);
+
+            let tables: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM sqlite_master WHERE type = 'table' \
+                 AND name IN ('social_account_health_checks', 'profile_incidents', \
+                              'profile_session_history') ORDER BY name",
+            )
+            .fetch_all(database.pool())
+            .await
+            .expect("list profile detail and history tables");
+            assert_eq!(
+                tables,
+                [
+                    "profile_incidents",
+                    "profile_session_history",
+                    "social_account_health_checks"
+                ]
+            );
+
+            let notes: (String, String) = sqlx::query_as(
+                "SELECT name, dflt_value FROM pragma_table_info('profiles') WHERE name = 'notes'",
+            )
+            .fetch_one(database.pool())
+            .await
+            .expect("inspect profile notes field");
+            assert_eq!(notes, ("notes".to_owned(), "''".to_owned()));
+        });
+    }
+
+    #[test]
+    fn version_eight_upgrade_preserves_accounts_and_backfills_incident_and_session_history() {
+        let temp = TempDirectory::new("profile-detail-upgrade");
+        let path = temp.path().join("workspace.sqlite3");
+        let workspace_id = "54cc45d8-c3ee-4381-89bc-9ee10a6ab05f";
+        let profile_id = "06fd34be-af58-4a93-9288-01fb25b39b9a";
+        let owner_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        let checked_at = "2026-12-09T10:00:00.000Z";
+
+        tauri::async_runtime::block_on(async {
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(&path)
+                        .create_if_missing(true)
+                        .foreign_keys(true)
+                        .journal_mode(SqliteJournalMode::Wal),
+                )
+                .await
+                .expect("create version-eight fixture database");
+            MIGRATOR
+                .run_to(8, &pool)
+                .await
+                .expect("apply version-eight schema");
+            sqlx::query(
+                "INSERT INTO workspaces (id, name, timezone, created_at, updated_at) \
+                 VALUES (?1, 'Retained workspace', 'UTC', ?2, ?2)",
+            )
+            .bind(workspace_id)
+            .bind(checked_at)
+            .execute(&pool)
+            .await
+            .expect("insert existing workspace");
+            sqlx::query(
+                "INSERT INTO profiles \
+                 (id, workspace_id, name, storage_key, status, archived_at, created_at, updated_at) \
+                 VALUES (?1, ?2, 'Retained profile', ?3, 'active', NULL, ?4, ?4)",
+            )
+            .bind(profile_id)
+            .bind(workspace_id)
+            .bind("9e5d113d-2ac0-488b-89a0-3bcdb2c31421")
+            .bind(checked_at)
+            .execute(&pool)
+            .await
+            .expect("insert existing profile");
+            sqlx::query(
+                "INSERT INTO social_accounts \
+                 (id, profile_id, platform, external_id, health, verified_at, checked_at, created_at, updated_at) \
+                 VALUES (?1, ?2, 'instagram', '@studio', 'expired', NULL, ?3, ?3, ?3)",
+            )
+            .bind("3cd35e0f-12a1-4271-8ea7-cd24a3a07b75")
+            .bind(profile_id)
+            .bind(checked_at)
+            .execute(&pool)
+            .await
+            .expect("insert existing expired account");
+            sqlx::query(
+                "INSERT INTO profile_leases \
+                 (profile_id, owner_id, control_mode, heartbeat_at, expires_at) \
+                 VALUES (?1, ?2, 'worker', ?3, '2026-12-09T10:00:20.000Z')",
+            )
+            .bind(profile_id)
+            .bind(owner_id)
+            .bind(checked_at)
+            .execute(&pool)
+            .await
+            .expect("insert existing profile lease");
+            sqlx::query(
+                "INSERT INTO browser_sessions \
+                 (profile_id, owner_id, state, opened_at, heartbeat_at) \
+                 VALUES (?1, ?2, 'running', ?3, ?3)",
+            )
+            .bind(profile_id)
+            .bind(owner_id)
+            .bind(checked_at)
+            .execute(&pool)
+            .await
+            .expect("insert existing browser session");
+            pool.close().await;
+
+            let upgraded = Database::open(&path)
+                .await
+                .expect("upgrade version-eight DB");
+            assert_eq!(
+                upgraded.info().await.expect("database info").schema_version,
+                9
+            );
+            let health_check: (String, String, String) = sqlx::query_as(
+                "SELECT health, checked_at, source FROM social_account_health_checks \
+                 WHERE account_id = ?1",
+            )
+            .bind("3cd35e0f-12a1-4271-8ea7-cd24a3a07b75")
+            .fetch_one(&upgraded.pool)
+            .await
+            .expect("backfill existing account health");
+            assert_eq!(
+                health_check,
+                (
+                    "expired".into(),
+                    checked_at.into(),
+                    "user_confirmation".into()
+                )
+            );
+            let incident: (String, String, i64) = sqlx::query_as(
+                "SELECT status, opened_at, opening_check_sequence FROM profile_incidents \
+                 WHERE social_account_id = ?1",
+            )
+            .bind("3cd35e0f-12a1-4271-8ea7-cd24a3a07b75")
+            .fetch_one(&upgraded.pool)
+            .await
+            .expect("backfill user-reported incident");
+            assert_eq!(incident.0, "open");
+            assert_eq!(incident.1, checked_at);
+            assert_eq!(incident.2, 1);
+            let history: (String, String) = sqlx::query_as(
+                "SELECT observed_state, observed_at FROM profile_session_history \
+                 WHERE profile_id = ?1",
+            )
+            .bind(profile_id)
+            .fetch_one(&upgraded.pool)
+            .await
+            .expect("backfill existing browser-session state");
+            assert_eq!(history, ("running".into(), checked_at.into()));
+            let notes: String = sqlx::query_scalar("SELECT notes FROM profiles WHERE id = ?1")
+                .bind(profile_id)
+                .fetch_one(&upgraded.pool)
+                .await
+                .expect("read migrated notes default");
+            assert!(notes.is_empty());
         });
     }
 
@@ -348,7 +519,7 @@ mod tests {
 
             let upgraded = Database::open(&path).await.expect("upgrade fixture");
             let info = upgraded.info().await.expect("read upgraded database info");
-            assert_eq!(info.schema_version, 8);
+            assert_eq!(info.schema_version, 9);
 
             let row = sqlx::query(
                 "SELECT value_json, created_at, updated_at \
@@ -403,7 +574,7 @@ mod tests {
                 .expect("upgrade version-three DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                8
+                9
             );
             let retained_name: String =
                 sqlx::query_scalar("SELECT name FROM workspaces WHERE id = ?1")
@@ -474,7 +645,7 @@ mod tests {
                 .expect("upgrade version-four DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                8
+                9
             );
             let retained_profile: (String, String) =
                 sqlx::query_as("SELECT name, storage_key FROM profiles WHERE id = ?1")
