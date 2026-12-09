@@ -35,6 +35,26 @@ type TestSocialAccount = {
   verifiedAt: string | null;
   checkedAt: string | null;
 };
+type TestSocialIdentity = {
+  id: string;
+  accountId: string;
+  platform: string;
+  kind: "personal" | "page";
+  externalId: string;
+  displayName: string;
+};
+type TestIdentityTarget = {
+  id: string;
+  identityId: string;
+  targetId: string;
+  platform: string;
+  kind: "page" | "group" | "profile" | "channel" | "other";
+  canonicalUrl: string;
+  externalId: string | null;
+  permissionState: "needs_confirmation" | "user_confirmed";
+  permissionSource: "user_confirmation" | null;
+  permissionConfirmedAt: string | null;
+};
 type TestLeaseStatus = {
   browserStatus: "closed" | "launching" | "running" | "busy";
   ownerLabel: string | null;
@@ -66,6 +86,8 @@ type ApiOptions = {
   tags?: TestTag[];
   organizations?: TestOrganization[];
   socialAccounts?: TestSocialAccount[];
+  socialIdentities?: TestSocialIdentity[];
+  identityTargets?: TestIdentityTarget[];
   status?: TestLeaseStatus;
   onList?: (archived: boolean) => unknown;
   operations?: Record<string, (args: unknown) => unknown>;
@@ -89,6 +111,14 @@ function mockApi(options: ApiOptions = {}) {
     if (command === "list_social_accounts") {
       const operation = options.operations?.[command];
       return operation ? operation(args) : (options.socialAccounts ?? []);
+    }
+    if (command === "list_social_identities") {
+      const operation = options.operations?.[command];
+      return operation ? operation(args) : (options.socialIdentities ?? []);
+    }
+    if (command === "list_identity_targets") {
+      const operation = options.operations?.[command];
+      return operation ? operation(args) : (options.identityTargets ?? []);
     }
     if (command === "get_profile_browser_status") {
       const operation = options.operations?.[command];
@@ -232,6 +262,46 @@ describe("ProfilesPage", () => {
     expect(
       screen.getByRole("article", { name: "Support team" }),
     ).toBeInTheDocument();
+  });
+
+  it("filters profiles by social-account platform and combines it with name search", async () => {
+    mockApi({
+      profiles: [profileA, profileB],
+      socialAccounts: [
+        {
+          id: "6a83bb78-8146-47e8-8b92-9a312784b682",
+          profileId: profileA.id,
+          platform: "facebook",
+          externalId: "market-page",
+          health: "verified",
+          verifiedAt: "2026-12-09T10:00:00.000Z",
+          checkedAt: "2026-12-09T10:00:00.000Z",
+        },
+        {
+          id: "1f42e873-b462-48c1-b150-8213b2bcdf9c",
+          profileId: profileB.id,
+          platform: "instagram",
+          externalId: "@support",
+          health: "needs_human",
+          verifiedAt: null,
+          checkedAt: null,
+        },
+      ],
+    });
+    render(<ProfilesPage />);
+
+    await screen.findByText("Market team");
+    fireEvent.change(screen.getByRole("combobox", { name: "Filter by platform" }), {
+      target: { value: "instagram" },
+    });
+    expect(screen.getByRole("article", { name: "Support team" })).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: "Market team" })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search profiles" }), {
+      target: { value: "market" },
+    });
+    expect(screen.queryByRole("article", { name: "Market team" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: "Support team" })).not.toBeInTheDocument();
   });
 
   it("loads archived records only when the archived view is selected", async () => {
@@ -594,6 +664,228 @@ describe("ProfilesPage", () => {
     });
   });
 
+  it("records multiple Pages and separate target URLs with local removal", async () => {
+    const account: TestSocialAccount = {
+      id: "6a83bb78-8146-47e8-8b92-9a312784b682",
+      profileId: profileA.id,
+      platform: "facebook",
+      externalId: "@studio",
+      health: "verified",
+      verifiedAt: "2026-12-09T10:00:00.000Z",
+      checkedAt: "2026-12-09T10:00:00.000Z",
+    };
+    let identities: TestSocialIdentity[] = [];
+    let targets: TestIdentityTarget[] = [];
+    mockApi({
+      profiles: [profileA],
+      operations: {
+        list_social_accounts: () => [account],
+        list_social_identities: () => identities,
+        list_identity_targets: () => targets,
+        create_social_identity: (args) => {
+          const input = args as {
+            accountId: string;
+            kind: "personal" | "page";
+            externalId: string;
+            displayName: string;
+          };
+          identities = [{
+            id: "10a83bb7-8146-47e8-8b92-9a312784b681",
+            accountId: input.accountId,
+            platform: "facebook",
+            kind: input.kind,
+            externalId: input.externalId,
+            displayName: input.displayName,
+          }];
+          return identities[0];
+        },
+        create_identity_target: (args) => {
+          const input = args as {
+            identityId: string;
+            kind: TestIdentityTarget["kind"];
+            targetUrl: string;
+            externalId: string | null;
+          };
+          targets = [{
+            id: "20a83bb7-8146-47e8-8b92-9a312784b682",
+            identityId: input.identityId,
+            targetId: "30a83bb7-8146-47e8-8b92-9a312784b683",
+            platform: "facebook",
+            kind: input.kind,
+            canonicalUrl: input.targetUrl.split("?")[0],
+            externalId: input.externalId,
+            permissionState: "needs_confirmation",
+            permissionSource: null,
+            permissionConfirmedAt: null,
+          }];
+          return targets[0];
+        },
+        remove_identity_target: () => {
+          targets = [];
+        },
+        remove_social_identity: () => {
+          identities = [];
+          targets = [];
+        },
+      },
+    });
+    render(<ProfilesPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add identity for @studio" }));
+    const identityDialog = await screen.findByRole("dialog");
+    fireEvent.change(within(identityDialog).getByLabelText("Identity type"), {
+      target: { value: "page" },
+    });
+    fireEvent.change(within(identityDialog).getByLabelText("Display name"), {
+      target: { value: "North Page" },
+    });
+    fireEvent.change(within(identityDialog).getByLabelText("Identity ID or name"), {
+      target: { value: "north-page" },
+    });
+    fireEvent.click(within(identityDialog).getByRole("button", { name: "Save identity" }));
+
+    expect(await screen.findByText("North Page · north-page")).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("create_social_identity", {
+      accountId: account.id,
+      kind: "page",
+      externalId: "north-page",
+      displayName: "North Page",
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add target for North Page" }));
+    const targetDialog = await screen.findByRole("dialog");
+    fireEvent.change(within(targetDialog).getByLabelText("Target type"), {
+      target: { value: "group" },
+    });
+    fireEvent.change(within(targetDialog).getByLabelText("Target HTTPS URL"), {
+      target: { value: "https://example.test/groups/north?ref=private" },
+    });
+    fireEvent.change(within(targetDialog).getByLabelText("Target ID (optional)"), {
+      target: { value: "north-group" },
+    });
+    fireEvent.click(within(targetDialog).getByRole("button", { name: "Save target URL" }));
+
+    expect(await screen.findByText("https://example.test/groups/north")).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("create_identity_target", {
+      identityId: identities[0].id,
+      kind: "group",
+      targetUrl: "https://example.test/groups/north?ref=private",
+      externalId: "north-group",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Unlink target" }));
+    const confirmDialog = await screen.findByRole("dialog");
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Unlink target" }));
+    await waitFor(() => expect(targets).toHaveLength(0));
+    expect(invokeMock).toHaveBeenCalledWith("remove_identity_target", {
+      mappingId: "20a83bb7-8146-47e8-8b92-9a312784b682",
+    });
+    await waitFor(() =>
+      expect(screen.getByText("No target URLs recorded.")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove identity North Page" }));
+    const identityRemovalDialog = await screen.findByRole("dialog");
+    fireEvent.click(within(identityRemovalDialog).getByRole("button", { name: "Remove identity" }));
+    await waitFor(() => expect(identities).toHaveLength(0));
+    expect(invokeMock).toHaveBeenCalledWith("remove_social_identity", {
+      identityId: "10a83bb7-8146-47e8-8b92-9a312784b681",
+    });
+  });
+
+  it("confirms and revokes per-target access with clear verification wording", async () => {
+    const account: TestSocialAccount = {
+      id: "6a83bb78-8146-47e8-8b92-9a312784b682",
+      profileId: profileA.id,
+      platform: "facebook",
+      externalId: "@studio",
+      health: "verified",
+      verifiedAt: "2026-12-09T10:00:00.000Z",
+      checkedAt: "2026-12-09T10:00:00.000Z",
+    };
+    const identity: TestSocialIdentity = {
+      id: "10a83bb7-8146-47e8-8b92-9a312784b681",
+      accountId: account.id,
+      platform: "facebook",
+      kind: "page",
+      externalId: "north-page",
+      displayName: "North Page",
+    };
+    const target: TestIdentityTarget = {
+      id: "20a83bb7-8146-47e8-8b92-9a312784b682",
+      identityId: identity.id,
+      targetId: "30a83bb7-8146-47e8-8b92-9a312784b683",
+      platform: "facebook",
+      kind: "page",
+      canonicalUrl: "https://example.test/page/north",
+      externalId: null,
+      permissionState: "needs_confirmation",
+      permissionSource: null,
+      permissionConfirmedAt: null,
+    };
+    let targets = [target];
+    let failNextPermissionChange = false;
+    mockApi({
+      profiles: [profileA],
+      operations: {
+        list_social_accounts: () => [account],
+        list_social_identities: () => [identity],
+        list_identity_targets: () => targets,
+        set_identity_target_permission: (args) => {
+          if (failNextPermissionChange) {
+            throw {
+              code: "identity_target_permission_not_confirmed",
+              message: "private /Users/test/browser-profile token",
+            };
+          }
+          const input = args as {
+            mappingId: string;
+            permissionState: TestIdentityTarget["permissionState"];
+          };
+          targets = targets.map((item) => item.id === input.mappingId
+            ? {
+                ...item,
+                permissionState: input.permissionState,
+                permissionSource: input.permissionState === "user_confirmed" ? "user_confirmation" : null,
+                permissionConfirmedAt: input.permissionState === "user_confirmed" ? "2026-12-09T12:00:00.000Z" : null,
+              }
+            : item);
+          return targets[0];
+        },
+      },
+    });
+    render(<ProfilesPage />);
+
+    expect(await screen.findByText("Access needs confirmation")).toBeInTheDocument();
+    expect(screen.getByText(/platform does not check this declaration/i)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm access for North Page" }));
+    expect(await screen.findByText("User confirmed · not platform verified")).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("set_identity_target_permission", {
+      mappingId: target.id,
+      permissionState: "user_confirmed",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Revoke access confirmation for North Page" }));
+    expect(await screen.findByText("Access needs confirmation")).toBeInTheDocument();
+    const permissionCalls = invokeMock.mock.calls.filter(
+      ([command]) => command === "set_identity_target_permission",
+    );
+    expect(permissionCalls[permissionCalls.length - 1]).toEqual([
+      "set_identity_target_permission",
+      {
+        mappingId: target.id,
+        permissionState: "needs_confirmation",
+      },
+    ]);
+
+    failNextPermissionChange = true;
+    fireEvent.click(screen.getByRole("button", { name: "Confirm access for North Page" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Confirm access for this identity and target before an action.",
+    );
+    expect(screen.queryByText(/private \/Users\/test/)).not.toBeInTheDocument();
+  });
+
   it("shows a launching state and redacts a browser startup error", async () => {
     let rejectLaunch: ((reason: unknown) => void) | undefined;
     invokeMock.mockImplementation((command) => {
@@ -606,6 +898,8 @@ describe("ProfilesPage", () => {
       )
         return Promise.resolve([]) as never;
       if (command === "list_social_accounts")
+        return Promise.resolve([]) as never;
+      if (command === "list_social_identities" || command === "list_identity_targets")
         return Promise.resolve([]) as never;
       if (command === "get_profile_browser_status")
         return Promise.resolve(closedSession) as never;

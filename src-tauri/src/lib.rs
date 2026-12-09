@@ -7,6 +7,7 @@ mod profile_leases;
 mod profiles;
 mod secrets;
 mod social_accounts;
+mod social_identity_targets;
 mod workspace;
 
 #[tauri::command]
@@ -274,6 +275,104 @@ async fn remove_social_account(
     social_accounts::remove_social_account(&database, &account_id)
         .await
         .map_err(errors::AppError::from)
+}
+
+#[tauri::command]
+async fn list_social_identities(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+) -> Result<Vec<social_identity_targets::SocialIdentity>, errors::AppError> {
+    let database = state.database().await?;
+    social_identity_targets::list_social_identities(&database)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn create_social_identity(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    account_id: String,
+    kind: social_identity_targets::SocialIdentityKind,
+    external_id: String,
+    display_name: String,
+) -> Result<social_identity_targets::SocialIdentity, errors::AppError> {
+    let database = state.database().await?;
+    social_identity_targets::create_social_identity(
+        &database,
+        &account_id,
+        kind,
+        &external_id,
+        &display_name,
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn remove_social_identity(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    identity_id: String,
+) -> Result<(), errors::AppError> {
+    let database = state.database().await?;
+    social_identity_targets::remove_social_identity(&database, &identity_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command]
+async fn list_identity_targets(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+) -> Result<Vec<social_identity_targets::IdentityTarget>, errors::AppError> {
+    let database = state.database().await?;
+    social_identity_targets::list_identity_targets(&database)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn create_identity_target(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    identity_id: String,
+    kind: social_identity_targets::SocialTargetKind,
+    target_url: String,
+    external_id: Option<String>,
+) -> Result<social_identity_targets::IdentityTarget, errors::AppError> {
+    let database = state.database().await?;
+    social_identity_targets::create_identity_target(
+        &database,
+        &identity_id,
+        kind,
+        &target_url,
+        external_id.as_deref(),
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn remove_identity_target(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    mapping_id: String,
+) -> Result<(), errors::AppError> {
+    let database = state.database().await?;
+    social_identity_targets::remove_identity_target(&database, &mapping_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn set_identity_target_permission(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    mapping_id: String,
+    permission_state: social_identity_targets::IdentityTargetPermissionState,
+) -> Result<social_identity_targets::IdentityTarget, errors::AppError> {
+    let database = state.database().await?;
+    social_identity_targets::set_identity_target_permission(
+        &database,
+        &mapping_id,
+        permission_state,
+    )
+    .await
+    .map_err(errors::AppError::from)
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -611,6 +710,13 @@ pub fn run() {
             create_social_account,
             set_social_account_health,
             remove_social_account,
+            list_social_identities,
+            create_social_identity,
+            remove_social_identity,
+            list_identity_targets,
+            create_identity_target,
+            remove_identity_target,
+            set_identity_target_permission,
             launch_profile_browser,
             close_profile_browser,
             get_profile_browser_status,
