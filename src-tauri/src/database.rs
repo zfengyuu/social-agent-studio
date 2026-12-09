@@ -157,7 +157,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let database = Database::open(&path).await.expect("open fresh database");
             let info = database.info().await.expect("read database info");
-            assert_eq!(info.schema_version, 6);
+            assert_eq!(info.schema_version, 7);
             assert_eq!(info.path, path.to_string_lossy());
             assert_eq!(info.journal_mode.to_ascii_lowercase(), "wal");
             assert_eq!(database.pool.options().get_max_connections(), 1);
@@ -201,6 +201,38 @@ mod tests {
     }
 
     #[test]
+    fn fresh_database_creates_social_accounts_table_with_manual_health_fields() {
+        let temp = TempDirectory::new("social-accounts");
+
+        tauri::async_runtime::block_on(async {
+            let database = Database::open(temp.path().join("workspace.sqlite3"))
+                .await
+                .expect("open fresh database");
+            let columns: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM pragma_table_info('social_accounts') ORDER BY cid",
+            )
+            .fetch_all(database.pool())
+            .await
+            .expect("inspect manual account fields");
+
+            assert_eq!(
+                columns,
+                [
+                    "id",
+                    "profile_id",
+                    "platform",
+                    "external_id",
+                    "health",
+                    "verified_at",
+                    "checked_at",
+                    "created_at",
+                    "updated_at"
+                ]
+            );
+        });
+    }
+
+    #[test]
     fn upgrade_from_version_one_preserves_metadata_and_adds_timestamps() {
         let temp = TempDirectory::new("upgrade");
         let path = temp.path().join("workspace.sqlite3");
@@ -234,7 +266,7 @@ mod tests {
 
             let upgraded = Database::open(&path).await.expect("upgrade fixture");
             let info = upgraded.info().await.expect("read upgraded database info");
-            assert_eq!(info.schema_version, 6);
+            assert_eq!(info.schema_version, 7);
 
             let row = sqlx::query(
                 "SELECT value_json, created_at, updated_at \
@@ -289,7 +321,7 @@ mod tests {
                 .expect("upgrade version-three DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                6
+                7
             );
             let retained_name: String =
                 sqlx::query_scalar("SELECT name FROM workspaces WHERE id = ?1")
@@ -360,7 +392,7 @@ mod tests {
                 .expect("upgrade version-four DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                6
+                7
             );
             let retained_profile: (String, String) =
                 sqlx::query_as("SELECT name, storage_key FROM profiles WHERE id = ?1")

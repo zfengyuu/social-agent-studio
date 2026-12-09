@@ -54,4 +54,49 @@ describe("appErrorMessage", () => {
       }),
     ).toBe("A folder or tag reference is invalid.");
   });
+
+  it("maps social account errors without exposing account identifiers", () => {
+    expect(
+      appErrorMessage({
+        code: "invalid_social_account_reference",
+        message: "private account ID",
+      }),
+    ).toBe("The requested social account reference is invalid.");
+    expect(
+      appErrorMessage({
+        code: "invalid_social_platform",
+        message: "raw platform value",
+      }),
+    ).toBe("Platform must be a valid lowercase identifier.");
+    expect(
+      appErrorMessage({
+        code: "invalid_social_account_name",
+        message: "private account name",
+      }),
+    ).toBe("Account name must be between 1 and 160 characters.");
+    expect(
+      appErrorMessage({
+        code: "social_account_not_found",
+        message: "private workspace details",
+      }),
+    ).toBe("The requested social account is no longer available.");
+    expect(
+      appErrorMessage({
+        code: "duplicate_social_account",
+        message: "private account identifier",
+      }),
+    ).toBe("That account is already saved for this profile.");
+    expect(
+      appErrorMessage({
+        code: "social_account_not_action_ready",
+        message: "private authentication details",
+      }),
+    ).toBe("Confirm this account manually before using it for an action.");
+    expect(
+      appErrorMessage({
+        code: "social_account_data_unavailable",
+        message: "private database path",
+      }),
+    ).toBe("Social account data is unavailable.");
+  });
 });

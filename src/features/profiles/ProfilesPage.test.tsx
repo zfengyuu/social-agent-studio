@@ -26,6 +26,15 @@ type TestOrganization = {
   folderId: string | null;
   tagIds: string[];
 };
+type TestSocialAccount = {
+  id: string;
+  profileId: string;
+  platform: string;
+  externalId: string;
+  health: "needs_human" | "verified" | "expired";
+  verifiedAt: string | null;
+  checkedAt: string | null;
+};
 type TestLeaseStatus = {
   browserStatus: "closed" | "launching" | "running" | "busy";
   ownerLabel: string | null;
@@ -56,6 +65,7 @@ type ApiOptions = {
   folders?: TestFolder[];
   tags?: TestTag[];
   organizations?: TestOrganization[];
+  socialAccounts?: TestSocialAccount[];
   status?: TestLeaseStatus;
   onList?: (archived: boolean) => unknown;
   operations?: Record<string, (args: unknown) => unknown>;
@@ -76,6 +86,10 @@ function mockApi(options: ApiOptions = {}) {
     if (command === "list_tags") return options.tags ?? [];
     if (command === "list_profile_organizations")
       return options.organizations ?? [];
+    if (command === "list_social_accounts") {
+      const operation = options.operations?.[command];
+      return operation ? operation(args) : (options.socialAccounts ?? []);
+    }
     if (command === "get_profile_browser_status") {
       const operation = options.operations?.[command];
       return operation
@@ -412,6 +426,174 @@ describe("ProfilesPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("requires explicit manual confirmation and records expired account health", async () => {
+    let account: TestSocialAccount = {
+      id: "6a83bb78-8146-47e8-8b92-9a312784b682",
+      profileId: profileA.id,
+      platform: "instagram",
+      externalId: "@studio",
+      health: "needs_human",
+      verifiedAt: null,
+      checkedAt: null,
+    };
+    mockApi({
+      profiles: [profileA],
+      operations: {
+        list_social_accounts: () => [account],
+        set_social_account_health: (args) => {
+          const health = (args as { health: TestSocialAccount["health"] }).health;
+          account = {
+            ...account,
+            health,
+            verifiedAt: health === "verified" ? "2026-12-09T10:00:00.000Z" : null,
+            checkedAt: "2026-12-09T10:00:00.000Z",
+          };
+          return account;
+        },
+      },
+    });
+    render(<ProfilesPage />);
+
+    expect(await screen.findByText("Needs human")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm manual sign-in for @studio" }),
+    );
+    const verificationDialog = await screen.findByRole("dialog");
+    expect(
+      within(verificationDialog).getByText(/Only confirm after you manually sign in/),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(verificationDialog).getByRole("button", {
+        name: "Mark verified manually",
+      }),
+    );
+    expect(await screen.findByText("Verified manually")).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("set_social_account_health", {
+      accountId: account.id,
+      health: "verified",
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Mark expired for @studio" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirm expired" }));
+    expect(await screen.findByText("Expired")).toBeInTheDocument();
+  });
+
+  it("allows adding an account and keeps archived account health read-only", async () => {
+    let account: TestSocialAccount | null = null;
+    const archived: TestProfile = {
+      ...profileA,
+      status: "archived",
+      archivedAt: "2026-12-09T10:00:00.000Z",
+    };
+    mockApi({
+      profiles: [profileB],
+      archivedProfiles: [archived],
+      operations: {
+        list_social_accounts: () => (account ? [account] : []),
+        create_social_account: (args) => {
+          const input = args as {
+            profileId: string;
+            platform: string;
+            externalId: string;
+          };
+          account = {
+            id: "6a83bb78-8146-47e8-8b92-9a312784b682",
+            profileId: input.profileId,
+            platform: input.platform,
+            externalId: input.externalId,
+            health: "needs_human",
+            verifiedAt: null,
+            checkedAt: null,
+          };
+          return account;
+        },
+      },
+    });
+    render(<ProfilesPage />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add social account for Support team" }),
+    );
+    fireEvent.change(screen.getByLabelText("Platform"), {
+      target: { value: "linkedin" },
+    });
+    fireEvent.change(screen.getByLabelText("Account name or ID"), {
+      target: { value: "@support" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save account" }));
+    expect(invokeMock).toHaveBeenCalledWith("create_social_account", {
+      profileId: profileB.id,
+      platform: "linkedin",
+      externalId: "@support",
+    });
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.filter(([command]) => command === "list_social_accounts"),
+      ).toHaveLength(2),
+    );
+    expect(
+      await screen.findByRole("listitem", { name: "linkedin account @support" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Archived profiles" }));
+    expect(await screen.findByText("Archived")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add social account for Market team" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Confirm manual sign-in for @support" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("reports an account saved when refreshing its list fails", async () => {
+    let listCalls = 0;
+    mockApi({
+      profiles: [profileA],
+      operations: {
+        list_social_accounts: () => {
+          listCalls += 1;
+          if (listCalls > 1) {
+            throw { code: "social_account_data_unavailable" };
+          }
+          return [];
+        },
+        create_social_account: () => ({
+          id: "6a83bb78-8146-47e8-8b92-9a312784b682",
+          profileId: profileA.id,
+          platform: "instagram",
+          externalId: "@studio",
+          health: "needs_human",
+          verifiedAt: null,
+          checkedAt: null,
+        }),
+      },
+    });
+    render(<ProfilesPage />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add social account for Market team" }),
+    );
+    fireEvent.change(screen.getByLabelText("Platform"), {
+      target: { value: "instagram" },
+    });
+    fireEvent.change(screen.getByLabelText("Account name or ID"), {
+      target: { value: "@studio" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save account" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The account was saved, but its list could not be refreshed. Reload the profiles page.",
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("create_social_account", {
+      profileId: profileA.id,
+      platform: "instagram",
+      externalId: "@studio",
+    });
+  });
+
   it("shows a launching state and redacts a browser startup error", async () => {
     let rejectLaunch: ((reason: unknown) => void) | undefined;
     invokeMock.mockImplementation((command) => {
@@ -422,6 +604,8 @@ describe("ProfilesPage", () => {
         command === "list_tags" ||
         command === "list_profile_organizations"
       )
+        return Promise.resolve([]) as never;
+      if (command === "list_social_accounts")
         return Promise.resolve([]) as never;
       if (command === "get_profile_browser_status")
         return Promise.resolve(closedSession) as never;
