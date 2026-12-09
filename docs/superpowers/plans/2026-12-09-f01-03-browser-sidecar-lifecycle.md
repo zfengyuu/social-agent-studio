@@ -43,3 +43,8 @@ Bundle the verified Node 26.14.0 runtime and pinned Playwright 1.65.0 module for
 - Visible Chrome is closed through the sidecar on app shutdown; no default Chrome data directory is referenced.
 - Real browser checks use only temporary profiles and a local test server. Test Chromium is outside app resources; production launch uses installed Chrome with an app-owned profile path. No social login, social write, or external user data is used.
 - Target evidence is limited to macOS 27.2 arm64; generated Node/browser binaries, user profiles, databases, cookies and screenshots are not tracked.
+
+## PR review outcome
+
+- Reviewed [PR #11](https://github.com/zfengyuu/social-agent-studio/pull/11) remotely at head `2e93afff2212a70f80d0761acd2784c97a8fa206`, based on F01-01 commit `1db7100365c6d22499e8a9045feb63a4f8d69868`. The remote 29-file diff matched the locally reviewed commit; manual review found no actionable findings.
+- CodeRabbit's status check passed but its review comment explicitly says automated review was skipped for a non-default base branch. No external bot review is claimed. PR remains open and unmerged.
