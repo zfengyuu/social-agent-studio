@@ -83,7 +83,7 @@
 - [x] Run full Rust/frontend tests, `npm run build`, `cargo check --offline`, Clippy with `-D warnings`, `cargo fmt --all -- --check`, `python3 scripts/track.py --check`, and `git diff --check`.
 - [x] Build the local app on macOS 27.2 arm64 and inspect the executable architecture and generated capability. No screenshot or live social check is claimed.
 - [x] Review the full diff; update schema, ADR, feature evidence and generated roadmap in this change.
-- [ ] Commit, push, open the F01-06-stacked PR and record its review/check state before starting another feature.
+- [x] Commit as `dfebb87`, push and open stacked PR [#16](https://github.com/zfengyuu/social-agent-studio/pull/16); record CodeRabbit `pass` with review skipped for the non-default base, zero GitHub reviews, and the completed manual diff review. Keep the next feature behind the PR review gate.
 
 ## Self-Review
 
