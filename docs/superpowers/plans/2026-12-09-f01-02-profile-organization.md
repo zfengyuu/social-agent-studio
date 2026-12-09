@@ -114,7 +114,7 @@
 - [x] Verify migration 4-to-5 preserves rows and foreign keys; verify fresh database, selected-workspace folder/tag isolation, folder/tag/name filter AND behavior, nested folders, profile retention, archived records, safe errors and persisted grid/list view.
 - [x] Run frontend/Rust tests, Clippy, format, production frontend build, macOS 27.2 arm64 Tauri app bundle, `python3 scripts/track.py --check`, and `git diff --check`.
 - [x] Inspect the app bundle and Git diff for generated databases, profile data, cookies, screenshots or secrets; add each failed check with command, observed result, cause, fix and retest to F01-02's verification log.
-- [ ] Review the stacked PR diff, record the review and head SHA, regenerate the roadmap, mark F01-02 DONE only when its criteria pass, commit and push the branch, and leave the PR open/unmerged.
+- [x] Review the stacked PR diff at head `4650e0f05669f668f6b1a28abf4b002b048e8eb4`, regenerate the roadmap, mark F01-02 DONE after acceptance, commit and push the branch, and leave PR #12 open/unmerged. CodeRabbit explicitly skipped automated review for the non-default base branch; the manual diff review found no blocking issues and is recorded in the feature verification log.
 
 ## Acceptance checklist
 
