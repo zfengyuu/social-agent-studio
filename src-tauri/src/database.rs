@@ -157,7 +157,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let database = Database::open(&path).await.expect("open fresh database");
             let info = database.info().await.expect("read database info");
-            assert_eq!(info.schema_version, 3);
+            assert_eq!(info.schema_version, 4);
             assert_eq!(info.path, path.to_string_lossy());
             assert_eq!(info.journal_mode.to_ascii_lowercase(), "wal");
             assert_eq!(database.pool.options().get_max_connections(), 1);
@@ -214,7 +214,7 @@ mod tests {
 
             let upgraded = Database::open(&path).await.expect("upgrade fixture");
             let info = upgraded.info().await.expect("read upgraded database info");
-            assert_eq!(info.schema_version, 3);
+            assert_eq!(info.schema_version, 4);
 
             let row = sqlx::query(
                 "SELECT value_json, created_at, updated_at \
@@ -229,6 +229,121 @@ mod tests {
             let updated_at: String = row.get("updated_at");
             assert_eq!(created_at, updated_at);
             assert!(created_at.ends_with('Z'));
+        });
+    }
+
+    #[test]
+    fn version_three_upgrade_preserves_workspace_and_adds_profile_schema() {
+        let temp = TempDirectory::new("profiles-upgrade");
+        let path = temp.path().join("workspace.sqlite3");
+
+        tauri::async_runtime::block_on(async {
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(&path)
+                        .create_if_missing(true)
+                        .foreign_keys(true)
+                        .journal_mode(SqliteJournalMode::Wal),
+                )
+                .await
+                .expect("create version-three fixture database");
+            MIGRATOR
+                .run_to(3, &pool)
+                .await
+                .expect("apply version-three schema");
+            sqlx::query(
+                "INSERT INTO workspaces (id, name, timezone, created_at, updated_at) \
+                 VALUES (?1, 'Retained workspace', 'UTC', \
+                    '2026-12-09T00:00:00.000Z', '2026-12-09T00:00:00.000Z')",
+            )
+            .bind("54cc45d8-c3ee-4381-89bc-9ee10a6ab05f")
+            .execute(&pool)
+            .await
+            .expect("insert existing workspace");
+            pool.close().await;
+
+            let upgraded = Database::open(&path)
+                .await
+                .expect("upgrade version-three DB");
+            assert_eq!(
+                upgraded.info().await.expect("database info").schema_version,
+                4
+            );
+            let retained_name: String =
+                sqlx::query_scalar("SELECT name FROM workspaces WHERE id = ?1")
+                    .bind("54cc45d8-c3ee-4381-89bc-9ee10a6ab05f")
+                    .fetch_one(&upgraded.pool)
+                    .await
+                    .expect("read retained workspace");
+            assert_eq!(retained_name, "Retained workspace");
+
+            let profile_columns: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM pragma_table_info('profiles') \
+                 WHERE name IN ('id', 'workspace_id', 'name', 'storage_key', \
+                    'status', 'archived_at', 'created_at', 'updated_at')",
+            )
+            .fetch_one(&upgraded.pool)
+            .await
+            .expect("inspect profile columns");
+            assert_eq!(profile_columns, 8);
+        });
+    }
+
+    #[test]
+    fn profile_storage_keys_are_unique_and_workspace_ids_are_foreign_keys() {
+        let temp = TempDirectory::new("profile-constraints");
+        let path = temp.path().join("workspace.sqlite3");
+
+        tauri::async_runtime::block_on(async {
+            let database = Database::open(&path).await.expect("open database");
+            sqlx::query(
+                "INSERT INTO workspaces (id, name, timezone, created_at, updated_at) \
+                 VALUES (?1, 'Workspace', 'UTC', \
+                    '2026-12-09T00:00:00.000Z', '2026-12-09T00:00:00.000Z')",
+            )
+            .bind("54cc45d8-c3ee-4381-89bc-9ee10a6ab05f")
+            .execute(&database.pool)
+            .await
+            .expect("insert workspace");
+
+            let insert = |id: &'static str, workspace_id: &'static str| {
+                sqlx::query(
+                    "INSERT INTO profiles \
+                     (id, workspace_id, name, storage_key, status, archived_at, created_at, updated_at) \
+                     VALUES (?1, ?2, 'Profile', '9e5d113d-2ac0-488b-89a0-3bcdb2c31421', \
+                        'active', NULL, '2026-12-09T00:00:00.000Z', '2026-12-09T00:00:00.000Z')",
+                )
+                .bind(id)
+                .bind(workspace_id)
+            };
+            insert(
+                "06fd34be-af58-4a93-9288-01fb25b39b9a",
+                "54cc45d8-c3ee-4381-89bc-9ee10a6ab05f",
+            )
+            .execute(&database.pool)
+            .await
+            .expect("insert first profile");
+
+            assert!(
+                insert(
+                    "69b9bed5-b735-48aa-929b-6cf54efcc45c",
+                    "54cc45d8-c3ee-4381-89bc-9ee10a6ab05f",
+                )
+                .execute(&database.pool)
+                .await
+                .is_err()
+            );
+            assert!(
+                insert(
+                    "87bd77ec-8f18-4c2a-9a34-26b403403180",
+                    "f4d5d1d8-02c4-42d2-b629-40c9aa685dda",
+                )
+                .execute(&database.pool)
+                .await
+                .is_err()
+            );
         });
     }
 

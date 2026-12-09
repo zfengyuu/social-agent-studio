@@ -9,6 +9,8 @@ F00-06 reuses workspace `settings` for `secret_ref.ai_provider_api_key`; the JSO
 
 F00-07 adds no tables or migrations. The local health report reads the current migration version and journal mode but omits the database path and all workspace rows; an unavailable database is reported without exposing the underlying system error.
 
+F01-01 adds `profiles(id, workspace_id, name, storage_key, status, archived_at, created_at, updated_at)`. Profile IDs and storage keys are lowercase UUID text; `storage_key` is globally unique and generated in Rust. Rows belong to a workspace, names are trimmed to 1–80 characters, and status is `active` or `archived` with a matching nullable UTC archive timestamp. The `(workspace_id,status,created_at)` index supports workspace-scoped active/archive lists. Archive retains the row; this migration introduces no hard-delete or browser-session behavior. F01-03 owns creating and managing the corresponding browser directory.
+
 | Domain | Tables and key relationships |
 |---|---|
 | Workspace | workspaces(id,name,timezone); settings(workspace_id,key,value_json); folders(parent_id); tags; profile_tags(profile_id,tag_id unique) |

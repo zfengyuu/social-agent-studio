@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const invokeMock = vi.mocked(invoke);
 const databaseInfo = {
   path: "/Users/test/Library/Application Support/social-agent-studio.sqlite3",
-  schemaVersion: 3,
+  schemaVersion: 4,
   journalMode: "wal",
 };
 
