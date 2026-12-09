@@ -1,5 +1,5 @@
 use crate::{
-    database::DatabaseError, profiles::ProfileError, secrets::SecretError,
+    browser::BrowserError, database::DatabaseError, profiles::ProfileError, secrets::SecretError,
     workspace::WorkspaceError,
 };
 use serde::Serialize;
@@ -95,6 +95,58 @@ impl From<ProfileError> for AppError {
     }
 }
 
+impl From<BrowserError> for AppError {
+    fn from(error: BrowserError) -> Self {
+        match error {
+            BrowserError::InvalidProfileReference => Self::new(
+                "invalid_profile_reference",
+                "The requested profile reference is invalid.",
+                false,
+            ),
+            BrowserError::ProfileArchived => Self::new(
+                "profile_archived",
+                "Archived profiles cannot launch a browser.",
+                false,
+            ),
+            BrowserError::UnsafeDirectory | BrowserError::DirectoryUnavailable => Self::new(
+                "browser_profile_storage_unavailable",
+                "Browser profile storage is unavailable.",
+                true,
+            ),
+            BrowserError::RuntimeUnavailable => Self::new(
+                "browser_runtime_unavailable",
+                "The bundled browser runtime is unavailable.",
+                true,
+            ),
+            BrowserError::SidecarUnavailable => Self::new(
+                "browser_service_unavailable",
+                "The local browser service could not start.",
+                true,
+            ),
+            BrowserError::Protocol => Self::new(
+                "browser_service_protocol_error",
+                "The local browser service returned an invalid response.",
+                true,
+            ),
+            BrowserError::TimedOut => Self::new(
+                "browser_state_unconfirmed",
+                "Browser state could not be confirmed. Check its window and refresh status.",
+                true,
+            ),
+            BrowserError::LaunchFailed => Self::new(
+                "browser_launch_failed",
+                "The browser could not launch. Check the local app and try again.",
+                true,
+            ),
+            BrowserError::OperationFailed => Self::new(
+                "browser_operation_failed",
+                "The browser action could not be completed.",
+                true,
+            ),
+        }
+    }
+}
+
 impl From<SecretError> for AppError {
     fn from(error: SecretError) -> Self {
         match error {
@@ -146,7 +198,10 @@ impl From<SecretError> for AppError {
 #[cfg(test)]
 mod tests {
     use super::AppError;
-    use crate::{profiles::ProfileError, secrets::SecretError, workspace::WorkspaceError};
+    use crate::{
+        browser::BrowserError, profiles::ProfileError, secrets::SecretError,
+        workspace::WorkspaceError,
+    };
 
     #[test]
     fn database_errors_serialize_to_a_safe_stable_envelope() {
@@ -198,5 +253,19 @@ mod tests {
         assert_eq!(archived_json["code"], "profile_archived");
         assert_eq!(archived_json["retryable"], false);
         assert!(!archived_json.to_string().contains("sqlite"));
+    }
+
+    #[test]
+    fn browser_failures_use_safe_stable_envelopes() {
+        let storage = AppError::from(BrowserError::UnsafeDirectory);
+        let timeout = AppError::from(BrowserError::TimedOut);
+        let storage_json = serde_json::to_value(storage).expect("storage error envelope");
+        let timeout_json = serde_json::to_value(timeout).expect("timeout error envelope");
+
+        assert_eq!(storage_json["code"], "browser_profile_storage_unavailable");
+        assert_eq!(timeout_json["code"], "browser_state_unconfirmed");
+        assert_eq!(timeout_json["retryable"], true);
+        assert!(!storage_json.to_string().contains("/private/"));
+        assert!(!timeout_json.to_string().contains("cookie"));
     }
 }

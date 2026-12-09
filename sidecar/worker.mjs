@@ -1,0 +1,176 @@
+import { chmod, lstat, mkdir, realpath } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { createInterface } from "node:readline";
+import { chromium } from "playwright-core";
+
+export const PROTOCOL_VERSION = 1;
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+function safeResponse(id, errorCode) {
+  return { id, version: PROTOCOL_VERSION, error: { code: errorCode } };
+}
+
+function validParams(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+async function ensureProfileDirectory(profileRoot, storageKey) {
+  const rootPath = resolve(profileRoot);
+  const targetPath = join(rootPath, storageKey);
+  if (dirname(targetPath) !== rootPath) throw new Error("invalid profile directory");
+
+  await mkdir(rootPath, { recursive: true, mode: 0o700 });
+  const rootInfo = await lstat(rootPath);
+  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) throw new Error("invalid profile root");
+
+  try {
+    await mkdir(targetPath, { mode: 0o700 });
+  } catch (error) {
+    if (error?.code !== "EEXIST") throw error;
+  }
+
+  const targetInfo = await lstat(targetPath);
+  if (targetInfo.isSymbolicLink() || !targetInfo.isDirectory()) throw new Error("invalid profile directory");
+  const [canonicalRoot, canonicalTarget] = await Promise.all([realpath(rootPath), realpath(targetPath)]);
+  if (dirname(canonicalTarget) !== canonicalRoot || canonicalTarget !== join(canonicalRoot, storageKey)) {
+    throw new Error("profile directory escaped root");
+  }
+  await chmod(canonicalTarget, 0o700);
+  return canonicalTarget;
+}
+
+export function createBrowserWorker({
+  chromium: browserType = chromium,
+  profileRoot,
+  headless = false,
+  channel,
+  log = (code) => process.stderr.write(`${JSON.stringify({ event: "browser_sidecar", code })}\n`),
+}) {
+  const sessions = new Map();
+
+  async function closeProfile(profileId) {
+    const session = sessions.get(profileId);
+    if (!session) return { state: "closed" };
+    await session.context.close();
+    if (sessions.get(profileId) === session) sessions.delete(profileId);
+    return { state: "closed" };
+  }
+
+  async function closeAll() {
+    const results = await Promise.allSettled([...sessions.keys()].map((profileId) => closeProfile(profileId)));
+    return results.every((result) => result.status === "fulfilled");
+  }
+
+  async function handle(request) {
+    const id = Number.isSafeInteger(request?.id) && request.id >= 0 ? request.id : null;
+    if (!validParams(request) || id === null || typeof request.method !== "string") {
+      return safeResponse(id, "invalid_request");
+    }
+    if (request.version !== PROTOCOL_VERSION) return safeResponse(id, "unsupported_protocol_version");
+    const params = request.params;
+    if (!validParams(params)) return safeResponse(id, "invalid_request");
+
+    try {
+      switch (request.method) {
+        case "launch_profile": {
+          const { profileId, storageKey } = params;
+          if (typeof profileId !== "string" || !UUID_PATTERN.test(profileId)
+            || typeof storageKey !== "string" || !UUID_PATTERN.test(storageKey)) {
+            return safeResponse(id, "invalid_profile_reference");
+          }
+          const existing = sessions.get(profileId);
+          if (existing) {
+            return existing.storageKey === storageKey
+              ? { id, version: PROTOCOL_VERSION, result: { state: "running" } }
+              : safeResponse(id, "profile_identity_conflict");
+          }
+
+          const userDataDir = await ensureProfileDirectory(profileRoot, storageKey);
+          const context = await browserType.launchPersistentContext(userDataDir, {
+            headless,
+            acceptDownloads: false,
+            ...(channel ? { channel } : {}),
+          });
+          const session = { storageKey, context };
+          sessions.set(profileId, session);
+          context.on("close", () => {
+            if (sessions.get(profileId) === session) sessions.delete(profileId);
+          });
+          return { id, version: PROTOCOL_VERSION, result: { state: "running" } };
+        }
+        case "close_profile": {
+          const { profileId } = params;
+          if (typeof profileId !== "string" || !UUID_PATTERN.test(profileId)) {
+            return safeResponse(id, "invalid_profile_reference");
+          }
+          return { id, version: PROTOCOL_VERSION, result: await closeProfile(profileId) };
+        }
+        case "get_profile_status": {
+          const { profileId } = params;
+          if (typeof profileId !== "string" || !UUID_PATTERN.test(profileId)) {
+            return safeResponse(id, "invalid_profile_reference");
+          }
+          return {
+            id,
+            version: PROTOCOL_VERSION,
+            result: { state: sessions.has(profileId) ? "running" : "closed" },
+          };
+        }
+        case "shutdown": {
+          const closed = await closeAll();
+          return closed
+            ? { id, version: PROTOCOL_VERSION, result: { state: "closed" } }
+            : safeResponse(id, "browser_operation_failed");
+        }
+        default:
+          return safeResponse(id, "unknown_method");
+      }
+    } catch {
+      log("browser_operation_failed");
+      return safeResponse(id, request.method === "launch_profile" ? "browser_launch_failed" : "browser_operation_failed");
+    }
+  }
+
+  return {
+    handle,
+    closeAll,
+    contextForTest(profileId) {
+      return sessions.get(profileId)?.context;
+    },
+  };
+}
+
+export async function startProtocol({ input = process.stdin, output = process.stdout, profileRoot = process.env.SOCIAL_AGENT_BROWSER_ROOT } = {}) {
+  const worker = createBrowserWorker({ profileRoot, headless: false, channel: "chrome" });
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  let shuttingDown = false;
+
+  for await (const line of lines) {
+    let request;
+    try {
+      request = JSON.parse(line);
+    } catch {
+      output.write(`${JSON.stringify(safeResponse(null, "invalid_request"))}\n`);
+      continue;
+    }
+
+    const response = await worker.handle(request);
+    output.write(`${JSON.stringify(response)}\n`);
+    if (request?.method === "shutdown" && response.result?.state === "closed") {
+      shuttingDown = true;
+      break;
+    }
+  }
+
+  if (!shuttingDown) await worker.closeAll();
+  lines.close();
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  startProtocol().catch(() => {
+    process.stderr.write(`${JSON.stringify({ event: "browser_sidecar", code: "startup_failed" })}\n`);
+    process.exitCode = 1;
+  });
+}

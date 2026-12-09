@@ -1,3 +1,4 @@
+mod browser;
 pub mod database;
 mod diagnostics;
 mod errors;
@@ -115,6 +116,75 @@ async fn archive_profile(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+async fn launch_profile_browser(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    runtime: tauri::State<'_, browser::BrowserRuntime>,
+    profile_id: String,
+) -> Result<browser::BrowserStatus, errors::AppError> {
+    use tauri::Manager;
+
+    let database = state.database().await?;
+    let profile = profiles::get_browser_profile(&database, &profile_id)
+        .await
+        .map_err(errors::AppError::from)?;
+    if profile.status != "active" {
+        return Err(errors::AppError::from(
+            browser::BrowserError::ProfileArchived,
+        ));
+    }
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| errors::AppError::from(browser::BrowserError::DirectoryUnavailable))?;
+    let runtime = runtime.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let profile_directory = browser::profile_directory(&app_data_dir, &profile.storage_key)?;
+        let profile_root = profile_directory
+            .parent()
+            .ok_or(browser::BrowserError::DirectoryUnavailable)?;
+        runtime.launch_profile(profile_root, &profile.id, &profile.storage_key)
+    })
+    .await
+    .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn close_profile_browser(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    runtime: tauri::State<'_, browser::BrowserRuntime>,
+    profile_id: String,
+) -> Result<browser::BrowserStatus, errors::AppError> {
+    let database = state.database().await?;
+    let profile = profiles::get_browser_profile(&database, &profile_id)
+        .await
+        .map_err(errors::AppError::from)?;
+    let runtime = runtime.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || runtime.close_profile(&profile.id))
+        .await
+        .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn get_profile_browser_status(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    runtime: tauri::State<'_, browser::BrowserRuntime>,
+    profile_id: String,
+) -> Result<browser::BrowserStatus, errors::AppError> {
+    let database = state.database().await?;
+    let profile = profiles::get_browser_profile(&database, &profile_id)
+        .await
+        .map_err(errors::AppError::from)?;
+    let runtime = runtime.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || runtime.get_profile_status(&profile.id))
+        .await
+        .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
 async fn get_ai_provider_key_status(
     state: tauri::State<'_, diagnostics::DatabaseState>,
     vault: tauri::State<'_, secrets::SecretVault>,
@@ -193,6 +263,9 @@ pub fn run() {
             create_profile,
             update_profile,
             archive_profile,
+            launch_profile_browser,
+            close_profile_browser,
+            get_profile_browser_status,
             get_ai_provider_key_status,
             save_ai_provider_key,
             remove_ai_provider_key,
@@ -213,6 +286,7 @@ pub fn run() {
                 })
                 .and_then(Result::ok);
             app.manage(diagnostics::DatabaseState::new(database));
+            app.manage(browser::BrowserRuntime::from_app(app.handle()));
             Ok(())
         })
         .run(tauri::generate_context!())
