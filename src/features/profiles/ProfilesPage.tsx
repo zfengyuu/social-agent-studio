@@ -47,7 +47,13 @@ type ProfileOrganization = {
   folderId: string | null;
   tagIds: string[];
 };
-type BrowserStatus = "closed" | "running";
+type BrowserStatus = "closed" | "launching" | "running" | "busy";
+type ControlMode = "worker" | "paused" | "manual";
+type ProfileLeaseStatus = {
+  browserStatus: BrowserStatus;
+  ownerLabel: string | null;
+  controlMode: ControlMode | null;
+};
 type BrowserViewState =
   | BrowserStatus
   | "checking"
@@ -125,6 +131,9 @@ export default function ProfilesPage() {
   const [browserStates, setBrowserStates] = useState<
     Record<string, BrowserViewState>
   >({});
+  const [leaseDetails, setLeaseDetails] = useState<
+    Record<string, ProfileLeaseStatus>
+  >({});
   const [archived, setArchived] = useState(false);
   const [query, setQuery] = useState("");
   const [folderFilter, setFolderFilter] = useState<FolderFilter>("all");
@@ -166,13 +175,13 @@ export default function ProfilesPage() {
         const statuses = await Promise.all(
           items.map(async (profile) => {
             try {
-              const status = await invoke<BrowserStatus>(
+              const status = await invoke<ProfileLeaseStatus>(
                 "get_profile_browser_status",
                 { profileId: profile.id },
               );
               return [profile.id, status] as const;
             } catch {
-              return [profile.id, "error"] as const;
+              return [profile.id, null] as const;
             }
           }),
         );
@@ -185,7 +194,16 @@ export default function ProfilesPage() {
               organizationItems.map((item) => [item.profileId, item]),
             ),
           );
-          setBrowserStates(Object.fromEntries(statuses));
+          setBrowserStates(
+            Object.fromEntries(
+              statuses.map(([id, status]) => [id, status?.browserStatus ?? "error"]),
+            ),
+          );
+          setLeaseDetails(
+            Object.fromEntries(
+              statuses.flatMap(([id, status]) => (status ? [[id, status]] : [])),
+            ),
+          );
         }
       })
       .catch((loadError: unknown) => {
@@ -287,10 +305,14 @@ export default function ProfilesPage() {
   async function refreshBrowserStatus(profile: ProfileSummary) {
     setBrowserStates((states) => ({ ...states, [profile.id]: "checking" }));
     try {
-      const status = await invoke<BrowserStatus>("get_profile_browser_status", {
+      const status = await invoke<ProfileLeaseStatus>("get_profile_browser_status", {
         profileId: profile.id,
       });
-      setBrowserStates((states) => ({ ...states, [profile.id]: status }));
+      setBrowserStates((states) => ({
+        ...states,
+        [profile.id]: status.browserStatus,
+      }));
+      setLeaseDetails((details) => ({ ...details, [profile.id]: status }));
       setError(null);
     } catch (statusError) {
       setBrowserStates((states) => ({ ...states, [profile.id]: "error" }));
@@ -310,17 +332,21 @@ export default function ProfilesPage() {
     setError(null);
     setNotice(null);
     try {
-      const status = await invoke<BrowserStatus>(command, {
+      const status = await invoke<ProfileLeaseStatus>(command, {
         profileId: profile.id,
       });
-      if (status !== expected) {
+      if (status.browserStatus !== expected) {
         setBrowserStates((states) => ({ ...states, [profile.id]: "error" }));
         setError(
           "Browser state could not be confirmed. Check its window and refresh status.",
         );
         return;
       }
-      setBrowserStates((states) => ({ ...states, [profile.id]: status }));
+      setBrowserStates((states) => ({
+        ...states,
+        [profile.id]: status.browserStatus,
+      }));
+      setLeaseDetails((details) => ({ ...details, [profile.id]: status }));
       setNotice(
         action === "launch"
           ? `${profile.name} browser is running.`
@@ -328,6 +354,12 @@ export default function ProfilesPage() {
       );
     } catch (actionError) {
       setBrowserStates((states) => ({ ...states, [profile.id]: "error" }));
+      const isBusy =
+        typeof actionError === "object" &&
+        actionError !== null &&
+        "code" in actionError &&
+        actionError.code === "profile_busy";
+      if (isBusy) await refreshBrowserStatus(profile);
       setError(
         safeErrorMessage(
           actionError,
@@ -337,12 +369,40 @@ export default function ProfilesPage() {
     }
   }
 
+  async function handleControlAction(
+    profile: ProfileSummary,
+    mode: ControlMode,
+  ) {
+    setError(null);
+    setNotice(null);
+    try {
+      await invoke("set_profile_control_mode", {
+        profileId: profile.id,
+        mode,
+      });
+      await refreshBrowserStatus(profile);
+      setNotice(
+        mode === "manual"
+          ? `${profile.name} is under manual control. Worker input is paused.`
+          : mode === "paused"
+            ? `Worker input for ${profile.name} is paused.`
+            : `Worker input for ${profile.name} is allowed.`,
+      );
+    } catch (actionError) {
+      setError(
+        safeErrorMessage(actionError, "Profile control could not be changed."),
+      );
+    }
+  }
+
   function browserControls(profile: ProfileSummary) {
     const state = browserStates[profile.id] ?? "checking";
+    const lease = leaseDetails[profile.id];
     const label = {
       checking: "checking status",
       closed: "closed",
       running: "running",
+      busy: "busy",
       launching: "launching",
       closing: "closing",
       error: "status unavailable",
@@ -356,13 +416,26 @@ export default function ProfilesPage() {
           variant={
             state === "error"
               ? "destructive"
-              : state === "running"
+              : state === "running" || state === "busy"
                 ? "secondary"
                 : "outline"
           }
         >
           Browser {label}
         </Badge>
+        {(state === "running" || state === "busy") && lease?.ownerLabel && (
+          <span className="text-sm text-muted-foreground">
+            Owned by {lease.ownerLabel}
+            {lease.controlMode &&
+              ` · ${
+                lease.controlMode === "worker"
+                  ? "Worker input allowed"
+                  : lease.controlMode === "paused"
+                    ? "Worker paused"
+                    : "Manual control"
+              }`}
+          </span>
+        )}
         {state === "closed" && !archived && (
           <Button
             type="button"
@@ -373,13 +446,75 @@ export default function ProfilesPage() {
           </Button>
         )}
         {state === "running" && (
+          <>
+            {lease?.controlMode === "worker" && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleControlAction(profile, "paused")}
+                >
+                  Pause worker input for {profile.name}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleControlAction(profile, "manual")}
+                >
+                  Take over {profile.name}
+                </Button>
+              </>
+            )}
+            {lease?.controlMode === "paused" && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleControlAction(profile, "worker")}
+                >
+                  Resume worker input for {profile.name}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleControlAction(profile, "manual")}
+                >
+                  Take over {profile.name}
+                </Button>
+              </>
+            )}
+            {lease?.controlMode === "manual" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleControlAction(profile, "worker")}
+              >
+                Resume worker input for {profile.name}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleBrowserAction(profile, "close")}
+            >
+              Stop session for {profile.name}
+            </Button>
+          </>
+        )}
+        {state === "busy" && (
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void handleBrowserAction(profile, "close")}
+            onClick={() => void refreshBrowserStatus(profile)}
           >
-            Close browser for {profile.name}
+            Refresh browser status for {profile.name}
           </Button>
         )}
         {state === "error" && (
@@ -398,7 +533,7 @@ export default function ProfilesPage() {
               size="sm"
               onClick={() => void handleBrowserAction(profile, "close")}
             >
-              Close browser for {profile.name}
+              Stop session for {profile.name}
             </Button>
           </>
         )}

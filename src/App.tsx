@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { AppShell } from "@/components/app-shell";
 import { AppErrorBoundary } from "@/components/app-error-boundary";
 import { DesignSystemPreview } from "@/components/design-system-preview";
@@ -96,6 +97,16 @@ function useRoutePath() {
 function App() {
   const path = useRoutePath();
   const route = resolveRoute(path);
+
+  useEffect(() => {
+    const heartbeat = () => {
+      if (!("__TAURI_INTERNALS__" in window)) return;
+      void invoke("heartbeat_profile_leases").catch(() => undefined);
+    };
+    heartbeat();
+    const timer = window.setInterval(heartbeat, 5_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   return (
     <ThemeProvider>

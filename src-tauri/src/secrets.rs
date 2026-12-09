@@ -914,6 +914,8 @@ mod tests {
             "create_profile",
             "update_profile",
             "archive_profile",
+            "set_profile_control_mode",
+            "heartbeat_profile_leases",
             "get_ai_provider_key_status",
             "save_ai_provider_key",
             "remove_ai_provider_key",

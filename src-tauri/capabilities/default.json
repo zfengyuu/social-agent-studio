@@ -27,6 +27,8 @@
     "allow-launch-profile-browser",
     "allow-close-profile-browser",
     "allow-get-profile-browser-status",
+    "allow-set-profile-control-mode",
+    "allow-heartbeat-profile-leases",
     "allow-get-ai-provider-key-status",
     "allow-save-ai-provider-key",
     "allow-remove-ai-provider-key",

@@ -3,6 +3,7 @@ pub mod database;
 mod diagnostics;
 mod errors;
 mod organization;
+mod profile_leases;
 mod profiles;
 mod secrets;
 mod workspace;
@@ -233,8 +234,9 @@ async fn launch_profile_browser(
     app: tauri::AppHandle,
     state: tauri::State<'_, diagnostics::DatabaseState>,
     runtime: tauri::State<'_, browser::BrowserRuntime>,
+    leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
     profile_id: String,
-) -> Result<browser::BrowserStatus, errors::AppError> {
+) -> Result<profile_leases::ProfileLeaseStatus, errors::AppError> {
     use tauri::Manager;
 
     let database = state.database().await?;
@@ -246,37 +248,124 @@ async fn launch_profile_browser(
             browser::BrowserError::ProfileArchived,
         ));
     }
-    let app_data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| errors::AppError::from(browser::BrowserError::DirectoryUnavailable))?;
+    let lease_manager = leases.inner().clone();
+    lease_manager
+        .claim_open(&database, &profile.id)
+        .await
+        .map_err(errors::AppError::from)?;
+    let app_data_dir = app.path().app_data_dir();
+    let app_data_dir = match app_data_dir {
+        Ok(path) => path,
+        Err(_) => {
+            let _ = lease_manager.stop(&database, &profile.id).await;
+            return Err(errors::AppError::from(
+                browser::BrowserError::DirectoryUnavailable,
+            ));
+        }
+    };
     let runtime = runtime.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let profile_directory = browser::profile_directory(&app_data_dir, &profile.storage_key)?;
+    let launch_runtime = runtime.clone();
+    let launch_profile = profile.clone();
+    let launch_join = tauri::async_runtime::spawn_blocking(move || {
+        let profile_directory =
+            browser::profile_directory(&app_data_dir, &launch_profile.storage_key)?;
         let profile_root = profile_directory
             .parent()
             .ok_or(browser::BrowserError::DirectoryUnavailable)?;
-        runtime.launch_profile(profile_root, &profile.id, &profile.storage_key)
+        launch_runtime.launch_profile(
+            profile_root,
+            &launch_profile.id,
+            &launch_profile.storage_key,
+        )
     })
-    .await
-    .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
-    .map_err(errors::AppError::from)
+    .await;
+    let launch_result = match launch_join {
+        Ok(result) => result,
+        Err(_) => {
+            let cleanup_runtime = runtime.clone();
+            let cleanup_profile_id = profile.id.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                cleanup_runtime.close_profile(&cleanup_profile_id)
+            })
+            .await;
+            let _ = lease_manager.stop(&database, &profile.id).await;
+            return Err(errors::AppError::from(
+                browser::BrowserError::OperationFailed,
+            ));
+        }
+    };
+    match launch_result {
+        Ok(browser::BrowserStatus::Running) => {
+            if let Err(error) = lease_manager.mark_running(&database, &profile.id).await {
+                let cleanup_runtime = runtime.clone();
+                let cleanup_profile_id = profile.id.clone();
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    cleanup_runtime.close_profile(&cleanup_profile_id)
+                })
+                .await;
+                let _ = lease_manager.stop(&database, &profile.id).await;
+                return Err(errors::AppError::from(error));
+            }
+            lease_manager
+                .status(&database, &profile.id)
+                .await
+                .map_err(errors::AppError::from)
+        }
+        Ok(browser::BrowserStatus::Closed) => {
+            let _ = lease_manager.stop(&database, &profile.id).await;
+            Err(errors::AppError::from(
+                browser::BrowserError::OperationFailed,
+            ))
+        }
+        Err(error) => {
+            let cleanup_runtime = runtime.clone();
+            let cleanup_profile_id = profile.id.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                cleanup_runtime.close_profile(&cleanup_profile_id)
+            })
+            .await;
+            let _ = lease_manager.stop(&database, &profile.id).await;
+            Err(errors::AppError::from(error))
+        }
+    }
 }
 
 #[tauri::command(rename_all = "camelCase")]
 async fn close_profile_browser(
     state: tauri::State<'_, diagnostics::DatabaseState>,
     runtime: tauri::State<'_, browser::BrowserRuntime>,
+    leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
     profile_id: String,
-) -> Result<browser::BrowserStatus, errors::AppError> {
+) -> Result<profile_leases::ProfileLeaseStatus, errors::AppError> {
     let database = state.database().await?;
     let profile = profiles::get_browser_profile(&database, &profile_id)
         .await
         .map_err(errors::AppError::from)?;
+    let lease_manager = leases.inner().clone();
+    if lease_manager
+        .status(&database, &profile.id)
+        .await
+        .map_err(errors::AppError::from)?
+        .browser_status
+        == profile_leases::BrowserSessionStatus::Busy
+    {
+        return Err(errors::AppError::from(
+            profile_leases::ProfileLeaseError::Busy,
+        ));
+    }
     let runtime = runtime.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || runtime.close_profile(&profile.id))
+    let profile_id = profile.id.clone();
+    tauri::async_runtime::spawn_blocking(move || runtime.close_profile(&profile_id))
         .await
         .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
+        .map_err(errors::AppError::from)?;
+    lease_manager
+        .stop(&database, &profile.id)
+        .await
+        .map_err(errors::AppError::from)?;
+    lease_manager
+        .status(&database, &profile.id)
+        .await
         .map_err(errors::AppError::from)
 }
 
@@ -284,17 +373,102 @@ async fn close_profile_browser(
 async fn get_profile_browser_status(
     state: tauri::State<'_, diagnostics::DatabaseState>,
     runtime: tauri::State<'_, browser::BrowserRuntime>,
+    leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
     profile_id: String,
-) -> Result<browser::BrowserStatus, errors::AppError> {
+) -> Result<profile_leases::ProfileLeaseStatus, errors::AppError> {
     let database = state.database().await?;
     let profile = profiles::get_browser_profile(&database, &profile_id)
         .await
         .map_err(errors::AppError::from)?;
-    let runtime = runtime.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || runtime.get_profile_status(&profile.id))
+    let lease_manager = leases.inner().clone();
+    let status = lease_manager
+        .status(&database, &profile.id)
+        .await
+        .map_err(errors::AppError::from)?;
+    if status.browser_status == profile_leases::BrowserSessionStatus::Closed {
+        let browser_runtime = runtime.inner().clone();
+        let profile_id = profile.id.clone();
+        match tauri::async_runtime::spawn_blocking(move || {
+            browser_runtime.get_profile_status(&profile_id)
+        })
         .await
         .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
+        .map_err(errors::AppError::from)?
+        {
+            browser::BrowserStatus::Running => {
+                let browser_runtime = runtime.inner().clone();
+                let profile_id = profile.id.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    browser_runtime.close_profile(&profile_id)
+                })
+                .await
+                .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
+                .map_err(errors::AppError::from)?;
+            }
+            browser::BrowserStatus::Closed => {}
+        }
+        return Ok(status);
+    }
+    if status.owner_label.as_deref() != Some("This app")
+        || status.browser_status != profile_leases::BrowserSessionStatus::Running
+    {
+        return Ok(status);
+    }
+    let runtime = runtime.inner().clone();
+    let profile_id = profile.id.clone();
+    match tauri::async_runtime::spawn_blocking(move || runtime.get_profile_status(&profile_id))
+        .await
+        .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
+        .map_err(errors::AppError::from)?
+    {
+        browser::BrowserStatus::Running => Ok(status),
+        browser::BrowserStatus::Closed => {
+            lease_manager
+                .stop(&database, &profile.id)
+                .await
+                .map_err(errors::AppError::from)?;
+            lease_manager
+                .status(&database, &profile.id)
+                .await
+                .map_err(errors::AppError::from)
+        }
+    }
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn set_profile_control_mode(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
+    profile_id: String,
+    mode: profile_leases::ControlMode,
+) -> Result<(), errors::AppError> {
+    let database = state.database().await?;
+    leases
+        .set_control_mode(&database, &profile_id, mode)
+        .await
         .map_err(errors::AppError::from)
+}
+
+#[tauri::command]
+async fn heartbeat_profile_leases(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    runtime: tauri::State<'_, browser::BrowserRuntime>,
+    leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
+) -> Result<(), errors::AppError> {
+    let database = state.database().await?;
+    let expired = leases
+        .heartbeat(&database)
+        .await
+        .map_err(errors::AppError::from)?;
+    let runtime = runtime.inner().clone();
+    for profile_id in expired {
+        let runtime = runtime.clone();
+        tauri::async_runtime::spawn_blocking(move || runtime.close_profile(&profile_id))
+            .await
+            .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
+            .map_err(errors::AppError::from)?;
+    }
+    Ok(())
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -389,6 +563,8 @@ pub fn run() {
             launch_profile_browser,
             close_profile_browser,
             get_profile_browser_status,
+            set_profile_control_mode,
+            heartbeat_profile_leases,
             get_ai_provider_key_status,
             save_ai_provider_key,
             remove_ai_provider_key,
@@ -408,8 +584,13 @@ pub fn run() {
                     ))
                 })
                 .and_then(Result::ok);
+            let lease_manager = profile_leases::ProfileLeaseManager::new();
+            if let Some(database) = database.as_ref() {
+                let _ = tauri::async_runtime::block_on(lease_manager.reconcile_expired(database));
+            }
             app.manage(diagnostics::DatabaseState::new(database));
             app.manage(browser::BrowserRuntime::from_app(app.handle()));
+            app.manage(lease_manager);
             Ok(())
         })
         .run(tauri::generate_context!())

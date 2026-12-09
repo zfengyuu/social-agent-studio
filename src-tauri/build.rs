@@ -25,6 +25,8 @@ fn main() {
             "launch_profile_browser",
             "close_profile_browser",
             "get_profile_browser_status",
+            "set_profile_control_mode",
+            "heartbeat_profile_leases",
             "get_ai_provider_key_status",
             "save_ai_provider_key",
             "remove_ai_provider_key",
