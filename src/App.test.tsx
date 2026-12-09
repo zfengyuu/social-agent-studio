@@ -44,7 +44,9 @@ describe("design system preview", () => {
     window.location.hash = "#/design-system";
     const { unmount } = render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Switch to dark theme" }),
+    );
 
     await waitFor(() => {
       expect(document.documentElement).toHaveAttribute("data-theme", "dark");
@@ -122,7 +124,9 @@ describe("design system preview", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show local toast" }));
 
     expect(
-      await screen.findByText("This preview notification stays in this window."),
+      await screen.findByText(
+        "This preview notification stays in this window.",
+      ),
     ).toBeInTheDocument();
   });
 });
@@ -131,32 +135,47 @@ describe("application route shell", () => {
   it("shows grouped navigation and an honest Dashboard placeholder", () => {
     render(<App />);
 
-    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Dashboard" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Not implemented")).toBeInTheDocument();
     expect(screen.getByText("F04-12")).toBeInTheDocument();
 
-    const navigation = screen.getByRole("navigation", { name: "Main navigation" });
-    expect(within(navigation).getByRole("link", { name: "Accounts" })).toHaveAttribute(
-      "href",
-      "#/profiles",
-    );
-    expect(within(navigation).getByRole("link", { name: "Automation" })).toHaveAttribute(
-      "href",
-      "#/automation",
-    );
-    expect(within(navigation).getByRole("link", { name: "Design system" })).toHaveAttribute(
-      "href",
-      "#/design-system",
-    );
+    const navigation = screen.getByRole("navigation", {
+      name: "Main navigation",
+    });
+    expect(
+      within(navigation).getByRole("link", { name: "Accounts" }),
+    ).toHaveAttribute("href", "#/profiles");
+    expect(
+      within(navigation).getByRole("link", { name: "Automation" }),
+    ).toHaveAttribute("href", "#/automation");
+    expect(
+      within(navigation).getByRole("link", { name: "Design system" }),
+    ).toHaveAttribute("href", "#/design-system");
   });
 
   it("opens the functional Accounts route from the sidebar", async () => {
-    invokeMock.mockResolvedValueOnce([] as never);
+    invokeMock.mockImplementation(async (command) => {
+      if (
+        [
+          "list_profiles",
+          "list_folders",
+          "list_tags",
+          "list_profile_organizations",
+        ].includes(command)
+      ) {
+        return [] as never;
+      }
+      return undefined as never;
+    });
     render(<App />);
 
     fireEvent.click(screen.getByRole("link", { name: "Accounts" }));
 
-    expect(await screen.findByRole("heading", { name: "Accounts" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Accounts" }),
+    ).toBeInTheDocument();
     expect(await screen.findByText("No profiles yet")).toBeInTheDocument();
     expect(screen.queryByText("Not implemented")).not.toBeInTheDocument();
   });
@@ -172,7 +191,9 @@ describe("application route shell", () => {
 
     fireEvent.click(screen.getByRole("link", { name: "Diagnostics" }));
 
-    expect(await screen.findByRole("heading", { name: "Diagnostics" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Diagnostics" }),
+    ).toBeInTheDocument();
     expect(await screen.findByText("Database available")).toBeInTheDocument();
   });
 
@@ -180,7 +201,9 @@ describe("application route shell", () => {
     window.location.hash = "#/approvals";
     render(<App />);
 
-    expect(screen.getByRole("heading", { name: "Approvals" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Approvals" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("F04-06")).toBeInTheDocument();
   });
 
@@ -188,7 +211,9 @@ describe("application route shell", () => {
     window.history.replaceState({}, "", "/profiles/42");
     render(<App />);
 
-    expect(screen.getByRole("heading", { name: "Profile details" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Profile details" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("F01-07")).toBeInTheDocument();
     expect(screen.queryByText("42")).not.toBeInTheDocument();
   });
@@ -197,7 +222,9 @@ describe("application route shell", () => {
     window.location.hash = "#/unknown-route";
     render(<App />);
 
-    expect(screen.getByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Page not found" }),
+    ).toBeInTheDocument();
   });
 
   it("opens the functional workspace settings route", async () => {
@@ -213,8 +240,9 @@ describe("application route shell", () => {
     expect(
       await screen.findByRole("heading", { name: "Workspace settings" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Create your first workspace to get started."))
-      .toBeInTheDocument();
+    expect(
+      screen.getByText("Create your first workspace to get started."),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Not implemented")).not.toBeInTheDocument();
   });
 });

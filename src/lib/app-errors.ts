@@ -5,14 +5,29 @@ const SAFE_ERROR_MESSAGES: Record<string, string> = {
   invalid_profile_name: "Profile name must be between 1 and 80 characters.",
   profile_not_found: "The requested profile is no longer available.",
   profile_archived: "Archived profiles cannot be changed.",
+  invalid_folder_name: "Folder name must be between 1 and 80 characters.",
+  invalid_tag_name: "Tag name must be between 1 and 80 characters.",
+  invalid_folder_reference: "The requested folder reference is invalid.",
+  invalid_tag_reference: "The requested tag reference is invalid.",
+  folder_not_found: "The requested folder is no longer available.",
+  tag_not_found: "The requested tag is no longer available.",
+  duplicate_folder_name:
+    "A folder with that name already exists in this workspace.",
+  duplicate_tag_name: "A tag with that name already exists in this workspace.",
+  invalid_profile_organization_reference:
+    "A folder or tag reference is invalid.",
+  organization_data_unavailable: "Folder and tag data is unavailable.",
   invalid_profile_reference: "The requested profile reference is invalid.",
-  browser_profile_storage_unavailable: "Browser profile storage is unavailable.",
+  browser_profile_storage_unavailable:
+    "Browser profile storage is unavailable.",
   browser_runtime_unavailable: "The bundled browser runtime is unavailable.",
   browser_service_unavailable: "The local browser service could not start.",
-  browser_service_protocol_error: "The local browser service returned an invalid response.",
+  browser_service_protocol_error:
+    "The local browser service returned an invalid response.",
   browser_state_unconfirmed:
     "Browser state could not be confirmed. Check its window and refresh status.",
-  browser_launch_failed: "The browser could not launch. Check the local app and try again.",
+  browser_launch_failed:
+    "The browser could not launch. Check the local app and try again.",
   browser_operation_failed: "The browser action could not be completed.",
   invalid_timezone: "Choose a valid IANA timezone.",
   unsupported_content_language: "Choose English or Vietnamese.",
@@ -26,7 +41,8 @@ const SAFE_ERROR_MESSAGES: Record<string, string> = {
   provider_key_metadata_invalid: "Provider credential metadata is invalid.",
   keychain_unavailable: "The macOS Keychain is unavailable.",
   provider_key_save_failed: "The provider key could not be saved to Keychain.",
-  provider_key_remove_failed: "The provider key could not be removed from Keychain.",
+  provider_key_remove_failed:
+    "The provider key could not be removed from Keychain.",
 };
 
 export function appErrorMessage(

@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import ProfilesPage from "./ProfilesPage";
@@ -11,6 +18,13 @@ type TestProfile = {
   name: string;
   status: "active" | "archived";
   archivedAt: string | null;
+};
+type TestFolder = { id: string; parentId: string | null; name: string };
+type TestTag = { id: string; name: string };
+type TestOrganization = {
+  profileId: string;
+  folderId: string | null;
+  tagIds: string[];
 };
 
 const profileA: TestProfile = {
@@ -27,8 +41,11 @@ const profileB: TestProfile = {
 };
 
 type ApiOptions = {
-  profiles?: typeof profileA[];
-  archivedProfiles?: typeof profileA[];
+  profiles?: (typeof profileA)[];
+  archivedProfiles?: (typeof profileA)[];
+  folders?: TestFolder[];
+  tags?: TestTag[];
+  organizations?: TestOrganization[];
   status?: "closed" | "running";
   onList?: (archived: boolean) => unknown;
   operations?: Record<string, (args: unknown) => unknown>;
@@ -36,12 +53,21 @@ type ApiOptions = {
 
 function mockApi(options: ApiOptions = {}) {
   invokeMock.mockImplementation(async (command, args) => {
-    const payload = args as { archived?: boolean; profileId?: string } | undefined;
+    const payload = args as
+      | { archived?: boolean; profileId?: string }
+      | undefined;
     if (command === "list_profiles") {
       if (options.onList) return options.onList(Boolean(payload?.archived));
-      return payload?.archived ? options.archivedProfiles ?? [] : options.profiles ?? [];
+      return payload?.archived
+        ? (options.archivedProfiles ?? [])
+        : (options.profiles ?? []);
     }
-    if (command === "get_profile_browser_status") return options.status ?? "closed";
+    if (command === "list_folders") return options.folders ?? [];
+    if (command === "list_tags") return options.tags ?? [];
+    if (command === "list_profile_organizations")
+      return options.organizations ?? [];
+    if (command === "get_profile_browser_status")
+      return options.status ?? "closed";
     const operation = options.operations?.[command];
     if (operation) return operation(args);
     throw new Error(`Unexpected command ${String(command)}`);
@@ -49,18 +75,32 @@ function mockApi(options: ApiOptions = {}) {
 }
 
 describe("ProfilesPage", () => {
-  beforeEach(() => { invokeMock.mockReset(); });
+  beforeEach(() => {
+    invokeMock.mockReset();
+    localStorage.clear();
+  });
 
   it("shows the empty state and loads active profiles from the selected workspace", async () => {
-    let resolveProfiles: ((items: typeof profileA[]) => void) | undefined;
-    mockApi({ onList: () => new Promise<typeof profileA[]>((resolve) => { resolveProfiles = resolve; }) });
+    let resolveProfiles: ((items: (typeof profileA)[]) => void) | undefined;
+    mockApi({
+      onList: () =>
+        new Promise<(typeof profileA)[]>((resolve) => {
+          resolveProfiles = resolve;
+        }),
+    });
     render(<ProfilesPage />);
 
     expect(screen.getByRole("status")).toHaveTextContent("Loading profiles…");
-    await act(async () => { resolveProfiles?.([]); });
+    await act(async () => {
+      resolveProfiles?.([]);
+    });
     expect(await screen.findByText("No profiles yet")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add profile" })).toBeInTheDocument();
-    expect(invokeMock).toHaveBeenCalledWith("list_profiles", { archived: false });
+    expect(
+      screen.getByRole("button", { name: "Add profile" }),
+    ).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("list_profiles", {
+      archived: false,
+    });
   });
 
   it("creates a profile without sending workspace or storage identifiers", async () => {
@@ -72,26 +112,39 @@ describe("ProfilesPage", () => {
     fireEvent.change(within(dialog).getByLabelText("Profile name"), {
       target: { value: "Market team" },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create profile" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create profile" }),
+    );
 
     expect(await screen.findByText("Market team")).toBeInTheDocument();
-    expect(invokeMock).toHaveBeenCalledWith("create_profile", { name: "Market team" });
-    const createArgs = invokeMock.mock.calls.find(([command]) => command === "create_profile")?.[1];
+    expect(invokeMock).toHaveBeenCalledWith("create_profile", {
+      name: "Market team",
+    });
+    const createArgs = invokeMock.mock.calls.find(
+      ([command]) => command === "create_profile",
+    )?.[1];
     expect(createArgs).not.toHaveProperty("workspaceId");
     expect(createArgs).not.toHaveProperty("storageKey");
   });
 
   it("edits a profile name through the labeled dialog", async () => {
     const renamed = { ...profileA, name: "Brand team" };
-    mockApi({ profiles: [profileA], operations: { update_profile: () => renamed } });
+    mockApi({
+      profiles: [profileA],
+      operations: { update_profile: () => renamed },
+    });
     render(<ProfilesPage />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Edit Market team" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit Market team" }),
+    );
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Profile name"), {
       target: { value: "Brand team" },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save profile" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save profile" }),
+    );
 
     expect(await screen.findByText("Brand team")).toBeInTheDocument();
     expect(invokeMock).toHaveBeenCalledWith("update_profile", {
@@ -106,15 +159,26 @@ describe("ProfilesPage", () => {
       status: "archived",
       archivedAt: "2026-12-09T10:00:00.000Z",
     };
-    mockApi({ profiles: [profileA], operations: { archive_profile: () => archived } });
+    mockApi({
+      profiles: [profileA],
+      operations: { archive_profile: () => archived },
+    });
     render(<ProfilesPage />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Archive Market team" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Archive Market team" }),
+    );
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/keeps its saved profile record/i)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm archive" }));
+    expect(
+      within(dialog).getByText(/keeps its saved profile record/i),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Confirm archive" }),
+    );
 
-    await waitFor(() => expect(screen.queryByText("Market team")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByText("Market team")).not.toBeInTheDocument(),
+    );
     expect(invokeMock).toHaveBeenCalledWith("archive_profile", {
       profileId: profileA.id,
     });
@@ -125,16 +189,21 @@ describe("ProfilesPage", () => {
     render(<ProfilesPage />);
 
     await screen.findByText("Market team");
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search profiles" }), {
-      target: { value: "support" },
-    });
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search profiles" }),
+      {
+        target: { value: "support" },
+      },
+    );
     expect(screen.getByText("Support team")).toBeInTheDocument();
     expect(screen.queryByText("Market team")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "List view" }));
     expect(screen.getByRole("table", { name: "Profiles" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Grid view" }));
-    expect(screen.getByRole("article", { name: "Support team" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: "Support team" }),
+    ).toBeInTheDocument();
   });
 
   it("loads archived records only when the archived view is selected", async () => {
@@ -146,19 +215,31 @@ describe("ProfilesPage", () => {
     mockApi({ profiles: [profileB], archivedProfiles: [archived] });
     render(<ProfilesPage />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Archived profiles" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Archived profiles" }),
+    );
 
     expect(await screen.findByText("Market team")).toBeInTheDocument();
     expect(screen.queryByText("Support team")).not.toBeInTheDocument();
-    expect(invokeMock).toHaveBeenCalledWith("list_profiles", { archived: true });
-    expect(screen.queryByRole("button", { name: "Archive Market team" })).not.toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("list_profiles", {
+      archived: true,
+    });
+    expect(
+      screen.queryByRole("button", { name: "Archive Market team" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows a safe validation error without claiming the profile was created", async () => {
-    mockApi({ operations: { create_profile: () => { throw {
-      code: "invalid_profile_name",
-      message: "database detail should stay hidden",
-    }; } } });
+    mockApi({
+      operations: {
+        create_profile: () => {
+          throw {
+            code: "invalid_profile_name",
+            message: "database detail should stay hidden",
+          };
+        },
+      },
+    });
     render(<ProfilesPage />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Add profile" }));
@@ -166,67 +247,116 @@ describe("ProfilesPage", () => {
     fireEvent.change(within(dialog).getByLabelText("Profile name"), {
       target: { value: "   " },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create profile" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create profile" }),
+    );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Profile name must be between 1 and 80 characters.",
     );
     expect(screen.queryByText("Profile created.")).not.toBeInTheDocument();
-    expect(screen.queryByText("database detail should stay hidden")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("database detail should stay hidden"),
+    ).not.toBeInTheDocument();
   });
 
   it("redacts load errors and retries the active profile query", async () => {
     let first = true;
-    mockApi({ onList: () => {
-      if (first) {
-        first = false;
-        throw { code: "database_unavailable", message: "private database path and stored value" };
-      }
-      return [];
-    } });
+    mockApi({
+      onList: () => {
+        if (first) {
+          first = false;
+          throw {
+            code: "database_unavailable",
+            message: "private database path and stored value",
+          };
+        }
+        return [];
+      },
+    });
     render(<ProfilesPage />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The local database is unavailable. Check app data access and retry.",
     );
-    expect(screen.queryByText("private database path and stored value")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("private database path and stored value"),
+    ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
     expect(await screen.findByText("No profiles yet")).toBeInTheDocument();
-    expect(invokeMock).toHaveBeenCalledTimes(2);
-    expect(invokeMock).toHaveBeenLastCalledWith("list_profiles", { archived: false });
+    expect(
+      invokeMock.mock.calls.filter(([command]) => command === "list_profiles"),
+    ).toHaveLength(2);
+    const profileListCalls = invokeMock.mock.calls.filter(
+      ([command]) => command === "list_profiles",
+    );
+    expect(profileListCalls[profileListCalls.length - 1]).toEqual([
+      "list_profiles",
+      { archived: false },
+    ]);
   });
 
   it("launches and closes the selected profile browser using only its profile ID", async () => {
-    mockApi({ profiles: [profileA], operations: {
-      launch_profile_browser: () => "running",
-      close_profile_browser: () => "closed",
-    } });
+    mockApi({
+      profiles: [profileA],
+      operations: {
+        launch_profile_browser: () => "running",
+        close_profile_browser: () => "closed",
+      },
+    });
     render(<ProfilesPage />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Launch browser for Market team" }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Launch browser for Market team",
+      }),
+    );
     expect(await screen.findByText("Browser running")).toBeInTheDocument();
-    expect(invokeMock).toHaveBeenCalledWith("launch_profile_browser", { profileId: profileA.id });
-    const launchArgs = invokeMock.mock.calls.find(([command]) => command === "launch_profile_browser")?.[1];
+    expect(invokeMock).toHaveBeenCalledWith("launch_profile_browser", {
+      profileId: profileA.id,
+    });
+    const launchArgs = invokeMock.mock.calls.find(
+      ([command]) => command === "launch_profile_browser",
+    )?.[1];
     expect(launchArgs).not.toHaveProperty("storageKey");
     expect(launchArgs).not.toHaveProperty("workspaceId");
 
-    fireEvent.click(screen.getByRole("button", { name: "Close browser for Market team" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close browser for Market team" }),
+    );
     expect(await screen.findByText("Browser closed")).toBeInTheDocument();
-    expect(invokeMock).toHaveBeenCalledWith("close_profile_browser", { profileId: profileA.id });
+    expect(invokeMock).toHaveBeenCalledWith("close_profile_browser", {
+      profileId: profileA.id,
+    });
   });
 
   it("shows a launching state and redacts a browser startup error", async () => {
     let rejectLaunch: ((reason: unknown) => void) | undefined;
     invokeMock.mockImplementation((command) => {
-      if (command === "list_profiles") return Promise.resolve([profileA]) as never;
-      if (command === "get_profile_browser_status") return Promise.resolve("closed") as never;
-      if (command === "launch_profile_browser") return new Promise((_resolve, reject) => { rejectLaunch = reject; }) as never;
+      if (command === "list_profiles")
+        return Promise.resolve([profileA]) as never;
+      if (
+        command === "list_folders" ||
+        command === "list_tags" ||
+        command === "list_profile_organizations"
+      )
+        return Promise.resolve([]) as never;
+      if (command === "get_profile_browser_status")
+        return Promise.resolve("closed") as never;
+      if (command === "launch_profile_browser")
+        return new Promise((_resolve, reject) => {
+          rejectLaunch = reject;
+        }) as never;
       return Promise.resolve("closed") as never;
     });
     render(<ProfilesPage />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Launch browser for Market team" }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Launch browser for Market team",
+      }),
+    );
     expect(await screen.findByText("Launching browser…")).toBeInTheDocument();
     await act(async () => {
       rejectLaunch?.({
@@ -234,7 +364,316 @@ describe("ProfilesPage", () => {
         message: "private /Users/name/browser-profile/cookie data",
       });
     });
-    expect(await screen.findByRole("alert")).toHaveTextContent("The browser could not launch.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The browser could not launch.",
+    );
     expect(screen.queryByText(/private \/Users\/name/)).not.toBeInTheDocument();
+  });
+
+  it("combines nested folder, all selected tags, and profile-name search with AND", async () => {
+    const campaignA: TestProfile = { ...profileA, name: "Campaign Alpha" };
+    const profileC: TestProfile = {
+      ...profileA,
+      id: "c5ceea98-454f-4ec6-805b-4302a6f96715",
+      name: "Campaign Cedar",
+    };
+    const profileD: TestProfile = {
+      ...profileA,
+      id: "d6ceea98-454f-4ec6-805b-4302a6f96715",
+      name: "Campaign Delta",
+    };
+    const root: TestFolder = {
+      id: "11111111-1111-4111-8111-111111111111",
+      parentId: null,
+      name: "Campaigns",
+    };
+    const child: TestFolder = {
+      id: "22222222-2222-4222-8222-222222222222",
+      parentId: root.id,
+      name: "Winter",
+    };
+    const priority: TestTag = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      name: "Priority",
+    };
+    const seasonal: TestTag = {
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      name: "Seasonal",
+    };
+    mockApi({
+      profiles: [campaignA, profileB, profileC, profileD],
+      folders: [root, child],
+      tags: [priority, seasonal],
+      organizations: [
+        {
+          profileId: campaignA.id,
+          folderId: child.id,
+          tagIds: [priority.id, seasonal.id],
+        },
+        {
+          profileId: profileB.id,
+          folderId: root.id,
+          tagIds: [priority.id, seasonal.id],
+        },
+        { profileId: profileC.id, folderId: child.id, tagIds: [priority.id] },
+        {
+          profileId: profileD.id,
+          folderId: child.id,
+          tagIds: [priority.id, seasonal.id],
+        },
+      ],
+    });
+    render(<ProfilesPage />);
+
+    await screen.findByText("Campaign Alpha");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter folder Campaigns" }),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Filter by tag Priority" }),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Filter by tag Seasonal" }),
+    );
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search profiles" }),
+      {
+        target: { value: "campaign" },
+      },
+    );
+
+    expect(
+      screen.getByRole("article", { name: "Campaign Alpha" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: "Campaign Delta" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("article", { name: "Support team" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("article", { name: "Campaign Cedar" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("assigns one folder and multiple tags through the scoped profile-organization command", async () => {
+    const folder: TestFolder = {
+      id: "11111111-1111-4111-8111-111111111111",
+      parentId: null,
+      name: "Campaigns",
+    };
+    const tagA: TestTag = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      name: "Priority",
+    };
+    const tagB: TestTag = {
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      name: "Seasonal",
+    };
+    mockApi({
+      profiles: [profileA],
+      folders: [folder],
+      tags: [tagA, tagB],
+      organizations: [{ profileId: profileA.id, folderId: null, tagIds: [] }],
+      operations: {
+        update_profile_organization: () => ({
+          profileId: profileA.id,
+          folderId: folder.id,
+          tagIds: [tagA.id, tagB.id],
+        }),
+      },
+    });
+    render(<ProfilesPage />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Organize Market team" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Organize profile",
+    });
+    fireEvent.change(within(dialog).getByLabelText("Profile folder"), {
+      target: { value: folder.id },
+    });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Priority" }));
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Seasonal" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save organization" }),
+    );
+
+    expect(await screen.findByText("Folder: Campaigns")).toBeInTheDocument();
+    const profileCard = screen.getByRole("article", { name: "Market team" });
+    expect(within(profileCard).getByText("Priority")).toBeInTheDocument();
+    expect(within(profileCard).getByText("Seasonal")).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("update_profile_organization", {
+      profileId: profileA.id,
+      folderId: folder.id,
+      tagIds: [tagA.id, tagB.id],
+    });
+  });
+
+  it("persists only the grid or list preference between page mounts", async () => {
+    mockApi({ profiles: [profileA] });
+    const firstMount = render(<ProfilesPage />);
+    await screen.findByText("Market team");
+    fireEvent.click(screen.getByRole("button", { name: "List view" }));
+
+    expect(localStorage.getItem("social-agent-studio-profiles-view")).toBe(
+      "list",
+    );
+    expect(localStorage.length).toBe(1);
+    firstMount.unmount();
+    render(<ProfilesPage />);
+
+    expect(
+      await screen.findByRole("button", { name: "List view" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(localStorage.getItem("social-agent-studio-profiles-view")).toBe(
+      "list",
+    );
+    expect(
+      localStorage.getItem("social-agent-studio-profiles-view"),
+    ).not.toContain("Market team");
+  });
+
+  it("creates workspace folders and tags without sending workspace identifiers", async () => {
+    const folder: TestFolder = {
+      id: "11111111-1111-4111-8111-111111111111",
+      parentId: null,
+      name: "Campaigns",
+    };
+    const tag: TestTag = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      name: "Priority",
+    };
+    mockApi({
+      operations: {
+        create_folder: () => folder,
+        create_tag: () => tag,
+      },
+    });
+    render(<ProfilesPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add folder" }));
+    let dialog = await screen.findByRole("dialog", { name: "Create folder" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), {
+      target: { value: "Campaigns" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("create_folder", {
+        name: "Campaigns",
+        parentId: null,
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Add tag" }));
+    dialog = await screen.findByRole("dialog", { name: "Create tag" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), {
+      target: { value: "Priority" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("create_tag", {
+        name: "Priority",
+      }),
+    );
+    expect(
+      invokeMock.mock.calls.find(
+        ([command]) => command === "create_folder",
+      )?.[1],
+    ).not.toHaveProperty("workspaceId");
+    expect(
+      invokeMock.mock.calls.find(([command]) => command === "create_tag")?.[1],
+    ).not.toHaveProperty("workspaceId");
+  });
+
+  it("removes a folder without removing the profile record", async () => {
+    const folder: TestFolder = {
+      id: "11111111-1111-4111-8111-111111111111",
+      parentId: null,
+      name: "Campaigns",
+    };
+    const folders = [folder];
+    const organizations: TestOrganization[] = [
+      { profileId: profileA.id, folderId: folder.id, tagIds: [] },
+    ];
+    mockApi({
+      profiles: [profileA],
+      folders,
+      organizations,
+      operations: {
+        remove_folder: () => {
+          folders.splice(0, 1);
+          organizations[0].folderId = null;
+        },
+      },
+    });
+    render(<ProfilesPage />);
+
+    await screen.findByText("Market team");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove folder Campaigns" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Remove folder?",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove folder" }),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Filter folder Campaigns" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(
+      await screen.findByRole("article", { name: "Market team" }),
+    ).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("remove_folder", {
+      folderId: folder.id,
+    });
+  });
+
+  it("removes a tag filter and keeps profiles after tag removal", async () => {
+    const tag: TestTag = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      name: "Priority",
+    };
+    const tags = [tag];
+    const organizations = [
+      { profileId: profileA.id, folderId: null, tagIds: [tag.id] },
+    ];
+    mockApi({
+      profiles: [profileA],
+      tags,
+      organizations,
+      operations: {
+        remove_tag: () => {
+          tags.splice(0, 1);
+          organizations[0].tagIds = [];
+        },
+      },
+    });
+    render(<ProfilesPage />);
+
+    await screen.findByText("Market team");
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Filter by tag Priority" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove tag Priority" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Remove tag?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove tag" }));
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("checkbox", { name: "Filter by tag Priority" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(
+      await screen.findByRole("article", { name: "Market team" }),
+    ).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("remove_tag", { tagId: tag.id });
   });
 });

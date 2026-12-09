@@ -157,7 +157,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let database = Database::open(&path).await.expect("open fresh database");
             let info = database.info().await.expect("read database info");
-            assert_eq!(info.schema_version, 4);
+            assert_eq!(info.schema_version, 5);
             assert_eq!(info.path, path.to_string_lossy());
             assert_eq!(info.journal_mode.to_ascii_lowercase(), "wal");
             assert_eq!(database.pool.options().get_max_connections(), 1);
@@ -214,7 +214,7 @@ mod tests {
 
             let upgraded = Database::open(&path).await.expect("upgrade fixture");
             let info = upgraded.info().await.expect("read upgraded database info");
-            assert_eq!(info.schema_version, 4);
+            assert_eq!(info.schema_version, 5);
 
             let row = sqlx::query(
                 "SELECT value_json, created_at, updated_at \
@@ -269,7 +269,7 @@ mod tests {
                 .expect("upgrade version-three DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                4
+                5
             );
             let retained_name: String =
                 sqlx::query_scalar("SELECT name FROM workspaces WHERE id = ?1")
@@ -288,6 +288,87 @@ mod tests {
             .await
             .expect("inspect profile columns");
             assert_eq!(profile_columns, 8);
+        });
+    }
+
+    #[test]
+    fn version_four_upgrade_preserves_profiles_and_adds_organization_schema() {
+        let temp = TempDirectory::new("organization-upgrade");
+        let path = temp.path().join("workspace.sqlite3");
+
+        tauri::async_runtime::block_on(async {
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(&path)
+                        .create_if_missing(true)
+                        .foreign_keys(true)
+                        .journal_mode(SqliteJournalMode::Wal),
+                )
+                .await
+                .expect("create version-four fixture database");
+            MIGRATOR
+                .run_to(4, &pool)
+                .await
+                .expect("apply version-four schema");
+            sqlx::query(
+                "INSERT INTO workspaces (id, name, timezone, created_at, updated_at) \
+                 VALUES (?1, 'Retained workspace', 'UTC', \
+                    '2026-12-09T00:00:00.000Z', '2026-12-09T00:00:00.000Z')",
+            )
+            .bind("54cc45d8-c3ee-4381-89bc-9ee10a6ab05f")
+            .execute(&pool)
+            .await
+            .expect("insert workspace");
+            sqlx::query(
+                "INSERT INTO profiles \
+                 (id, workspace_id, name, storage_key, status, archived_at, created_at, updated_at) \
+                 VALUES (?1, ?2, 'Retained profile', ?3, 'active', NULL, \
+                    '2026-12-09T00:00:00.000Z', '2026-12-09T00:00:00.000Z')",
+            )
+            .bind("06fd34be-af58-4a93-9288-01fb25b39b9a")
+            .bind("54cc45d8-c3ee-4381-89bc-9ee10a6ab05f")
+            .bind("9e5d113d-2ac0-488b-89a0-3bcdb2c31421")
+            .execute(&pool)
+            .await
+            .expect("insert existing profile");
+            pool.close().await;
+
+            let upgraded = Database::open(&path)
+                .await
+                .expect("upgrade version-four DB");
+            assert_eq!(
+                upgraded.info().await.expect("database info").schema_version,
+                5
+            );
+            let retained_profile: (String, String) =
+                sqlx::query_as("SELECT name, storage_key FROM profiles WHERE id = ?1")
+                    .bind("06fd34be-af58-4a93-9288-01fb25b39b9a")
+                    .fetch_one(&upgraded.pool)
+                    .await
+                    .expect("read retained profile");
+            assert_eq!(retained_profile.0, "Retained profile");
+            assert_eq!(retained_profile.1, "9e5d113d-2ac0-488b-89a0-3bcdb2c31421");
+
+            for (table, column) in [
+                ("profiles", "folder_id"),
+                ("folders", "parent_id"),
+                ("folders", "workspace_id"),
+                ("tags", "workspace_id"),
+                ("profile_tags", "profile_id"),
+                ("profile_tags", "tag_id"),
+            ] {
+                let column_exists: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
+                )
+                .bind(table)
+                .bind(column)
+                .fetch_one(&upgraded.pool)
+                .await
+                .expect("inspect organization schema");
+                assert_eq!(column_exists, 1, "missing {table}.{column}");
+            }
         });
     }
 
