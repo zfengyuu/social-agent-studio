@@ -54,7 +54,7 @@
 
 - [x] Write exact platform, checks, build artifact name/size/digest, persistence result and source commit in the release note and F00-09 evidence.
 - [x] Run tracker and diff checks, review staged files and ensure no DB/artifact/test data is tracked; mark F00-09 DONE only if installer and restart acceptance pass.
-- [ ] Commit and push the feature branch, open a stacked PR against F00-08, verify its remote head, manually review, and leave it unmerged.
+- [x] Commit and push the feature branch; open [stacked PR #9](https://github.com/zfengyuu/social-agent-studio/pull/9) against F00-08; verify remote head `29c0d6a9fd6dfb1dbfd36480d46a92123a7f580b`; manually review the docs-only diff and leave the PR unmerged. GitHub reports no configured checks for this branch.
 
 ## Plan self-review
 
