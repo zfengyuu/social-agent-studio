@@ -1,6 +1,6 @@
 use crate::{
-    browser::BrowserError, database::DatabaseError, profiles::ProfileError, secrets::SecretError,
-    workspace::WorkspaceError,
+    browser::BrowserError, database::DatabaseError, organization::OrganizationError,
+    profiles::ProfileError, secrets::SecretError, workspace::WorkspaceError,
 };
 use serde::Serialize;
 
@@ -90,7 +90,81 @@ impl From<ProfileError> for AppError {
                 "Archived profiles cannot be changed.",
                 false,
             ),
+            ProfileError::InvalidOrganizationReference => Self::new(
+                "invalid_profile_organization_reference",
+                "A folder or tag reference is invalid.",
+                false,
+            ),
+            ProfileError::FolderNotFound => Self::new(
+                "folder_not_found",
+                "The requested folder is no longer available.",
+                false,
+            ),
+            ProfileError::TagNotFound => Self::new(
+                "tag_not_found",
+                "The requested tag is no longer available.",
+                false,
+            ),
             ProfileError::Database => Self::database_unavailable(),
+        }
+    }
+}
+
+impl From<OrganizationError> for AppError {
+    fn from(error: OrganizationError) -> Self {
+        use OrganizationError::*;
+
+        match error {
+            InvalidFolderName => Self::new(
+                "invalid_folder_name",
+                "Folder name must be between 1 and 80 characters.",
+                false,
+            ),
+            InvalidTagName => Self::new(
+                "invalid_tag_name",
+                "Tag name must be between 1 and 80 characters.",
+                false,
+            ),
+            InvalidFolderReference => Self::new(
+                "invalid_folder_reference",
+                "The requested folder reference is invalid.",
+                false,
+            ),
+            InvalidTagReference => Self::new(
+                "invalid_tag_reference",
+                "The requested tag reference is invalid.",
+                false,
+            ),
+            FolderNotFound => Self::new(
+                "folder_not_found",
+                "The requested folder is no longer available.",
+                false,
+            ),
+            TagNotFound => Self::new(
+                "tag_not_found",
+                "The requested tag is no longer available.",
+                false,
+            ),
+            DuplicateFolderName => Self::new(
+                "duplicate_folder_name",
+                "A folder with that name already exists in this workspace.",
+                false,
+            ),
+            DuplicateTagName => Self::new(
+                "duplicate_tag_name",
+                "A tag with that name already exists in this workspace.",
+                false,
+            ),
+            NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before managing folders and tags.",
+                false,
+            ),
+            Database => Self::new(
+                "organization_data_unavailable",
+                "Folder and tag data is unavailable.",
+                true,
+            ),
         }
     }
 }
@@ -199,8 +273,8 @@ impl From<SecretError> for AppError {
 mod tests {
     use super::AppError;
     use crate::{
-        browser::BrowserError, profiles::ProfileError, secrets::SecretError,
-        workspace::WorkspaceError,
+        browser::BrowserError, organization::OrganizationError, profiles::ProfileError,
+        secrets::SecretError, workspace::WorkspaceError,
     };
 
     #[test]
@@ -267,5 +341,24 @@ mod tests {
         assert_eq!(timeout_json["retryable"], true);
         assert!(!storage_json.to_string().contains("/private/"));
         assert!(!timeout_json.to_string().contains("cookie"));
+    }
+
+    #[test]
+    fn organization_failures_use_safe_stable_envelopes() {
+        let duplicate = AppError::from(OrganizationError::DuplicateFolderName);
+        let missing = AppError::from(OrganizationError::TagNotFound);
+        let invalid_assignment = AppError::from(ProfileError::InvalidOrganizationReference);
+        let duplicate_json = serde_json::to_value(duplicate).expect("duplicate envelope");
+        let missing_json = serde_json::to_value(missing).expect("missing envelope");
+        let invalid_json = serde_json::to_value(invalid_assignment).expect("invalid envelope");
+
+        assert_eq!(duplicate_json["code"], "duplicate_folder_name");
+        assert_eq!(missing_json["code"], "tag_not_found");
+        assert_eq!(
+            invalid_json["code"],
+            "invalid_profile_organization_reference"
+        );
+        assert_eq!(invalid_json["retryable"], false);
+        assert!(!duplicate_json.to_string().contains("sqlite"));
     }
 }

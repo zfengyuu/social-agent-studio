@@ -2,6 +2,7 @@ mod browser;
 pub mod database;
 mod diagnostics;
 mod errors;
+mod organization;
 mod profiles;
 mod secrets;
 mod workspace;
@@ -111,6 +112,118 @@ async fn archive_profile(
 ) -> Result<profiles::ProfileSummary, errors::AppError> {
     let database = state.database().await?;
     profiles::archive_profile(&database, &profile_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command]
+async fn list_folders(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+) -> Result<Vec<organization::FolderSummary>, errors::AppError> {
+    let database = state.database().await?;
+    organization::list_folders(&database)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn create_folder(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    name: String,
+    parent_id: Option<String>,
+) -> Result<organization::FolderSummary, errors::AppError> {
+    let database = state.database().await?;
+    organization::create_folder(&database, &name, parent_id.as_deref())
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn rename_folder(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    folder_id: String,
+    name: String,
+) -> Result<organization::FolderSummary, errors::AppError> {
+    let database = state.database().await?;
+    organization::rename_folder(&database, &folder_id, &name)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn remove_folder(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    folder_id: String,
+) -> Result<(), errors::AppError> {
+    let database = state.database().await?;
+    organization::remove_folder(&database, &folder_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command]
+async fn list_tags(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+) -> Result<Vec<organization::TagSummary>, errors::AppError> {
+    let database = state.database().await?;
+    organization::list_tags(&database)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command]
+async fn create_tag(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    name: String,
+) -> Result<organization::TagSummary, errors::AppError> {
+    let database = state.database().await?;
+    organization::create_tag(&database, &name)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn rename_tag(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    tag_id: String,
+    name: String,
+) -> Result<organization::TagSummary, errors::AppError> {
+    let database = state.database().await?;
+    organization::rename_tag(&database, &tag_id, &name)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn remove_tag(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    tag_id: String,
+) -> Result<(), errors::AppError> {
+    let database = state.database().await?;
+    organization::remove_tag(&database, &tag_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command]
+async fn list_profile_organizations(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+) -> Result<Vec<profiles::ProfileOrganization>, errors::AppError> {
+    let database = state.database().await?;
+    profiles::list_profile_organizations(&database)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn update_profile_organization(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    profile_id: String,
+    folder_id: Option<String>,
+    tag_ids: Vec<String>,
+) -> Result<profiles::ProfileOrganization, errors::AppError> {
+    let database = state.database().await?;
+    profiles::update_profile_organization(&database, &profile_id, folder_id.as_deref(), &tag_ids)
         .await
         .map_err(errors::AppError::from)
 }
@@ -263,6 +376,16 @@ pub fn run() {
             create_profile,
             update_profile,
             archive_profile,
+            list_folders,
+            create_folder,
+            rename_folder,
+            remove_folder,
+            list_tags,
+            create_tag,
+            rename_tag,
+            remove_tag,
+            list_profile_organizations,
+            update_profile_organization,
             launch_profile_browser,
             close_profile_browser,
             get_profile_browser_status,

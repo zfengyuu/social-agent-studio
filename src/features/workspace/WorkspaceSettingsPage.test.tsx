@@ -27,7 +27,9 @@ const workspaceB = {
 };
 
 describe("WorkspaceSettingsPage", () => {
-  beforeEach(() => invokeMock.mockReset());
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
 
   it("shows an empty state and the read-only local database path", async () => {
     invokeMock
@@ -36,12 +38,18 @@ describe("WorkspaceSettingsPage", () => {
       .mockResolvedValueOnce(databaseInfo as never);
     render(<WorkspaceSettingsPage />);
 
-    expect(await screen.findByRole("heading", { name: "Workspace settings" }))
-      .toBeInTheDocument();
-    expect(screen.getByText("Create your first workspace to get started."))
-      .toBeInTheDocument();
-    expect(screen.getByLabelText("Database location")).toHaveValue(databaseInfo.path);
-    expect(screen.getByLabelText("Database location")).toHaveAttribute("readonly");
+    expect(
+      await screen.findByRole("heading", { name: "Workspace settings" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Create your first workspace to get started."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Database location")).toHaveValue(
+      databaseInfo.path,
+    );
+    expect(screen.getByLabelText("Database location")).toHaveAttribute(
+      "readonly",
+    );
   });
 
   it("creates a workspace with the defaults and shows it as selected", async () => {
@@ -60,35 +68,57 @@ describe("WorkspaceSettingsPage", () => {
     render(<WorkspaceSettingsPage />);
 
     await screen.findByRole("button", { name: "Create workspace" });
-    expect(screen.getByLabelText("Workspace name")).toHaveValue("New workspace");
-    expect(screen.getByLabelText("Timezone (IANA)")).toHaveValue("Asia/Ho_Chi_Minh");
+    expect(screen.getByLabelText("Workspace name")).toHaveValue(
+      "New workspace",
+    );
+    expect(screen.getByLabelText("Timezone (IANA)")).toHaveValue(
+      "Asia/Ho_Chi_Minh",
+    );
     expect(screen.getByLabelText("Default content language")).toHaveValue("vi");
     fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
 
-    expect(await screen.findByLabelText("Current workspace")).toHaveValue(created.id);
-    expect(screen.getByRole("option", { name: "New workspace" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Timezone (IANA)")).toHaveValue("Asia/Ho_Chi_Minh");
+    expect(await screen.findByLabelText("Current workspace")).toHaveValue(
+      created.id,
+    );
+    expect(
+      screen.getByRole("option", { name: "New workspace" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Timezone (IANA)")).toHaveValue(
+      "Asia/Ho_Chi_Minh",
+    );
   });
 
   it("loads another workspace's own settings after switching selection", async () => {
-    invokeMock
-      .mockResolvedValueOnce([
-        { id: workspaceA.id, name: workspaceA.name, isSelected: true },
-        { id: workspaceB.id, name: workspaceB.name, isSelected: false },
-      ] as never)
-      .mockResolvedValueOnce(workspaceA as never)
-      .mockResolvedValueOnce(databaseInfo as never)
-      .mockResolvedValueOnce({ state: "missing" } as never)
-      .mockResolvedValueOnce(workspaceB as never)
-      .mockResolvedValueOnce({ state: "missing" } as never);
+    invokeMock.mockImplementation(async (command, args) => {
+      const payload = args as { workspaceId?: string } | undefined;
+      if (command === "list_workspaces")
+        return [
+          { id: workspaceA.id, name: workspaceA.name, isSelected: true },
+          { id: workspaceB.id, name: workspaceB.name, isSelected: false },
+        ] as never;
+      if (command === "get_selected_workspace") return workspaceA as never;
+      if (command === "get_database_info") return databaseInfo as never;
+      if (command === "get_ai_provider_key_status")
+        return { state: "missing" } as never;
+      if (
+        command === "select_workspace" &&
+        payload?.workspaceId === workspaceB.id
+      )
+        return workspaceB as never;
+      throw new Error(`Unexpected workspace command ${command}`);
+    });
     render(<WorkspaceSettingsPage />);
 
     const selector = await screen.findByLabelText("Current workspace");
     fireEvent.change(selector, { target: { value: workspaceB.id } });
 
     await waitFor(() => {
-      expect(screen.getByLabelText("Timezone (IANA)")).toHaveValue("Asia/Tokyo");
-      expect(screen.getByLabelText("Default content language")).toHaveValue("en");
+      expect(screen.getByLabelText("Timezone (IANA)")).toHaveValue(
+        "Asia/Tokyo",
+      );
+      expect(screen.getByLabelText("Default content language")).toHaveValue(
+        "en",
+      );
     });
     expect(invokeMock).toHaveBeenCalledWith("select_workspace", {
       workspaceId: workspaceB.id,
@@ -119,7 +149,9 @@ describe("WorkspaceSettingsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Choose a valid IANA timezone.",
     );
-    expect(screen.queryByText("Workspace settings saved.")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Workspace settings saved."),
+    ).not.toBeInTheDocument();
   });
 
   it("saves the selected workspace's language and timezone", async () => {
@@ -150,13 +182,17 @@ describe("WorkspaceSettingsPage", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Workspace settings saved.",
     );
-    expect(screen.getByLabelText("Timezone (IANA)")).toHaveValue("Europe/London");
+    expect(screen.getByLabelText("Timezone (IANA)")).toHaveValue(
+      "Europe/London",
+    );
     expect(screen.getByLabelText("Default content language")).toHaveValue("en");
   });
 
   it("does not expose unexpected load error details", async () => {
     invokeMock
-      .mockRejectedValueOnce({ message: "private SQL and stored workspace value" })
+      .mockRejectedValueOnce({
+        message: "private SQL and stored workspace value",
+      })
       .mockResolvedValueOnce(null as never)
       .mockResolvedValueOnce(databaseInfo as never);
     render(<WorkspaceSettingsPage />);
