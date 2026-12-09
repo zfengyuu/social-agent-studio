@@ -127,8 +127,8 @@ git diff --check
 ```
 
 - [x] **Step 2: Record actual outputs, all failed checks with cause/fix/retest, and the absence of social login/API/browser inspection evidence.** See the feature verification log for the failure and retest record.
-- [ ] **Step 3: Set feature status to `REVIEW`, regenerate the roadmap, review the full diff, commit and push the feature branch.**
-- [ ] **Step 4: Manually review the stacked PR, record review/check status and then mark `DONE` only if acceptance still passes. Do not start another feature before this review.**
+- [x] **Step 3: Set feature status to `REVIEW`, regenerate the roadmap, review the full diff, commit and push the feature branch.** Commit `1fa14bc` pushed; PR #14 created against the F01-04 branch.
+- [x] **Step 4: Manually review the stacked PR, record review/check status and then mark `DONE` only if acceptance still passes. Do not start another feature before this review.** PR #14 head matches the reviewed commit and is mergeable; manual diff review found no remaining issues. GitHub reported no requested review and no remote checks. F01-05 is DONE; F01-06 is eligible.
 
 ## Self-review
 
