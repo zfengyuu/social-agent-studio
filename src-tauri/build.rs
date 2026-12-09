@@ -11,6 +11,8 @@ fn main() {
             "get_ai_provider_key_status",
             "save_ai_provider_key",
             "remove_ai_provider_key",
+            "get_diagnostics",
+            "retry_database",
         ]),
     ))
     .expect("failed to run tauri-build");

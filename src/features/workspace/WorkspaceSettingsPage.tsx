@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import SecretSettingsPanel from "@/features/secrets/SecretSettingsPanel";
+import { appErrorMessage } from "@/lib/app-errors";
 
 type WorkspaceSummary = {
   id: string;
@@ -26,9 +27,7 @@ const DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh";
 const DEFAULT_CONTENT_LANGUAGE = "vi";
 
 function safeErrorMessage(error: unknown): string {
-  return typeof error === "string" && error.trim().length > 0
-    ? error
-    : "Workspace data is unavailable.";
+  return appErrorMessage(error, "Workspace data is unavailable.");
 }
 
 function LanguageOptions() {

@@ -1,0 +1,30 @@
+const SAFE_ERROR_MESSAGES: Record<string, string> = {
+  database_unavailable:
+    "The local database is unavailable. Check app data access and retry.",
+  invalid_workspace_name: "Workspace name must be between 1 and 80 characters.",
+  invalid_timezone: "Choose a valid IANA timezone.",
+  unsupported_content_language: "Choose English or Vietnamese.",
+  workspace_not_found: "The requested workspace is no longer available.",
+  no_workspace_selected: "Select a workspace before continuing.",
+  workspace_changed: "The selected workspace changed. Retry the action.",
+  workspace_unavailable: "Workspace data is unavailable.",
+  invalid_provider_key:
+    "Enter a valid provider key (1–4096 bytes, without control characters).",
+  provider_key_missing: "No provider key is saved for this workspace.",
+  provider_key_metadata_invalid: "Provider credential metadata is invalid.",
+  keychain_unavailable: "The macOS Keychain is unavailable.",
+  provider_key_save_failed: "The provider key could not be saved to Keychain.",
+  provider_key_remove_failed: "The provider key could not be removed from Keychain.",
+};
+
+export function appErrorMessage(
+  error: unknown,
+  fallback = "The requested operation could not be completed.",
+): string {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return fallback;
+  }
+  const { code } = error;
+  if (typeof code !== "string") return fallback;
+  return SAFE_ERROR_MESSAGES[code] ?? fallback;
+}

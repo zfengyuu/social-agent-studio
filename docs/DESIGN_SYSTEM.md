@@ -31,5 +31,6 @@ The application route registry follows the groups and feature ownership in the t
 | /extensions | Extensions | F01-09 |
 | /integrations | Providers | F03-01 / F05-06 |
 | /settings | Settings and backup | F00-05 / F06-03 |
+| /diagnostics | Local health and redacted diagnostics | F00-07 |
 
-Global search: Ctrl/Cmd+K route palette first; FTS data later. Browser view is a separate controlled window or screenshot preview, not a live embedded browser promise. Existing concept PNGs are illustrative; review actual UI against demo when implementing each feature.
+Global search: Ctrl/Cmd+K route palette first; FTS data later. Browser view is a separate controlled window or screenshot preview, not a live embedded browser promise. The System group includes local Diagnostics with a database health view and a user-initiated, allowlisted report; it omits paths, credentials and workspace content. Existing concept PNGs are illustrative; review actual UI against demo when implementing each feature.

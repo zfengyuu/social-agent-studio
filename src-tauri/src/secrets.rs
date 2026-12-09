@@ -913,6 +913,8 @@ mod tests {
             "get_ai_provider_key_status",
             "save_ai_provider_key",
             "remove_ai_provider_key",
+            "get_diagnostics",
+            "retry_database",
         ];
         for command in app_commands {
             assert!(handler.contains(command), "handler missing {command}");

@@ -160,6 +160,21 @@ describe("application route shell", () => {
     expect(screen.getByText("F01-01")).toBeInTheDocument();
   });
 
+  it("opens local diagnostics from the system navigation", async () => {
+    invokeMock.mockResolvedValueOnce({
+      appVersion: "0.1.0",
+      operatingSystem: "macos",
+      architecture: "aarch64",
+      database: { status: "available", schemaVersion: 3, journalMode: "wal" },
+    } as never);
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("link", { name: "Diagnostics" }));
+
+    expect(await screen.findByRole("heading", { name: "Diagnostics" })).toBeInTheDocument();
+    expect(await screen.findByText("Database available")).toBeInTheDocument();
+  });
+
   it("loads a route directly from its hash URL", () => {
     window.location.hash = "#/approvals";
     render(<App />);

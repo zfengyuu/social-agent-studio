@@ -103,7 +103,11 @@ describe("WorkspaceSettingsPage", () => {
       .mockResolvedValueOnce(workspaceA as never)
       .mockResolvedValueOnce(databaseInfo as never)
       .mockResolvedValueOnce({ state: "missing" } as never)
-      .mockRejectedValueOnce("Choose a valid IANA timezone." as never);
+      .mockRejectedValueOnce({
+        code: "invalid_timezone",
+        message: "raw detail that must not be shown",
+        retryable: false,
+      } as never);
     render(<WorkspaceSettingsPage />);
 
     await screen.findByLabelText("Timezone (IANA)");

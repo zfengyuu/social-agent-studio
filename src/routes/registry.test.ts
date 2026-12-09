@@ -31,6 +31,7 @@ const expectedFeatureRoutes = [
   "/extensions",
   "/integrations",
   "/settings",
+  "/diagnostics",
 ];
 
 async function loadRegistry() {
