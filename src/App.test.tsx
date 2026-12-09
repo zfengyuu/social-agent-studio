@@ -163,6 +163,9 @@ describe("application route shell", () => {
           "list_folders",
           "list_tags",
           "list_profile_organizations",
+          "list_social_accounts",
+          "list_social_identities",
+          "list_identity_targets",
         ].includes(command)
       ) {
         return [] as never;

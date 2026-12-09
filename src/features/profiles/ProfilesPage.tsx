@@ -28,6 +28,10 @@ import {
   type SocialAccount,
 } from "@/features/profiles/ProfileSocialAccounts";
 import {
+  type IdentityTarget,
+  type SocialIdentity,
+} from "@/features/profiles/ProfileSocialIdentities";
+import {
   Table,
   TableBody,
   TableCell,
@@ -67,6 +71,7 @@ type BrowserViewState =
 type DialogMode = "create" | "edit" | null;
 type ViewMode = "grid" | "list";
 type FolderFilter = "all" | "unfiled" | string;
+type PlatformFilter = "all" | string;
 type ManagementDialog =
   | { kind: "folder"; folderId?: string; parentId: string | null }
   | { kind: "tag"; tagId?: string }
@@ -133,6 +138,8 @@ export default function ProfilesPage() {
     Record<string, ProfileOrganization>
   >({});
   const [socialAccounts, setSocialAccounts] = useState<SocialAccount[]>([]);
+  const [socialIdentities, setSocialIdentities] = useState<SocialIdentity[]>([]);
+  const [identityTargets, setIdentityTargets] = useState<IdentityTarget[]>([]);
   const [browserStates, setBrowserStates] = useState<
     Record<string, BrowserViewState>
   >({});
@@ -142,6 +149,7 @@ export default function ProfilesPage() {
   const [archived, setArchived] = useState(false);
   const [query, setQuery] = useState("");
   const [folderFilter, setFolderFilter] = useState<FolderFilter>("all");
+  const [platformFilter, setPlatformFilter] = useState<PlatformFilter>("all");
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [view, setView] = useState<ViewMode>(readViewPreference);
   const [loading, setLoading] = useState(true);
@@ -176,8 +184,10 @@ export default function ProfilesPage() {
       invoke<TagSummary[]>("list_tags"),
       invoke<ProfileOrganization[]>("list_profile_organizations"),
       invoke<SocialAccount[]>("list_social_accounts"),
+      invoke<SocialIdentity[]>("list_social_identities"),
+      invoke<IdentityTarget[]>("list_identity_targets"),
     ])
-      .then(async ([items, folderItems, tagItems, organizationItems, accountItems]) => {
+      .then(async ([items, folderItems, tagItems, organizationItems, accountItems, identityItems, targetItems]) => {
         const statuses = await Promise.all(
           items.map(async (profile) => {
             try {
@@ -201,6 +211,8 @@ export default function ProfilesPage() {
             ),
           );
           setSocialAccounts(accountItems);
+          setSocialIdentities(identityItems);
+          setIdentityTargets(targetItems);
           setBrowserStates(
             Object.fromEntries(
               statuses.map(([id, status]) => [id, status?.browserStatus ?? "error"]),
@@ -258,9 +270,24 @@ export default function ProfilesPage() {
       const matchesTags = selectedTagIds.every((tagId) =>
         organization.tagIds.includes(tagId),
       );
-      return matchesName && matchesFolder && matchesTags;
+      const matchesPlatform =
+        platformFilter === "all" ||
+        socialAccounts.some(
+          (account) =>
+            account.profileId === profile.id &&
+            account.platform === platformFilter,
+        );
+      return matchesName && matchesFolder && matchesTags && matchesPlatform;
     });
-  }, [profiles, organizations, query, folderFilter, folders, selectedTagIds]);
+  }, [profiles, organizations, query, folderFilter, folders, selectedTagIds, socialAccounts, platformFilter]);
+
+  const platformOptions = useMemo(
+    () =>
+      [...new Set(socialAccounts.map((account) => account.platform))].sort(
+        (left, right) => left.localeCompare(right),
+      ),
+    [socialAccounts],
+  );
 
   function openCreateDialog() {
     setEditing(null);
@@ -328,8 +355,14 @@ export default function ProfilesPage() {
   }
 
   async function refreshSocialAccounts() {
-    const accounts = await invoke<SocialAccount[]>("list_social_accounts");
+    const [accounts, identities, targets] = await Promise.all([
+      invoke<SocialAccount[]>("list_social_accounts"),
+      invoke<SocialIdentity[]>("list_social_identities"),
+      invoke<IdentityTarget[]>("list_identity_targets"),
+    ]);
     setSocialAccounts(accounts);
+    setSocialIdentities(identities);
+    setIdentityTargets(targets);
   }
 
   async function handleBrowserAction(
@@ -891,6 +924,23 @@ export default function ProfilesPage() {
               onChange={(event) => setQuery(event.currentTarget.value)}
               className="sm:w-64"
             />
+            <label className="sr-only" htmlFor="profile-platform-filter">
+              Filter by platform
+            </label>
+            <select
+              id="profile-platform-filter"
+              aria-label="Filter by platform"
+              value={platformFilter}
+              onChange={(event) => setPlatformFilter(event.currentTarget.value)}
+              className="h-8 rounded-lg border border-input bg-background px-2.5 text-sm focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <option value="all">All platforms</option>
+              {platformOptions.map((platform) => (
+                <option key={platform} value={platform}>
+                  {platform}
+                </option>
+              ))}
+            </select>
             <div className="flex gap-1" aria-label="Profile view">
               <Button
                 type="button"
@@ -1066,6 +1116,8 @@ export default function ProfilesPage() {
                     accounts={socialAccounts.filter(
                       (account) => account.profileId === profile.id,
                     )}
+                    identities={socialIdentities}
+                    targets={identityTargets}
                     readOnly={archived}
                     onChange={refreshSocialAccounts}
                   />
@@ -1138,6 +1190,8 @@ export default function ProfilesPage() {
                 accounts={socialAccounts.filter(
                   (account) => account.profileId === profile.id,
                 )}
+                identities={socialIdentities}
+                targets={identityTargets}
                 readOnly={archived}
                 onChange={refreshSocialAccounts}
               />

@@ -12,6 +12,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { appErrorMessage } from "@/lib/app-errors";
+import {
+  ProfileSocialIdentities,
+  type IdentityTarget,
+  type SocialIdentity,
+} from "@/features/profiles/ProfileSocialIdentities";
 
 export type SocialAccount = {
   id: string;
@@ -33,6 +38,8 @@ type Props = {
   profileId: string;
   profileName: string;
   accounts: SocialAccount[];
+  identities: SocialIdentity[];
+  targets: IdentityTarget[];
   readOnly: boolean;
   onChange: () => Promise<void>;
 };
@@ -47,6 +54,8 @@ export function ProfileSocialAccounts({
   profileId,
   profileName,
   accounts,
+  identities,
+  targets,
   readOnly,
   onChange,
 }: Props) {
@@ -250,6 +259,13 @@ export function ProfileSocialAccounts({
                   </Button>
                 </div>
               )}
+              <ProfileSocialIdentities
+                account={account}
+                identities={identities}
+                targets={targets}
+                readOnly={readOnly}
+                onChange={onChange}
+              />
             </li>
           ))}
         </ul>

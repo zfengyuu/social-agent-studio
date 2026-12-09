@@ -1,0 +1,55 @@
+# F01-06 Social Identities and Targets Implementation Plan
+
+> Executed inline with test-driven development; the feature spec frontmatter and roadmap remain canonical.
+
+**Goal:** Let users associate one social account with multiple personal/Page identities, keep destination URLs separate, and filter profiles by their recorded account platform. Permission-state semantics remain pending user input.
+
+**Architecture:** Rust/SQLite own workspace scoping, identity/target relationships, and URL validation. React extends the Profiles account panel and derives the deferred platform filter from `social_accounts`; no platform column is added to `profiles`. Permission transitions and the authorization gate are on hold until the user clarifies the permission-state source.
+
+**Tech stack:** Existing Tauri 2.13.0, React 19.3.1, TypeScript 7.0.2, SQLx 0.9.1, bundled SQLite; pin the already locked `url` 2.5.9 crate as a direct dependency. No platform SDK or API is introduced.
+
+## Scope decision
+
+- Identities are `personal` or `page` records owned by a social account; one account may own multiple Pages.
+- Targets are separate workspace records with a platform, target kind, and canonical HTTPS URL. URLs are parsed locally; never fetched. Credentials are rejected and query/fragment data is stripped before persistence.
+- Permission-state source and values are pending the user's scope decision. Keep permission-state transitions and the authorization gate on hold while implementing independent platform filtering and identity/target data. Future platform writes must use supported official APIs; this feature performs no social action.
+- Identity and target platform must match. All records and commands are selected-workspace scoped; mismatched actors, target links, and workspace IDs are rejected.
+- F01-02's deferred platform filter is derived from social accounts on profiles and combines with existing search/folder/tag filters using AND. It is transient and does not add a profile schema field.
+
+## Constraints
+
+- Target OS remains macOS 27.2 arm64; other targets stay unverified.
+- No platform login/API, page inspection, cookie/credential use, network fetch, automation, or external write.
+- Tauri custom commands stay restricted to the main window. Stored target URLs are untrusted text.
+- Feature tests initially cover identity multiplicity, relationship linking, workspace isolation, URL parsing/canonicalization, and platform filtering. Permission-state transitions and readiness tests follow the user's decision.
+- Update feature spec, database schema, ADR, generated roadmap, and log every failed check with cause/fix/retest in the same PR.
+
+## Implementation tasks
+
+### 1. Database and Rust service
+
+- [x] Write red tests for account-to-identity multiplicity, duplicate identities/targets, same-platform mapping, workspace isolation, malformed/credential-bearing URLs, and archived profiles. Hold permission-transition tests until the user responds.
+- [x] Add migration 8 for `social_identities`, `social_targets`, and `identity_targets`; update schema version assertions.
+- [x] Pin `url = "=2.5.9"` and validate HTTPS URLs without network access; normalize host/default port, discard query and fragment, and reject user-info credentials.
+- [x] Implement workspace-scoped identity/target list/create/remove commands and enforce actor-target/workspace matching. Hold permission-state mutation commands and readiness gate until the user responds.
+- [x] Register commands and capability permissions; add stable safe error envelopes and Rust tests.
+
+### 2. React account and platform UX
+
+- [x] Add failing tests for the platform filter, multiple Page identities per account, target URLs listed separately, removal, and safe errors.
+- [x] Add identity and target management within each account panel; do not present a permission action until the user decides how it is sourced.
+- [x] Add a transient platform filter derived from account records; keep name/folder/all-tags/platform matching combined with AND.
+- [x] Run focused ProfilesPage tests and frontend typecheck; full frontend tests and production build remain pending.
+
+### 3. Review and acceptance
+
+- [x] Run Rust tests, Clippy, formatting, frontend tests/build, roadmap validation, diff check, and an arm64 macOS app build.
+- [x] Inspect generated Tauri permissions, workspace file list and feature diff; record all failed checks and retests.
+- [ ] Set F01-06 to REVIEW, regenerate roadmap, commit, push, and open a PR stacked on F01-05.
+- [ ] Manually review the stacked PR, record GitHub review/check state, then mark DONE only after acceptance; do not begin another feature before review.
+
+## Self-review
+
+- The model keeps login account, actor identity, and target URL distinct, supports multiple Pages per account, and blocks an identity from using an unrelated or cross-workspace target.
+- Permission-state semantics remain pending. No social action or external write is added.
+- Platform filtering uses the `social_accounts` relation introduced by F01-05 and preserves F01-02's no-platform-column rule.

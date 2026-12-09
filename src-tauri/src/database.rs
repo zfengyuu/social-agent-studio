@@ -157,7 +157,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let database = Database::open(&path).await.expect("open fresh database");
             let info = database.info().await.expect("read database info");
-            assert_eq!(info.schema_version, 7);
+            assert_eq!(info.schema_version, 8);
             assert_eq!(info.path, path.to_string_lossy());
             assert_eq!(info.journal_mode.to_ascii_lowercase(), "wal");
             assert_eq!(database.pool.options().get_max_connections(), 1);
@@ -233,6 +233,88 @@ mod tests {
     }
 
     #[test]
+    fn fresh_database_creates_workspace_scoped_social_identity_and_target_tables() {
+        let temp = TempDirectory::new("social-identities-targets");
+
+        tauri::async_runtime::block_on(async {
+            let database = Database::open(temp.path().join("workspace.sqlite3"))
+                .await
+                .expect("open fresh database");
+            let tables: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN \
+                 ('social_identities', 'social_targets', 'identity_targets') ORDER BY name",
+            )
+            .fetch_all(database.pool())
+            .await
+            .expect("inspect identity and target tables");
+            assert_eq!(
+                tables,
+                ["identity_targets", "social_identities", "social_targets"]
+            );
+
+            let identity_columns: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM pragma_table_info('social_identities') ORDER BY cid",
+            )
+            .fetch_all(database.pool())
+            .await
+            .expect("inspect identity columns");
+            assert_eq!(
+                identity_columns,
+                [
+                    "id",
+                    "workspace_id",
+                    "account_id",
+                    "kind",
+                    "external_id",
+                    "display_name",
+                    "created_at",
+                    "updated_at"
+                ]
+            );
+
+            let target_columns: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM pragma_table_info('social_targets') ORDER BY cid",
+            )
+            .fetch_all(database.pool())
+            .await
+            .expect("inspect target columns");
+            assert_eq!(
+                target_columns,
+                [
+                    "id",
+                    "workspace_id",
+                    "platform",
+                    "kind",
+                    "canonical_url",
+                    "external_id",
+                    "created_at",
+                    "updated_at"
+                ]
+            );
+
+            let mapping_columns: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM pragma_table_info('identity_targets') ORDER BY cid",
+            )
+            .fetch_all(database.pool())
+            .await
+            .expect("inspect identity-target mapping columns");
+            assert_eq!(
+                mapping_columns,
+                [
+                    "id",
+                    "workspace_id",
+                    "identity_id",
+                    "target_id",
+                    "permissions_json",
+                    "verified_at",
+                    "created_at",
+                    "updated_at"
+                ]
+            );
+        });
+    }
+
+    #[test]
     fn upgrade_from_version_one_preserves_metadata_and_adds_timestamps() {
         let temp = TempDirectory::new("upgrade");
         let path = temp.path().join("workspace.sqlite3");
@@ -266,7 +348,7 @@ mod tests {
 
             let upgraded = Database::open(&path).await.expect("upgrade fixture");
             let info = upgraded.info().await.expect("read upgraded database info");
-            assert_eq!(info.schema_version, 7);
+            assert_eq!(info.schema_version, 8);
 
             let row = sqlx::query(
                 "SELECT value_json, created_at, updated_at \
@@ -321,7 +403,7 @@ mod tests {
                 .expect("upgrade version-three DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                7
+                8
             );
             let retained_name: String =
                 sqlx::query_scalar("SELECT name FROM workspaces WHERE id = ?1")
@@ -392,7 +474,7 @@ mod tests {
                 .expect("upgrade version-four DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                7
+                8
             );
             let retained_profile: (String, String) =
                 sqlx::query_as("SELECT name, storage_key FROM profiles WHERE id = ?1")

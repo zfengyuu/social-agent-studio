@@ -1,7 +1,8 @@
 use crate::{
     browser::BrowserError, database::DatabaseError, organization::OrganizationError,
     profile_leases::ProfileLeaseError, profiles::ProfileError, secrets::SecretError,
-    social_accounts::SocialAccountError, workspace::WorkspaceError,
+    social_accounts::SocialAccountError, social_identity_targets::SocialIdentityError,
+    workspace::WorkspaceError,
 };
 use serde::Serialize;
 
@@ -216,6 +217,95 @@ impl From<SocialAccountError> for AppError {
     }
 }
 
+impl From<SocialIdentityError> for AppError {
+    fn from(error: SocialIdentityError) -> Self {
+        use SocialIdentityError::*;
+
+        match error {
+            InvalidAccountReference => Self::new(
+                "invalid_social_account_reference",
+                "The requested social account reference is invalid.",
+                false,
+            ),
+            AccountNotFound => Self::new(
+                "social_account_not_found",
+                "The requested social account is no longer available.",
+                false,
+            ),
+            ProfileArchived => Self::new(
+                "profile_archived",
+                "Archived profiles cannot manage social identities.",
+                false,
+            ),
+            InvalidIdentityReference => Self::new(
+                "invalid_social_identity_reference",
+                "The requested social identity reference is invalid.",
+                false,
+            ),
+            IdentityNotFound => Self::new(
+                "social_identity_not_found",
+                "The requested social identity is no longer available.",
+                false,
+            ),
+            InvalidExternalId => Self::new(
+                "invalid_social_identity_or_target_id",
+                "Enter a valid identity or target ID.",
+                false,
+            ),
+            InvalidDisplayName => Self::new(
+                "invalid_social_identity_name",
+                "Identity name must be between 1 and 100 characters.",
+                false,
+            ),
+            DuplicateIdentity => Self::new(
+                "duplicate_social_identity",
+                "That identity is already recorded for this account.",
+                false,
+            ),
+            InvalidTargetReference => Self::new(
+                "invalid_social_target_reference",
+                "The requested target reference is invalid.",
+                false,
+            ),
+            InvalidTargetUrl => Self::new(
+                "invalid_social_target_url",
+                "Target must be a valid HTTPS URL without credentials.",
+                false,
+            ),
+            TargetConflict => Self::new(
+                "social_target_conflict",
+                "The saved target details conflict with this URL.",
+                false,
+            ),
+            DuplicateRelationship => Self::new(
+                "duplicate_identity_target",
+                "That identity is already linked to this target.",
+                false,
+            ),
+            IdentityTargetNotFound => Self::new(
+                "identity_target_not_found",
+                "The requested identity and target link is unavailable.",
+                false,
+            ),
+            PlatformMismatch => Self::new(
+                "social_identity_platform_mismatch",
+                "The identity and target must use the same platform.",
+                false,
+            ),
+            NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before managing identities and targets.",
+                false,
+            ),
+            Database => Self::new(
+                "social_identity_data_unavailable",
+                "Social identity and target data is unavailable.",
+                true,
+            ),
+        }
+    }
+}
+
 impl From<OrganizationError> for AppError {
     fn from(error: OrganizationError) -> Self {
         use OrganizationError::*;
@@ -381,7 +471,7 @@ mod tests {
     use crate::{
         browser::BrowserError, organization::OrganizationError, profile_leases::ProfileLeaseError,
         profiles::ProfileError, secrets::SecretError, social_accounts::SocialAccountError,
-        workspace::WorkspaceError,
+        social_identity_targets::SocialIdentityError, workspace::WorkspaceError,
     };
 
     #[test]
@@ -466,6 +556,20 @@ mod tests {
         assert!(!duplicate_json.to_string().contains("@secret_handle"));
         assert!(!not_ready_json.to_string().contains("cookie"));
         assert!(!not_ready_json.to_string().contains("sqlite"));
+    }
+
+    #[test]
+    fn identity_and_target_failures_use_safe_stable_envelopes() {
+        let invalid_url = AppError::from(SocialIdentityError::InvalidTargetUrl);
+        let mismatch = AppError::from(SocialIdentityError::PlatformMismatch);
+        let invalid_json = serde_json::to_value(invalid_url).expect("invalid URL envelope");
+        let mismatch_json = serde_json::to_value(mismatch).expect("platform mismatch envelope");
+
+        assert_eq!(invalid_json["code"], "invalid_social_target_url");
+        assert_eq!(invalid_json["retryable"], false);
+        assert_eq!(mismatch_json["code"], "social_identity_platform_mismatch");
+        assert!(!invalid_json.to_string().contains("access_token"));
+        assert!(!mismatch_json.to_string().contains("sqlite"));
     }
 
     #[test]
