@@ -1,8 +1,8 @@
 use crate::{
     browser::BrowserError, database::DatabaseError, organization::OrganizationError,
-    profile_leases::ProfileLeaseError, profiles::ProfileError, secrets::SecretError,
-    social_accounts::SocialAccountError, social_identity_targets::SocialIdentityError,
-    workspace::WorkspaceError,
+    profile_details::ProfileDetailError, profile_leases::ProfileLeaseError, profiles::ProfileError,
+    secrets::SecretError, social_accounts::SocialAccountError,
+    social_identity_targets::SocialIdentityError, workspace::WorkspaceError,
 };
 use serde::Serialize;
 
@@ -108,6 +108,54 @@ impl From<ProfileError> for AppError {
                 false,
             ),
             ProfileError::Database => Self::database_unavailable(),
+        }
+    }
+}
+
+impl From<ProfileDetailError> for AppError {
+    fn from(error: ProfileDetailError) -> Self {
+        match error {
+            ProfileDetailError::InvalidProfileReference => Self::new(
+                "invalid_profile_reference",
+                "The requested profile reference is invalid.",
+                false,
+            ),
+            ProfileDetailError::InvalidIncidentReference => Self::new(
+                "invalid_incident_reference",
+                "The requested incident reference is invalid.",
+                false,
+            ),
+            ProfileDetailError::NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before viewing profile details.",
+                false,
+            ),
+            ProfileDetailError::NotFound => Self::new(
+                "profile_detail_not_found",
+                "The requested profile or incident is no longer available.",
+                false,
+            ),
+            ProfileDetailError::Archived => Self::new(
+                "profile_archived",
+                "Archived profiles cannot be changed.",
+                false,
+            ),
+            ProfileDetailError::InvalidNotes => Self::new(
+                "invalid_profile_notes",
+                "Profile notes must be 2,000 characters or fewer.",
+                false,
+            ),
+            ProfileDetailError::IncidentNotOpen => Self::new(
+                "incident_not_open",
+                "The incident is already resolved.",
+                false,
+            ),
+            ProfileDetailError::FreshCheckRequired => Self::new(
+                "fresh_health_check_required",
+                "Record a new manual verified health check before resolving this incident.",
+                false,
+            ),
+            ProfileDetailError::Database => Self::database_unavailable(),
         }
     }
 }
@@ -479,7 +527,8 @@ impl From<SecretError> for AppError {
 mod tests {
     use super::AppError;
     use crate::{
-        browser::BrowserError, organization::OrganizationError, profile_leases::ProfileLeaseError,
+        browser::BrowserError, organization::OrganizationError,
+        profile_details::ProfileDetailError, profile_leases::ProfileLeaseError,
         profiles::ProfileError, secrets::SecretError, social_accounts::SocialAccountError,
         social_identity_targets::SocialIdentityError, workspace::WorkspaceError,
     };
@@ -534,6 +583,23 @@ mod tests {
         assert_eq!(archived_json["code"], "profile_archived");
         assert_eq!(archived_json["retryable"], false);
         assert!(!archived_json.to_string().contains("sqlite"));
+    }
+
+    #[test]
+    fn profile_detail_failures_use_safe_codes_for_manual_recheck_and_notes() {
+        let fresh_check = AppError::from(ProfileDetailError::FreshCheckRequired);
+        let invalid_notes = AppError::from(ProfileDetailError::InvalidNotes);
+        let already_resolved = AppError::from(ProfileDetailError::IncidentNotOpen);
+        let fresh_json = serde_json::to_value(fresh_check).expect("fresh-check envelope");
+        let notes_json = serde_json::to_value(invalid_notes).expect("notes envelope");
+        let resolved_json = serde_json::to_value(already_resolved).expect("incident envelope");
+
+        assert_eq!(fresh_json["code"], "fresh_health_check_required");
+        assert_eq!(fresh_json["retryable"], false);
+        assert_eq!(notes_json["code"], "invalid_profile_notes");
+        assert_eq!(resolved_json["code"], "incident_not_open");
+        assert!(!fresh_json.to_string().contains("cookie"));
+        assert!(!notes_json.to_string().contains("sqlite"));
     }
 
     #[test]

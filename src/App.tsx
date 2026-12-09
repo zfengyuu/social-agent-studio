@@ -9,6 +9,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import WorkspaceSettingsPage from "@/features/workspace/WorkspaceSettingsPage";
 import ProfilesPage from "@/features/profiles/ProfilesPage";
+import ProfileDetailsPage from "@/features/profiles/ProfileDetailsPage";
 import DiagnosticsPage from "@/features/diagnostics/DiagnosticsPage";
 import {
   resolveRoute,
@@ -43,7 +44,7 @@ function RoutePlaceholder({ route }: { route: RouteDefinition }) {
   );
 }
 
-function RouteContent({ route }: { route: RouteDefinition | undefined }) {
+function RouteContent({ route, path }: { route: RouteDefinition | undefined; path: string }) {
   if (!route) {
     return (
       <section className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-5 lg:p-8">
@@ -68,6 +69,12 @@ function RouteContent({ route }: { route: RouteDefinition | undefined }) {
 
   if (route.path === "/profiles") {
     return <ProfilesPage />;
+  }
+
+  if (route.path === "/profiles/:id") {
+    const pathSegments = path.split("/").filter(Boolean);
+    const profileId = pathSegments[pathSegments.length - 1] ?? "";
+    return <ProfileDetailsPage profileId={profileId} />;
   }
 
   if (route.path === "/diagnostics") {
@@ -113,7 +120,7 @@ function App() {
       <AppErrorBoundary key={path} resetKey={path}>
         <TooltipProvider>
           <AppShell route={route}>
-            <RouteContent route={route} />
+            <RouteContent route={route} path={path} />
           </AppShell>
           <Toaster position="bottom-right" />
         </TooltipProvider>

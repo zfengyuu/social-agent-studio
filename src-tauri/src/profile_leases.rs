@@ -133,6 +133,7 @@ impl ProfileLeaseManager {
         .bind(&self.owner_id)
         .execute(&mut *transaction)
         .await?;
+        record_current_session_state(&mut transaction, &profile_id).await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -165,6 +166,7 @@ impl ProfileLeaseManager {
             return Err(lease_owner_error(&mut transaction, &profile_id, &self.owner_id).await?);
         }
         touch_lease(&mut transaction, &profile_id, &self.owner_id).await?;
+        record_current_session_state(&mut transaction, &profile_id).await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -309,6 +311,18 @@ impl ProfileLeaseManager {
         delete_expired_profile_lease(&mut transaction, &profile_id).await?;
         let workspace_id = selected_workspace_id(&mut transaction).await?;
         ensure_profile_exists(&mut transaction, &workspace_id, &profile_id).await?;
+        let owns_lease: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM profile_leases \
+             WHERE profile_id = ?1 AND owner_id = ?2 \
+                 AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+        )
+        .bind(&profile_id)
+        .bind(&self.owner_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+        if owns_lease {
+            insert_session_event(&mut transaction, &profile_id, &self.owner_id, "closed").await?;
+        }
         let deleted =
             sqlx::query("DELETE FROM profile_leases WHERE profile_id = ?1 AND owner_id = ?2")
                 .bind(&profile_id)
@@ -326,6 +340,12 @@ impl ProfileLeaseManager {
             if owner_exists {
                 return Err(ProfileLeaseError::Busy);
             }
+        } else {
+            sqlx::query("DELETE FROM browser_sessions WHERE profile_id = ?1 AND owner_id = ?2")
+                .bind(&profile_id)
+                .bind(&self.owner_id)
+                .execute(&mut *transaction)
+                .await?;
         }
         transaction.commit().await?;
         Ok(())
@@ -336,6 +356,22 @@ impl ProfileLeaseManager {
         database: &Database,
     ) -> Result<(), ProfileLeaseError> {
         let mut transaction = database.pool().begin().await?;
+        sqlx::query(
+            "INSERT INTO profile_session_history \
+                 (profile_id, session_opened_at, observed_state, observed_at) \
+             SELECT browser_sessions.profile_id, browser_sessions.opened_at, 'expired', \
+                    strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+             FROM browser_sessions JOIN profile_leases \
+                 ON profile_leases.profile_id = browser_sessions.profile_id \
+                    AND profile_leases.owner_id = browser_sessions.owner_id \
+             WHERE profile_leases.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+                 AND NOT EXISTS (SELECT 1 FROM profile_session_history AS history \
+                     WHERE history.profile_id = browser_sessions.profile_id \
+                         AND history.session_opened_at = browser_sessions.opened_at \
+                         AND history.observed_state = 'expired')",
+        )
+        .execute(&mut *transaction)
+        .await?;
         sqlx::query(
             "DELETE FROM profile_leases WHERE expires_at <= \
              strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
@@ -359,6 +395,24 @@ impl ProfileLeaseManager {
         database: &Database,
     ) -> Result<Vec<String>, ProfileLeaseError> {
         let mut transaction = database.pool().begin().await?;
+        sqlx::query(
+            "INSERT INTO profile_session_history \
+                 (profile_id, session_opened_at, observed_state, observed_at) \
+             SELECT browser_sessions.profile_id, browser_sessions.opened_at, 'expired', \
+                    strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+             FROM browser_sessions JOIN profile_leases \
+                 ON profile_leases.profile_id = browser_sessions.profile_id \
+                    AND profile_leases.owner_id = browser_sessions.owner_id \
+             WHERE profile_leases.owner_id = ?1 \
+                 AND profile_leases.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+                 AND NOT EXISTS (SELECT 1 FROM profile_session_history AS history \
+                     WHERE history.profile_id = browser_sessions.profile_id \
+                         AND history.session_opened_at = browser_sessions.opened_at \
+                         AND history.observed_state = 'expired')",
+        )
+        .bind(&self.owner_id)
+        .execute(&mut *transaction)
+        .await?;
         let expired = sqlx::query_scalar::<_, String>(
             "DELETE FROM profile_leases WHERE owner_id = ?1 \
                  AND expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
@@ -367,6 +421,13 @@ impl ProfileLeaseManager {
         .bind(&self.owner_id)
         .fetch_all(&mut *transaction)
         .await?;
+        for profile_id in &expired {
+            sqlx::query("DELETE FROM browser_sessions WHERE profile_id = ?1 AND owner_id = ?2")
+                .bind(profile_id)
+                .bind(&self.owner_id)
+                .execute(&mut *transaction)
+                .await?;
+        }
         sqlx::query(
             "UPDATE profile_leases SET heartbeat_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), \
                  expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+20 seconds') \
@@ -403,6 +464,42 @@ async fn delete_expired_profile_lease(
     profile_id: &str,
 ) -> Result<(), ProfileLeaseError> {
     sqlx::query(
+        "INSERT INTO profile_session_history \
+             (profile_id, session_opened_at, observed_state, observed_at) \
+         SELECT browser_sessions.profile_id, browser_sessions.opened_at, 'expired', \
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+         FROM browser_sessions JOIN profile_leases \
+             ON profile_leases.profile_id = browser_sessions.profile_id \
+                AND profile_leases.owner_id = browser_sessions.owner_id \
+         WHERE browser_sessions.profile_id = ?1 \
+             AND profile_leases.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+             AND EXISTS (SELECT 1 FROM profiles \
+                 JOIN app_metadata ON app_metadata.key = 'selected_workspace_id' \
+                 JOIN workspaces ON workspaces.id = json_extract(app_metadata.value_json, '$') \
+                 WHERE profiles.id = ?1 AND profiles.workspace_id = workspaces.id) \
+             AND NOT EXISTS (SELECT 1 FROM profile_session_history AS history \
+                 WHERE history.profile_id = browser_sessions.profile_id \
+                     AND history.session_opened_at = browser_sessions.opened_at \
+                     AND history.observed_state = 'expired')",
+    )
+    .bind(profile_id)
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query(
+        "DELETE FROM browser_sessions WHERE profile_id = ?1 \
+         AND EXISTS (SELECT 1 FROM profile_leases \
+             WHERE profile_leases.profile_id = browser_sessions.profile_id \
+                 AND profile_leases.owner_id = browser_sessions.owner_id \
+                 AND profile_leases.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) \
+         AND EXISTS (SELECT 1 FROM profiles \
+             JOIN app_metadata ON app_metadata.key = 'selected_workspace_id' \
+             JOIN workspaces ON workspaces.id = json_extract(app_metadata.value_json, '$') \
+             WHERE profiles.id = ?1 AND profiles.workspace_id = workspaces.id)",
+    )
+    .bind(profile_id)
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query(
         "DELETE FROM profile_leases WHERE profile_id = ?1 \
          AND expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
          AND EXISTS (SELECT 1 FROM profiles \
@@ -411,6 +508,56 @@ async fn delete_expired_profile_lease(
              WHERE profiles.id = ?1 AND profiles.workspace_id = workspaces.id)",
     )
     .bind(profile_id)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+async fn record_current_session_state(
+    transaction: &mut Transaction<'_, Sqlite>,
+    profile_id: &str,
+) -> Result<(), ProfileLeaseError> {
+    let session = sqlx::query_as::<_, (String, String)>(
+        "SELECT opened_at, state FROM browser_sessions WHERE profile_id = ?1",
+    )
+    .bind(profile_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    if let Some((opened_at, state)) = session {
+        sqlx::query(
+            "INSERT INTO profile_session_history \
+                 (profile_id, session_opened_at, observed_state, observed_at) \
+             SELECT ?1, ?2, ?3, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+             WHERE NOT EXISTS (SELECT 1 FROM profile_session_history \
+                 WHERE profile_id = ?1 AND session_opened_at = ?2 AND observed_state = ?3)",
+        )
+        .bind(profile_id)
+        .bind(opened_at)
+        .bind(state)
+        .execute(&mut **transaction)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn insert_session_event(
+    transaction: &mut Transaction<'_, Sqlite>,
+    profile_id: &str,
+    owner_id: &str,
+    state: &str,
+) -> Result<(), ProfileLeaseError> {
+    sqlx::query(
+        "INSERT INTO profile_session_history \
+             (profile_id, session_opened_at, observed_state, observed_at) \
+         SELECT profile_id, opened_at, ?2, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+         FROM browser_sessions WHERE profile_id = ?1 AND owner_id = ?3 \
+             AND NOT EXISTS (SELECT 1 FROM profile_session_history \
+                 WHERE profile_id = ?1 AND session_opened_at = browser_sessions.opened_at \
+                     AND observed_state = ?2)",
+    )
+    .bind(profile_id)
+    .bind(state)
+    .bind(owner_id)
     .execute(&mut **transaction)
     .await?;
     Ok(())
@@ -594,6 +741,61 @@ mod tests {
             let serialized = serde_json::to_value(status).expect("serialize safe status");
             assert!(!serialized.to_string().contains("bbbbbbbb"));
             assert!(!serialized.to_string().contains("owner_id"));
+        });
+    }
+
+    #[test]
+    fn session_history_records_observed_lifecycle_and_expiry_without_owner_data() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let (database, _, profile_id) = fixture(&temp).await;
+            let manager =
+                ProfileLeaseManager::with_owner_id("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+            manager.claim_open(&database, &profile_id).await.unwrap();
+            manager.mark_running(&database, &profile_id).await.unwrap();
+            manager.stop(&database, &profile_id).await.unwrap();
+
+            manager.claim_open(&database, &profile_id).await.unwrap();
+            manager.mark_running(&database, &profile_id).await.unwrap();
+            sqlx::query(
+                "UPDATE profile_leases SET expires_at = '2000-01-01T00:00:00.000Z' \
+                 WHERE profile_id = ?1",
+            )
+            .bind(&profile_id)
+            .execute(database.pool())
+            .await
+            .unwrap();
+            manager.heartbeat(&database).await.unwrap();
+
+            let history: Vec<(String, String)> = sqlx::query_as(
+                "SELECT observed_state, session_opened_at FROM profile_session_history \
+                 WHERE profile_id = ?1 ORDER BY id",
+            )
+            .bind(&profile_id)
+            .fetch_all(database.pool())
+            .await
+            .unwrap();
+            assert_eq!(
+                history
+                    .iter()
+                    .map(|event| event.0.as_str())
+                    .collect::<Vec<_>>(),
+                vec![
+                    "launching",
+                    "running",
+                    "closed",
+                    "launching",
+                    "running",
+                    "expired"
+                ]
+            );
+            assert_ne!(history[0].1, history[3].1);
+            let history_columns: Vec<String> =
+                sqlx::query_scalar("SELECT name FROM pragma_table_info('profile_session_history')")
+                    .fetch_all(database.pool())
+                    .await
+                    .unwrap();
+            assert!(!history_columns.iter().any(|column| column == "owner_id"));
         });
     }
 

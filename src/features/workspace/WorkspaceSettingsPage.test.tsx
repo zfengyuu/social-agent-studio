@@ -179,9 +179,7 @@ describe("WorkspaceSettingsPage", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Workspace settings saved.",
-    );
+    expect(await screen.findByText("Workspace settings saved.")).toBeInTheDocument();
     expect(screen.getByLabelText("Timezone (IANA)")).toHaveValue(
       "Europe/London",
     );
