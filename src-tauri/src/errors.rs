@@ -1,7 +1,7 @@
 use crate::{
     browser::BrowserError, database::DatabaseError, organization::OrganizationError,
     profile_leases::ProfileLeaseError, profiles::ProfileError, secrets::SecretError,
-    workspace::WorkspaceError,
+    social_accounts::SocialAccountError, workspace::WorkspaceError,
 };
 use serde::Serialize;
 
@@ -150,6 +150,68 @@ impl From<ProfileLeaseError> for AppError {
                 false,
             ),
             ProfileLeaseError::Database => Self::database_unavailable(),
+        }
+    }
+}
+
+impl From<SocialAccountError> for AppError {
+    fn from(error: SocialAccountError) -> Self {
+        match error {
+            SocialAccountError::InvalidProfileReference => Self::new(
+                "invalid_profile_reference",
+                "The requested profile reference is invalid.",
+                false,
+            ),
+            SocialAccountError::InvalidAccountReference => Self::new(
+                "invalid_social_account_reference",
+                "The requested social account reference is invalid.",
+                false,
+            ),
+            SocialAccountError::InvalidPlatform => Self::new(
+                "invalid_social_platform",
+                "Enter a valid platform name.",
+                false,
+            ),
+            SocialAccountError::InvalidExternalId => Self::new(
+                "invalid_social_account_name",
+                "Enter a valid account name or ID.",
+                false,
+            ),
+            SocialAccountError::NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before managing social accounts.",
+                false,
+            ),
+            SocialAccountError::ProfileNotFound => Self::new(
+                "profile_not_found",
+                "The requested profile is no longer available.",
+                false,
+            ),
+            SocialAccountError::AccountNotFound => Self::new(
+                "social_account_not_found",
+                "The requested social account is no longer available.",
+                false,
+            ),
+            SocialAccountError::ProfileArchived => Self::new(
+                "profile_archived",
+                "Archived profiles cannot be verified.",
+                false,
+            ),
+            SocialAccountError::Duplicate => Self::new(
+                "duplicate_social_account",
+                "This account is already recorded for the profile.",
+                false,
+            ),
+            SocialAccountError::NotActionReady => Self::new(
+                "social_account_not_action_ready",
+                "The account needs human verification before an action.",
+                false,
+            ),
+            SocialAccountError::Database => Self::new(
+                "social_account_data_unavailable",
+                "Social account data is unavailable.",
+                true,
+            ),
         }
     }
 }
@@ -318,7 +380,8 @@ mod tests {
     use super::AppError;
     use crate::{
         browser::BrowserError, organization::OrganizationError, profile_leases::ProfileLeaseError,
-        profiles::ProfileError, secrets::SecretError, workspace::WorkspaceError,
+        profiles::ProfileError, secrets::SecretError, social_accounts::SocialAccountError,
+        workspace::WorkspaceError,
     };
 
     #[test]
@@ -389,6 +452,20 @@ mod tests {
         assert_eq!(blocked_json["code"], "worker_input_blocked");
         assert!(!busy_json.to_string().contains("aaaaaaaa"));
         assert!(!busy_json.to_string().contains("owner_id"));
+    }
+
+    #[test]
+    fn social_account_failures_hide_identifiers_and_explain_manual_gate() {
+        let duplicate = AppError::from(SocialAccountError::Duplicate);
+        let not_ready = AppError::from(SocialAccountError::NotActionReady);
+        let duplicate_json = serde_json::to_value(duplicate).expect("duplicate envelope");
+        let not_ready_json = serde_json::to_value(not_ready).expect("health gate envelope");
+
+        assert_eq!(duplicate_json["code"], "duplicate_social_account");
+        assert_eq!(not_ready_json["code"], "social_account_not_action_ready");
+        assert!(!duplicate_json.to_string().contains("@secret_handle"));
+        assert!(!not_ready_json.to_string().contains("cookie"));
+        assert!(!not_ready_json.to_string().contains("sqlite"));
     }
 
     #[test]

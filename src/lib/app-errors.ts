@@ -21,6 +21,17 @@ const SAFE_ERROR_MESSAGES: Record<string, string> = {
     "A folder or tag reference is invalid.",
   organization_data_unavailable: "Folder and tag data is unavailable.",
   invalid_profile_reference: "The requested profile reference is invalid.",
+  invalid_social_account_reference:
+    "The requested social account reference is invalid.",
+  invalid_social_platform: "Platform must be a valid lowercase identifier.",
+  invalid_social_account_name:
+    "Account name must be between 1 and 160 characters.",
+  social_account_not_found:
+    "The requested social account is no longer available.",
+  duplicate_social_account: "That account is already saved for this profile.",
+  social_account_not_action_ready:
+    "Confirm this account manually before using it for an action.",
+  social_account_data_unavailable: "Social account data is unavailable.",
   browser_profile_storage_unavailable:
     "Browser profile storage is unavailable.",
   browser_runtime_unavailable: "The bundled browser runtime is unavailable.",

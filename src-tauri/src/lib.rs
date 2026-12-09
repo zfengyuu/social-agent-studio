@@ -6,6 +6,7 @@ mod organization;
 mod profile_leases;
 mod profiles;
 mod secrets;
+mod social_accounts;
 mod workspace;
 
 #[tauri::command]
@@ -225,6 +226,52 @@ async fn update_profile_organization(
 ) -> Result<profiles::ProfileOrganization, errors::AppError> {
     let database = state.database().await?;
     profiles::update_profile_organization(&database, &profile_id, folder_id.as_deref(), &tag_ids)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command]
+async fn list_social_accounts(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+) -> Result<Vec<social_accounts::SocialAccount>, errors::AppError> {
+    let database = state.database().await?;
+    social_accounts::list_social_accounts(&database)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn create_social_account(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    profile_id: String,
+    platform: String,
+    external_id: String,
+) -> Result<social_accounts::SocialAccount, errors::AppError> {
+    let database = state.database().await?;
+    social_accounts::create_social_account(&database, &profile_id, &platform, &external_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn set_social_account_health(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    account_id: String,
+    health: social_accounts::SocialAccountHealth,
+) -> Result<social_accounts::SocialAccount, errors::AppError> {
+    let database = state.database().await?;
+    social_accounts::set_social_account_health(&database, &account_id, health)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn remove_social_account(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    account_id: String,
+) -> Result<(), errors::AppError> {
+    let database = state.database().await?;
+    social_accounts::remove_social_account(&database, &account_id)
         .await
         .map_err(errors::AppError::from)
 }
@@ -560,6 +607,10 @@ pub fn run() {
             remove_tag,
             list_profile_organizations,
             update_profile_organization,
+            list_social_accounts,
+            create_social_account,
+            set_social_account_health,
+            remove_social_account,
             launch_profile_browser,
             close_profile_browser,
             get_profile_browser_status,

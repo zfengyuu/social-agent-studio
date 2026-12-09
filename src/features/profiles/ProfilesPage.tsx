@@ -24,6 +24,10 @@ import {
 } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import {
+  ProfileSocialAccounts,
+  type SocialAccount,
+} from "@/features/profiles/ProfileSocialAccounts";
+import {
   Table,
   TableBody,
   TableCell,
@@ -128,6 +132,7 @@ export default function ProfilesPage() {
   const [organizations, setOrganizations] = useState<
     Record<string, ProfileOrganization>
   >({});
+  const [socialAccounts, setSocialAccounts] = useState<SocialAccount[]>([]);
   const [browserStates, setBrowserStates] = useState<
     Record<string, BrowserViewState>
   >({});
@@ -170,8 +175,9 @@ export default function ProfilesPage() {
       invoke<FolderSummary[]>("list_folders"),
       invoke<TagSummary[]>("list_tags"),
       invoke<ProfileOrganization[]>("list_profile_organizations"),
+      invoke<SocialAccount[]>("list_social_accounts"),
     ])
-      .then(async ([items, folderItems, tagItems, organizationItems]) => {
+      .then(async ([items, folderItems, tagItems, organizationItems, accountItems]) => {
         const statuses = await Promise.all(
           items.map(async (profile) => {
             try {
@@ -194,6 +200,7 @@ export default function ProfilesPage() {
               organizationItems.map((item) => [item.profileId, item]),
             ),
           );
+          setSocialAccounts(accountItems);
           setBrowserStates(
             Object.fromEntries(
               statuses.map(([id, status]) => [id, status?.browserStatus ?? "error"]),
@@ -318,6 +325,11 @@ export default function ProfilesPage() {
       setBrowserStates((states) => ({ ...states, [profile.id]: "error" }));
       setError(safeErrorMessage(statusError, "Browser status is unavailable."));
     }
+  }
+
+  async function refreshSocialAccounts() {
+    const accounts = await invoke<SocialAccount[]>("list_social_accounts");
+    setSocialAccounts(accounts);
   }
 
   async function handleBrowserAction(
@@ -1027,6 +1039,7 @@ export default function ProfilesPage() {
               <TableHead>Organization</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Browser</TableHead>
+              <TableHead>Social accounts</TableHead>
               {archived && <TableHead>Archived</TableHead>}
               {!archived && (
                 <TableHead>
@@ -1046,6 +1059,17 @@ export default function ProfilesPage() {
                   </Badge>
                 </TableCell>
                 <TableCell>{browserControls(profile)}</TableCell>
+                <TableCell>
+                  <ProfileSocialAccounts
+                    profileId={profile.id}
+                    profileName={profile.name}
+                    accounts={socialAccounts.filter(
+                      (account) => account.profileId === profile.id,
+                    )}
+                    readOnly={archived}
+                    onChange={refreshSocialAccounts}
+                  />
+                </TableCell>
                 {archived && (
                   <TableCell>
                     {profile.archivedAt
@@ -1108,6 +1132,15 @@ export default function ProfilesPage() {
                 )}
               </div>
               {browserControls(profile)}
+              <ProfileSocialAccounts
+                profileId={profile.id}
+                profileName={profile.name}
+                accounts={socialAccounts.filter(
+                  (account) => account.profileId === profile.id,
+                )}
+                readOnly={archived}
+                onChange={refreshSocialAccounts}
+              />
               {!archived && (
                 <div className="flex flex-wrap gap-2">
                   <Button
