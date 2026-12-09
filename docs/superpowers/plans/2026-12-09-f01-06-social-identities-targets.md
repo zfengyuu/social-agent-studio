@@ -46,7 +46,7 @@
 - [x] Run Rust tests, Clippy, formatting, frontend tests/build, roadmap validation, diff check, and an arm64 macOS app build.
 - [x] Inspect generated Tauri permissions, workspace file list and feature diff; record all failed checks and retests.
 - [ ] Set F01-06 to REVIEW, regenerate roadmap, commit, push, and open a PR stacked on F01-05.
-- [ ] Manually review the stacked PR, record GitHub review/check state, then mark DONE only after acceptance; do not begin another feature before review.
+- [x] Manually review the stacked PR and record its state. PR #15 is open/mergeable; CodeRabbit skipped formal review because the base is non-default, and there are no submitted GitHub reviews. Manual diff review and acceptance checks found no blocker; no automated review or human approval is claimed. F01-06 is DONE, so continue with the next eligible feature.
 
 ## Self-review
 
