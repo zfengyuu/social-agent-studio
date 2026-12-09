@@ -1,6 +1,6 @@
 # Social Agent Studio
 
-Local-first desktop social operations workspace. The desktop bootstrap is implemented; social features are not yet available. Architecture first, feature by feature.
+Local-first desktop social operations workspace. Profile management and browser session lifecycle are implemented; social account connections and social actions are not available yet. Architecture first, feature by feature.
 
 Start with [Master schema](docs/MASTER_SCHEMA.md), [tracking dashboard](docs/ROADMAP.md), [database schema](docs/DATABASE_SCHEMA.md), [UI map](docs/DESIGN_SYSTEM.md), and [agent instructions](AGENTS.md). Original demo observations: [research](docs/research/loha_feature_inventory.md). Historical MVP notes in `docs/research/` predate the Tauri decision and are not authoritative.
 
@@ -14,10 +14,16 @@ The repository includes `.nvmrc` for Node version managers. This host already ha
 
 ```sh
 npm ci
+npm run prepare:sidecar
 npm test
+npm run test:sidecar
+npm run test:chrome
+cargo test --locked --manifest-path src-tauri/Cargo.toml
 npm run typecheck
 npm run tauri:dev
 ```
+
+The app runtime preparation downloads the official Node.js 26.14.0 macOS arm64 runtime after SHA-256 verification and copies pinned Playwright 1.65.0 resources. Automated browser tests prepare test-only Chromium separately under ignored `src-tauri/test-generated/`; Tauri builds do not download or bundle that browser. The app bundle contains no Google Chrome binary or branding. To use the browser feature, install Google Chrome Stable separately. The app opens Chrome with its own per-profile app-data directory and does not use the default Chrome profile. `npm run test:chrome` smoke-tests that installed Chrome against an isolated local page. This runtime setup and native app build are currently supported only on macOS 27.2 arm64. `tauri:dev` and `tauri:build` run app runtime preparation automatically.
 
 Build the frontend with `npm run build`. For the local macOS 27.2 arm64 foundation artifact, run `npm run tauri:build -- --bundles app,dmg --no-sign`; this creates an unsigned `.app` and DMG for local verification only. On macOS 27.2 the bundled Finder layout AppleScript may stall after the `.app` is built. If it does, stop that build, then rerun the generated DMG helper from its bundle directory with `--skip-jenkins`:
 

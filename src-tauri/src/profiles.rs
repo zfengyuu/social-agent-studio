@@ -13,6 +13,13 @@ pub(crate) struct ProfileSummary {
     pub archived_at: Option<String>,
 }
 
+#[derive(Debug, Clone, FromRow, PartialEq, Eq)]
+pub(crate) struct BrowserProfile {
+    pub id: String,
+    pub storage_key: String,
+    pub status: String,
+}
+
 #[derive(Debug)]
 pub(crate) enum ProfileError {
     InvalidName,
@@ -91,6 +98,25 @@ pub(crate) async fn list_profiles(
     .await?;
     transaction.commit().await?;
     Ok(profiles)
+}
+
+pub(crate) async fn get_browser_profile(
+    database: &Database,
+    profile_id: &str,
+) -> Result<BrowserProfile, ProfileError> {
+    let profile_id = validate_profile_id(profile_id)?;
+    let mut transaction = database.pool().begin().await?;
+    let workspace_id = selected_workspace_id(&mut transaction).await?;
+    let profile = sqlx::query_as::<_, BrowserProfile>(
+        "SELECT id, storage_key, status FROM profiles WHERE id = ?1 AND workspace_id = ?2",
+    )
+    .bind(profile_id)
+    .bind(workspace_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or(ProfileError::NotFound)?;
+    transaction.commit().await?;
+    Ok(profile)
 }
 
 pub(crate) async fn create_profile(
@@ -192,7 +218,10 @@ pub(crate) async fn archive_profile(
 
 #[cfg(test)]
 mod tests {
-    use super::{ProfileError, archive_profile, create_profile, list_profiles, update_profile};
+    use super::{
+        ProfileError, archive_profile, create_profile, get_browser_profile, list_profiles,
+        update_profile,
+    };
     use crate::{
         database::Database,
         workspace::{create_workspace, select_workspace},
@@ -200,8 +229,11 @@ mod tests {
     use std::{
         fs,
         path::{Path, PathBuf},
+        sync::atomic::{AtomicU64, Ordering},
         time::{SystemTime, UNIX_EPOCH},
     };
+
+    static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
     struct TempDirectory(PathBuf);
 
@@ -211,12 +243,18 @@ mod tests {
                 .duration_since(UNIX_EPOCH)
                 .expect("system clock is after Unix epoch")
                 .as_nanos();
-            let path = std::env::temp_dir().join(format!(
-                "social-agent-studio-profiles-{}-{nonce}",
-                std::process::id()
-            ));
-            fs::create_dir_all(&path).expect("create isolated profile test directory");
-            Self(path)
+            loop {
+                let sequence = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
+                let path = std::env::temp_dir().join(format!(
+                    "social-agent-studio-profiles-{}-{nonce}-{sequence}",
+                    std::process::id()
+                ));
+                match fs::create_dir(&path) {
+                    Ok(()) => return Self(path),
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(error) => panic!("create isolated profile test directory: {error}"),
+                }
+            }
         }
 
         fn database_path(&self) -> PathBuf {
@@ -382,6 +420,45 @@ mod tests {
                 archive_profile(&database, &profile_b.id).await,
                 Err(ProfileError::NotFound)
             ));
+        });
+    }
+
+    #[test]
+    fn browser_profile_lookup_keeps_storage_keys_internal_and_workspace_scoped() {
+        let temp = TempDirectory::new();
+
+        tauri::async_runtime::block_on(async {
+            let database = Database::open(temp.database_path())
+                .await
+                .expect("open database");
+            let workspace_a = create_workspace(&database, "Workspace A", "UTC", "en")
+                .await
+                .expect("create workspace A");
+            let profile_a = create_profile(&database, "Profile A")
+                .await
+                .expect("create profile A");
+            create_workspace(&database, "Workspace B", "UTC", "en")
+                .await
+                .expect("create workspace B");
+
+            assert!(matches!(
+                get_browser_profile(&database, &profile_a.id).await,
+                Err(ProfileError::NotFound)
+            ));
+            select_workspace(&database, &workspace_a.id)
+                .await
+                .expect("select workspace A");
+            let browser_profile = get_browser_profile(&database, &profile_a.id)
+                .await
+                .expect("resolve internal browser profile");
+            assert_eq!(browser_profile.id, profile_a.id);
+            assert_eq!(browser_profile.status, "active");
+            assert!(uuid::Uuid::parse_str(&browser_profile.storage_key).is_ok());
+            assert!(
+                !serde_json::to_string(&profile_a)
+                    .expect("serialize renderer-facing profile")
+                    .contains("storageKey")
+            );
         });
     }
 

@@ -29,15 +29,19 @@ type ProfileSummary = {
   archivedAt: string | null;
 };
 
+type BrowserStatus = "closed" | "running";
+type BrowserViewState = BrowserStatus | "checking" | "launching" | "closing" | "error";
+
 type DialogMode = "create" | "edit" | null;
 type ViewMode = "grid" | "list";
 
-function safeErrorMessage(error: unknown): string {
-  return appErrorMessage(error, "Profile data is unavailable.");
+function safeErrorMessage(error: unknown, fallback = "Profile data is unavailable."): string {
+  return appErrorMessage(error, fallback);
 }
 
 export default function ProfilesPage() {
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
+  const [browserStates, setBrowserStates] = useState<Record<string, BrowserViewState>>({});
   const [archived, setArchived] = useState(false);
   const [query, setQuery] = useState("");
   const [view, setView] = useState<ViewMode>("grid");
@@ -59,8 +63,21 @@ export default function ProfilesPage() {
     setError(null);
 
     invoke<ProfileSummary[]>("list_profiles", { archived })
-      .then((items) => {
-        if (active) setProfiles(items);
+      .then(async (items) => {
+        const statuses = await Promise.all(items.map(async (profile) => {
+          try {
+            const status = await invoke<BrowserStatus>("get_profile_browser_status", {
+              profileId: profile.id,
+            });
+            return [profile.id, status] as const;
+          } catch {
+            return [profile.id, "error"] as const;
+          }
+        }));
+        if (active) {
+          setProfiles(items);
+          setBrowserStates(Object.fromEntries(statuses));
+        }
       })
       .catch((loadError: unknown) => {
         if (active) {
@@ -99,6 +116,88 @@ export default function ProfilesPage() {
     setDialogMode("edit");
   }
 
+  async function refreshBrowserStatus(profile: ProfileSummary) {
+    setBrowserStates((states) => ({ ...states, [profile.id]: "checking" }));
+    try {
+      const status = await invoke<BrowserStatus>("get_profile_browser_status", {
+        profileId: profile.id,
+      });
+      setBrowserStates((states) => ({ ...states, [profile.id]: status }));
+      setError(null);
+    } catch (statusError) {
+      setBrowserStates((states) => ({ ...states, [profile.id]: "error" }));
+      setError(safeErrorMessage(statusError, "Browser status is unavailable."));
+    }
+  }
+
+  async function handleBrowserAction(profile: ProfileSummary, action: "launch" | "close") {
+    const command = action === "launch" ? "launch_profile_browser" : "close_profile_browser";
+    const pending = action === "launch" ? "launching" : "closing";
+    const expected = action === "launch" ? "running" : "closed";
+    setBrowserStates((states) => ({ ...states, [profile.id]: pending }));
+    setError(null);
+    setNotice(null);
+
+    try {
+      const status = await invoke<BrowserStatus>(command, { profileId: profile.id });
+      if (status !== expected) {
+        setBrowserStates((states) => ({ ...states, [profile.id]: "error" }));
+        setError("Browser state could not be confirmed. Check its window and refresh status.");
+        return;
+      }
+      setBrowserStates((states) => ({ ...states, [profile.id]: status }));
+      setNotice(action === "launch" ? `${profile.name} browser is running.` : `${profile.name} browser is closed.`);
+    } catch (actionError) {
+      setBrowserStates((states) => ({ ...states, [profile.id]: "error" }));
+      setError(safeErrorMessage(actionError, "The browser action could not be completed."));
+    }
+  }
+
+  function browserControls(profile: ProfileSummary) {
+    const state = browserStates[profile.id] ?? "checking";
+    const label = {
+      checking: "checking status",
+      closed: "closed",
+      running: "running",
+      launching: "launching",
+      closing: "closing",
+      error: "status unavailable",
+    }[state];
+
+    return (
+      <div aria-label={`Browser session for ${profile.name}`} className="flex flex-wrap items-center gap-2">
+        <Badge variant={state === "error" ? "destructive" : state === "running" ? "secondary" : "outline"}>
+          Browser {label}
+        </Badge>
+        {state === "closed" && !archived && (
+          <Button type="button" size="sm" onClick={() => void handleBrowserAction(profile, "launch")}>
+            Launch browser for {profile.name}
+          </Button>
+        )}
+        {state === "running" && (
+          <Button type="button" variant="outline" size="sm" onClick={() => void handleBrowserAction(profile, "close")}>
+            Close browser for {profile.name}
+          </Button>
+        )}
+        {state === "error" && (
+          <>
+            <Button type="button" variant="outline" size="sm" onClick={() => void refreshBrowserStatus(profile)}>
+              Refresh browser status for {profile.name}
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => void handleBrowserAction(profile, "close")}>
+              Close browser for {profile.name}
+            </Button>
+          </>
+        )}
+        {(state === "launching" || state === "closing" || state === "checking") && (
+          <span role="status" className="text-sm text-muted-foreground">
+            {state === "launching" ? "Launching browser…" : state === "closing" ? "Closing browser…" : "Checking browser…"}
+          </span>
+        )}
+      </div>
+    );
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!dialogMode || saving) return;
@@ -117,6 +216,7 @@ export default function ProfilesPage() {
       } else {
         const created = await invoke<ProfileSummary>("create_profile", { name });
         setProfiles((items) => [...items, created]);
+        setBrowserStates((states) => ({ ...states, [created.id]: "closed" }));
         setNotice("Profile created.");
       }
       setDialogMode(null);
@@ -139,6 +239,11 @@ export default function ProfilesPage() {
         profileId: pendingArchive.id,
       });
       setProfiles((items) => items.filter((item) => item.id !== pendingArchive.id));
+      setBrowserStates((states) => {
+        const next = { ...states };
+        delete next[pendingArchive.id];
+        return next;
+      });
       setNotice("Profile archived.");
       setPendingArchive(null);
     } catch (archiveError) {
@@ -243,6 +348,7 @@ export default function ProfilesPage() {
             <TableRow>
               <TableHead>Name</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead>Browser</TableHead>
               {archived && <TableHead>Archived</TableHead>}
               {!archived && <TableHead><span className="sr-only">Actions</span></TableHead>}
             </TableRow>
@@ -252,6 +358,7 @@ export default function ProfilesPage() {
               <TableRow key={profile.id}>
                 <TableCell className="font-medium">{profile.name}</TableCell>
                 <TableCell><Badge variant={archived ? "outline" : "secondary"}>{archived ? "Archived" : "Active"}</Badge></TableCell>
+                <TableCell>{browserControls(profile)}</TableCell>
                 {archived && <TableCell>{profile.archivedAt ? new Date(profile.archivedAt).toLocaleDateString() : "—"}</TableCell>}
                 {!archived && (
                   <TableCell className="text-right">
@@ -274,6 +381,7 @@ export default function ProfilesPage() {
                 <h2 className="text-lg font-semibold">{profile.name}</h2>
                 {archived && profile.archivedAt && <p className="text-sm text-muted-foreground">Archived {new Date(profile.archivedAt).toLocaleDateString()}</p>}
               </div>
+              {browserControls(profile)}
               {!archived && (
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" variant="outline" size="sm" onClick={() => openEditDialog(profile)}>Edit {profile.name}</Button>

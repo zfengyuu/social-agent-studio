@@ -20,4 +20,14 @@ describe("appErrorMessage", () => {
       "Workspace data is unavailable.",
     );
   });
+
+  it("maps browser lifecycle errors without returning backend details", () => {
+    expect(appErrorMessage({
+      code: "browser_launch_failed",
+      message: "private /Users/name/browser-profile/cookie data",
+    })).toBe("The browser could not launch. Check the local app and try again.");
+    expect(appErrorMessage({ code: "browser_state_unconfirmed", message: "raw timeout detail" })).toBe(
+      "Browser state could not be confirmed. Check its window and refresh status.",
+    );
+  });
 });
