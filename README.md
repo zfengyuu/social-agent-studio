@@ -6,7 +6,7 @@ Start with [Master schema](docs/MASTER_SCHEMA.md), [tracking dashboard](docs/ROA
 
 ## Development environment
 
-F00-01 was built and launched on the available native development host: macOS 27.2, arm64. This records the tested development target only; the release installer OS remains open in [the decision log](docs/DECISIONS.md).
+F00-01 was built and launched on the available native development host: macOS 27.2, arm64. The F00-09 foundation release gate is limited to this target. Other OS versions and architectures are not yet verified or declared supported; see [the decision log](docs/DECISIONS.md).
 
 Pinned tools: Node.js 26.14.0 with npm 11.21.3, and Rust 1.95.0. macOS desktop development requires Xcode Command Line Tools. Tauri's current [macOS prerequisites](https://v2.tauri.app/start/prerequisites/) document the native requirements.
 
@@ -19,7 +19,14 @@ npm run typecheck
 npm run tauri:dev
 ```
 
-Build the frontend with `npm run build`, or build a native macOS app and DMG with `npm run tauri:build`. The app currently shows an honest local shell; it has no connected social accounts or social actions.
+Build the frontend with `npm run build`. For the local macOS 27.2 arm64 foundation artifact, run `npm run tauri:build -- --bundles app,dmg --no-sign`; this creates an unsigned `.app` and DMG for local verification only. On macOS 27.2 the bundled Finder layout AppleScript may stall after the `.app` is built. If it does, stop that build, then rerun the generated DMG helper from its bundle directory with `--skip-jenkins`:
+
+```sh
+cd src-tauri/target/release/bundle/macos
+bash ../dmg/bundle_dmg.sh --volname 'Social Agent Studio' --icon 'Social Agent Studio.app' 180 170 --app-drop-link 480 170 --window-size 660 400 --hide-extension 'Social Agent Studio.app' --volicon ../dmg/icon.icns --skip-jenkins 'Social Agent Studio_0.1.0_aarch64.dmg' 'Social Agent Studio.app'
+```
+
+This omits Finder icon positioning and background only. Public macOS distribution requires code signing and notarization. The app currently shows an honest local shell; it has no connected social accounts or social actions.
 
 ## Workflow
 
