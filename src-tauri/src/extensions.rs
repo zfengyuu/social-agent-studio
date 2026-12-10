@@ -1588,6 +1588,50 @@ mod tests {
                     .expect("restore read-only managed permissions");
             }
 
+            fs::write(source.join("content.js"), "changed before reimport")
+                .expect("change source extension content");
+            let changed_import =
+                import_extension_from_path(&database, &app_data, &workspace_a.id, &source)
+                    .await
+                    .expect("reimport changed content");
+            assert_ne!(changed_import.content_hash, imported.content_hash);
+            assert_ne!(changed_import.id, imported.id);
+            assert!(changed_import.approved_at.is_none());
+            assert_eq!(
+                set_profile_extension_assignments(
+                    &database,
+                    &workspace_a.id,
+                    &profile_a.id,
+                    std::slice::from_ref(&changed_import.id),
+                )
+                .await,
+                Err(ExtensionError::ExtensionNotApproved)
+            );
+            let reapproved = approve_extension(
+                &database,
+                &app_data,
+                &workspace_a.id,
+                &changed_import.id,
+                &changed_import.content_hash,
+            )
+            .await
+            .expect("approve reimported content hash explicitly");
+            assert!(reapproved.approved_at.is_some());
+            remove_extension(
+                &database,
+                &app_data,
+                &workspace_a.id,
+                &changed_import.id,
+                &changed_import.content_hash,
+            )
+            .await
+            .expect("remove the separately approved changed revision");
+            fs::write(
+                source.join("content.js"),
+                "document.documentElement.dataset.fixture = 'loaded';",
+            )
+            .expect("restore original source extension content");
+
             let workspace_b = create_workspace(&database, "Workspace B", "UTC", "en")
                 .await
                 .expect("create second workspace");
@@ -1641,9 +1685,6 @@ mod tests {
                 Err(ExtensionError::ProfileBusy)
             );
             lease.stop(&database, &profile_a.id).await.unwrap();
-            set_profile_extension_assignments(&database, &workspace_a.id, &profile_a.id, &[])
-                .await
-                .expect("clear assignment after close");
             remove_extension(
                 &database,
                 &app_data,
@@ -1663,6 +1704,13 @@ mod tests {
                     .await
                     .unwrap()
                     .is_empty()
+            );
+            assert!(
+                get_profile_extension_assignments(&database, &workspace_a.id, &profile_a.id)
+                    .await
+                    .unwrap()
+                    .is_empty(),
+                "removing an extension should cascade its profile assignment"
             );
 
             select_workspace(&database, &workspace_b.id)

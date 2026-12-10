@@ -14,11 +14,13 @@ Updated: 2026-12-10 (Asia/Ho_Chi_Minh)
 
 ## Verification
 
-- Rust: `cargo test --locked --manifest-path src-tauri/Cargo.toml` - 111 passed.
+- Rust: `cargo test --locked --manifest-path src-tauri/Cargo.toml` - 112 passed.
 - Frontend: `npm test -- --reporter=dot` - 84 passed across 12 files.
 - Typecheck and frontend build: `npm run build` passed; Vite reports the 548.42 kB main JS chunk above its 500 kB warning threshold.
 - Sidecar: `npm run test:sidecar` - 11 passed.
 - Bundled Chromium MV3 fixture: passed against both `src-tauri/runtime-generated/browsers` and the browser copied into the built `.app`.
+- Packaged runtime: bundled Node 26.14.0 and the `.app`'s Playwright-core sidecar answered status/shutdown requests and exited successfully.
+- Reproducible packaged worker check: `node scripts/smoke-packaged-sidecar.mjs` passed.
 - Rust quality: Clippy with `-D warnings`, `cargo fmt -- --check`, `git diff --check`, and `python3 scripts/track.py --check` passed.
 - Native app: unsigned macOS 27.2 arm64 `.app` build passed. Tauri reports 783.12 MiB; Chromium resources account for 623 MiB. No signing or notarization is claimed.
 
@@ -35,8 +37,8 @@ Exact commands, observed failures, causes, fixes and retests are recorded in [F0
 
 ## Pending changes
 
-Implementation, tests, migration, runtime preparation, feature docs, plan and generated roadmap are committed in `ba2c85e`. Numerous unrelated-looking untracked files ending in ` 2` are present in the workspace; do not stage them. Runtime/browser and build outputs are ignored.
+The implementation and acceptance-audit follow-up are committed on this branch. Numerous unrelated-looking untracked files ending in ` 2` are present in the workspace; do not stage them. Runtime/browser and build outputs are ignored.
 
 ## Exact next action
 
-Wait for the project owner's review of PR #17. After it is accepted, update PR #18's base to `develop`, rerun integrated acceptance checks, and resume F01-09's own review/acceptance gate. Do not start F01-10 before the dependency review closes.
+Update PR #18's verification summary to reflect the 112-test acceptance-audit follow-up, then wait for the project owner's review of PR #17. After it is accepted, update PR #18's base to `develop`, rerun integrated acceptance checks, and resume F01-09's own review/acceptance gate. Do not start F01-10 before the dependency review closes.

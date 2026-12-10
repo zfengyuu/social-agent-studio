@@ -71,7 +71,10 @@ describe("ExtensionsPage", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(extension.name)).toBeInTheDocument();
     expect(screen.getByText("activeTab")).toBeInTheDocument();
+    expect(screen.getByText("scripting")).toBeInTheDocument();
     expect(screen.getAllByText("https://example.com/*")).toHaveLength(2);
+    expect(screen.getByText("https://*.example.org/*")).toBeInTheDocument();
+    expect(screen.getByText("https://studio.example/*")).toBeInTheDocument();
     expect(
       screen.getByText(/Extensions can access browser session and site data/),
     ).toBeInTheDocument();
