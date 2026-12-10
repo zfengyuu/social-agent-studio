@@ -17,7 +17,7 @@
 7. Add an isolated real-Chromium fixture smoke test that loads one local MV3 extension without network or social access. Keep its files, browser data and artifacts under ignored test/runtime directories.
 8. Add the Extensions route UI: import, inspect declared API/host permissions and content-script matches, explicitly approve, assign/unassign for active profiles, and remove only when no affected profile is leased. Render extension strings as text and never show local paths.
 9. Run targeted tests first, then full Rust/frontend/sidecar suites, typecheck, formatting, Clippy, production build, roadmap generation/check, and a macOS arm64 app-only bundle. Inspect the built resource tree and bundle size; no social sign-in/write test is in scope.
-10. Independently review the complete diff, fix all findings, record each failed acceptance/verification command with observed result/root cause/remediation/retest in F01-09, update schema/feature/decision/roadmap docs, commit and push this stacked feature branch. Keep F01-09 BLOCKED until F01-08's owner review is accepted; then resume its own acceptance/review gates before marking DONE.
+10. Independently review the complete diff, fix all findings, record each failed acceptance/verification command with observed result/root cause/remediation/retest in F01-09, update schema/feature/decision/roadmap docs, commit and push this stacked feature branch, and open draft PR #18 against F01-08. Keep F01-09 BLOCKED until F01-08's owner review is accepted; then retarget PR #18 to `develop`, rerun integrated checks, and resume F01-09's own acceptance/review gates before marking DONE.
 
 ## Scope and safety invariants
 
@@ -32,4 +32,4 @@
 
 ## Verification record
 
-Acceptance evidence is maintained in `docs/phases/P01/F01-09.md`. Current results: Rust 111/111; frontend 84/84; sidecar 11/11; production and built-app bundled-Chromium MV3 smokes 1/1 each; Clippy, formatting, Vite build, roadmap check and unsigned macOS arm64 app bundle pass. Tauri reports a 783.12 MiB `.app` with 623 MiB browser resources. The independent diff review found and resolved the missing F01-08 dependency declaration. F01-09 stays BLOCKED until PR #17's owner review gate closes; no next feature starts before that gate.
+Acceptance evidence is maintained in `docs/phases/P01/F01-09.md`. Current results: Rust 111/111; frontend 84/84; sidecar 11/11; production and built-app bundled-Chromium MV3 smokes 1/1 each; Clippy, formatting, Vite build, roadmap check and unsigned macOS arm64 app bundle pass. Tauri reports a 783.12 MiB `.app` with 623 MiB browser resources. The independent diff review found and resolved the missing F01-08 dependency declaration. Draft PR #18 is stacked on F01-08; F01-09 stays BLOCKED until PR #17's owner review gate closes; no next feature starts before that gate.

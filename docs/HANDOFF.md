@@ -6,11 +6,11 @@ Updated: 2026-12-10 (Asia/Ho_Chi_Minh)
 
 - Phase: P01 - Profiles and browser.
 - Feature: F01-09 - Extension library.
-- Status: BLOCKED on F01-08 review; stacked implementation is ready for a feature branch PR after commit/push.
+- Status: BLOCKED on F01-08 review; draft stacked PR [#18](https://github.com/zfengyuu/social-agent-studio/pull/18) is open against the F01-08 branch.
 - Branch: `feature/F01-09-extension-library`.
 - Base: `feature/F01-08-network-settings` at `07337cd` (PR #17 remains open against `develop`).
-- Last commit: `07337cd docs(F01-08): record review gate status`.
-- F01-09 changes are not committed or pushed yet.
+- Last implementation commit: `ba2c85e feat(F01-09): add extension library and bundled Chromium`.
+- The implementation branch is committed and pushed; this handoff update follows the implementation commit.
 
 ## Verification
 
@@ -35,8 +35,8 @@ Exact commands, observed failures, causes, fixes and retests are recorded in [F0
 
 ## Pending changes
 
-Implementation, tests, migration, runtime preparation, docs, plan, generated roadmap and this handoff are uncommitted. Numerous unrelated-looking untracked files ending in ` 2` are present in the workspace; do not stage them. Runtime/browser and build outputs are ignored.
+Implementation, tests, migration, runtime preparation, feature docs, plan and generated roadmap are committed in `ba2c85e`. Numerous unrelated-looking untracked files ending in ` 2` are present in the workspace; do not stage them. Runtime/browser and build outputs are ignored.
 
 ## Exact next action
 
-Run final secret/diff checks, stage only intended F01-09 paths (never the ` 2` user copies), commit and push `feature/F01-09-extension-library`, then create a draft stacked PR targeting `feature/F01-08-network-settings`. Keep the feature BLOCKED and wait for PR #17's owner review before starting another feature.
+Wait for the project owner's review of PR #17. After it is accepted, update PR #18's base to `develop`, rerun integrated acceptance checks, and resume F01-09's own review/acceptance gate. Do not start F01-10 before the dependency review closes.
