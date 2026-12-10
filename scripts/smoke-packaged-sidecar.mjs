@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -16,6 +16,7 @@ const marker = JSON.parse(await readFile(join(runtimeRoot, "runtime.json"), "utf
 
 if (
   marker.target !== "aarch64-apple-darwin"
+  || marker.node !== "26.14.0"
   || marker.playwright !== "1.65.0"
   || marker.browser !== "bundled-chromium"
   || typeof marker.chromiumExecutable !== "string"
@@ -28,6 +29,7 @@ if (
 const nodePath = join(runtimeRoot, "node/bin/node");
 const workerPath = join(runtimeRoot, "sidecar/worker.mjs");
 const playwrightCorePath = join(runtimeRoot, "sidecar/node_modules/playwright-core/index.mjs");
+const playwrightCorePackagePath = join(runtimeRoot, "sidecar/node_modules/playwright-core/package.json");
 const browsersPath = join(runtimeRoot, "browsers");
 const chromiumPath = resolve(runtimeRoot, marker.chromiumExecutable);
 const chromiumRelative = relative(runtimeRoot, chromiumPath);
@@ -35,7 +37,18 @@ if (chromiumRelative.startsWith(`..${sep}`) || chromiumRelative === "..") {
   throw new Error("Packaged Chromium executable escapes the runtime directory.");
 }
 
-await Promise.all([nodePath, workerPath, playwrightCorePath, chromiumPath].map((path) => access(path)));
+await Promise.all([
+  nodePath,
+  workerPath,
+  playwrightCorePath,
+  playwrightCorePackagePath,
+  chromiumPath,
+].map((path) => access(path)));
+const nodeVersion = spawnSync(nodePath, ["--version"], { encoding: "utf8" });
+assert.equal(nodeVersion.status, 0, "packaged Node should run successfully");
+assert.equal(nodeVersion.stdout.trim(), `v${marker.node}`, "packaged Node should match its marker");
+const playwrightCorePackage = JSON.parse(await readFile(playwrightCorePackagePath, "utf8"));
+assert.equal(playwrightCorePackage.version, marker.playwright, "Playwright-core should match its marker");
 const workerHash = createHash("sha256").update(await readFile(workerPath)).digest("hex");
 assert.equal(workerHash, marker.workerSha256, "packaged sidecar must match its runtime marker");
 
