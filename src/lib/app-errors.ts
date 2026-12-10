@@ -32,6 +32,26 @@ const SAFE_ERROR_MESSAGES: Record<string, string> = {
   social_account_not_action_ready:
     "Confirm this account manually before using it for an action.",
   social_account_data_unavailable: "Social account data is unavailable.",
+  invalid_extension_reference: "The requested extension reference is invalid.",
+  extension_not_found: "The requested extension is no longer available.",
+  invalid_extension_manifest:
+    "This folder does not contain a supported Manifest V3 extension.",
+  unsafe_extension_path:
+    "The extension folder contains an unsupported or unsafe file path.",
+  extension_content_changed:
+    "The extension files changed. Import and review the new version before using it.",
+  extension_not_approved:
+    "Review and approve this exact extension version before assigning it.",
+  extension_profile_busy:
+    "Close the browser profile before changing extension assignments or removing this extension.",
+  extension_profile_archived:
+    "Archived profiles cannot be assigned extensions.",
+  extension_workspace_changed:
+    "The selected workspace changed. Retry the extension action.",
+  extension_limit_exceeded:
+    "This extension exceeds the supported size or file-count limits.",
+  extension_data_unavailable: "Extension library data is unavailable.",
+  duplicate_extension: "This exact extension version is already imported.",
   identity_target_permission_not_confirmed:
     "Confirm access for this identity and target before an action.",
   identity_target_account_not_action_ready:

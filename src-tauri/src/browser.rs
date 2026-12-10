@@ -58,6 +58,7 @@ struct RuntimePaths {
     node: PathBuf,
     worker: PathBuf,
     playwright_core: PathBuf,
+    browsers: PathBuf,
 }
 
 struct SidecarClient {
@@ -66,6 +67,7 @@ struct SidecarClient {
     responses: mpsc::Receiver<Result<Value, ()>>,
     next_id: u64,
     profile_root: PathBuf,
+    extension_root: PathBuf,
 }
 
 #[derive(Debug, Deserialize)]
@@ -120,6 +122,8 @@ impl BrowserRuntime {
         profile_id: &str,
         storage_key: &str,
         relay: Option<ProxyRelay>,
+        extension_hashes: &[String],
+        extension_root: &Path,
     ) -> Result<BrowserStatus, BrowserError> {
         validate_uuid(profile_id)?;
         validate_uuid(storage_key)?;
@@ -136,10 +140,18 @@ impl BrowserRuntime {
             .map_err(|_| BrowserError::DirectoryUnavailable)?;
         let proxy_server = relay.as_ref().map(ProxyRelay::server_url);
         let mut params = json!({ "profileId": profile_id, "storageKey": storage_key });
+        params["extensionHashes"] = json!(extension_hashes);
         if let Some(proxy_server) = &proxy_server {
             params["proxyServer"] = json!(proxy_server);
         }
-        let result = self.request(Some(&root), "launch_profile", params, true);
+        let extension_root = resolve_extension_root(extension_root)?;
+        let result = self.request(
+            Some(&root),
+            Some(&extension_root),
+            "launch_profile",
+            params,
+            true,
+        );
         match result {
             Ok(BrowserStatus::Running) => {
                 let mut relays = self
@@ -163,6 +175,7 @@ impl BrowserRuntime {
         validate_uuid(profile_id)?;
         let status = self.request(
             None,
+            None,
             "close_profile",
             json!({ "profileId": profile_id }),
             false,
@@ -184,6 +197,7 @@ impl BrowserRuntime {
         validate_uuid(profile_id)?;
         let status = self.request(
             None,
+            None,
             "get_profile_status",
             json!({ "profileId": profile_id }),
             false,
@@ -201,6 +215,7 @@ impl BrowserRuntime {
     fn request(
         &self,
         profile_root: Option<&Path>,
+        extension_root: Option<&Path>,
         method: &str,
         params: Value,
         start_if_missing: bool,
@@ -220,11 +235,17 @@ impl BrowserRuntime {
                 .as_ref()
                 .ok_or(BrowserError::RuntimeUnavailable)?;
             let profile_root = profile_root.ok_or(BrowserError::DirectoryUnavailable)?;
-            *guard = Some(SidecarClient::spawn(paths, profile_root)?);
+            let extension_root = extension_root.ok_or(BrowserError::DirectoryUnavailable)?;
+            *guard = Some(SidecarClient::spawn(paths, profile_root, extension_root)?);
         }
         let client = guard.as_mut().ok_or(BrowserError::SidecarUnavailable)?;
         if let Some(profile_root) = profile_root
             && client.profile_root != profile_root
+        {
+            return Err(BrowserError::DirectoryUnavailable);
+        }
+        if let Some(extension_root) = extension_root
+            && client.extension_root != resolve_extension_root(extension_root)?
         {
             return Err(BrowserError::DirectoryUnavailable);
         }
@@ -247,13 +268,42 @@ impl RuntimePaths {
         let root = root
             .canonicalize()
             .map_err(|_| BrowserError::RuntimeUnavailable)?;
+        let marker: Value = serde_json::from_slice(
+            &fs::read(root.join("runtime.json")).map_err(|_| BrowserError::RuntimeUnavailable)?,
+        )
+        .map_err(|_| BrowserError::RuntimeUnavailable)?;
+        if marker.get("target").and_then(Value::as_str) != Some("aarch64-apple-darwin")
+            || marker.get("playwright").and_then(Value::as_str) != Some("1.65.0")
+            || marker.get("browser").and_then(Value::as_str) != Some("bundled-chromium")
+        {
+            return Err(BrowserError::RuntimeUnavailable);
+        }
+        let executable_relative = marker
+            .get("chromiumExecutable")
+            .and_then(Value::as_str)
+            .ok_or(BrowserError::RuntimeUnavailable)?;
+        let executable_relative = Path::new(executable_relative);
+        if executable_relative.is_absolute()
+            || executable_relative
+                .components()
+                .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            return Err(BrowserError::RuntimeUnavailable);
+        }
+        let chromium_executable = root.join(executable_relative);
         let paths = Self {
             node: root.join("node/bin/node"),
             worker: root.join("sidecar/worker.mjs"),
             playwright_core: root.join("sidecar/node_modules/playwright-core/index.mjs"),
+            browsers: root.join("browsers"),
             root,
         };
-        if !paths.node.is_file() || !paths.worker.is_file() || !paths.playwright_core.is_file() {
+        if !paths.node.is_file()
+            || !paths.worker.is_file()
+            || !paths.playwright_core.is_file()
+            || !paths.browsers.is_dir()
+            || !chromium_executable.is_file()
+        {
             return Err(BrowserError::RuntimeUnavailable);
         }
         Ok(paths)
@@ -261,10 +311,15 @@ impl RuntimePaths {
 }
 
 impl SidecarClient {
-    fn spawn(paths: &RuntimePaths, profile_root: &Path) -> Result<Self, BrowserError> {
+    fn spawn(
+        paths: &RuntimePaths,
+        profile_root: &Path,
+        extension_root: &Path,
+    ) -> Result<Self, BrowserError> {
         let profile_root = profile_root
             .canonicalize()
             .map_err(|_| BrowserError::DirectoryUnavailable)?;
+        let extension_root = resolve_extension_root(extension_root)?;
         let mut command = Command::new(&paths.node);
         command
             .arg(&paths.worker)
@@ -278,7 +333,10 @@ impl SidecarClient {
                 command.env(name, value);
             }
         }
-        command.env("SOCIAL_AGENT_BROWSER_ROOT", &profile_root);
+        command
+            .env("SOCIAL_AGENT_BROWSER_ROOT", &profile_root)
+            .env("SOCIAL_AGENT_EXTENSION_ROOT", &extension_root)
+            .env("PLAYWRIGHT_BROWSERS_PATH", &paths.browsers);
 
         let mut child = command
             .spawn()
@@ -300,6 +358,7 @@ impl SidecarClient {
             responses,
             next_id: 1,
             profile_root,
+            extension_root,
         })
     }
 
@@ -417,6 +476,21 @@ fn validate_uuid(value: &str) -> Result<(), BrowserError> {
     Ok(())
 }
 
+fn resolve_extension_root(path: &Path) -> Result<PathBuf, BrowserError> {
+    if path.exists() {
+        return path
+            .canonicalize()
+            .map_err(|_| BrowserError::DirectoryUnavailable);
+    }
+    let parent = path
+        .parent()
+        .ok_or(BrowserError::DirectoryUnavailable)?
+        .canonicalize()
+        .map_err(|_| BrowserError::DirectoryUnavailable)?;
+    let name = path.file_name().ok_or(BrowserError::DirectoryUnavailable)?;
+    Ok(parent.join(name))
+}
+
 pub(crate) fn profile_directory(
     app_data_dir: &Path,
     storage_key: &str,
@@ -520,10 +594,19 @@ mod tests {
         let root = temp.path().join("runtime");
         let node_dir = root.join("node/bin");
         let sidecar_dir = root.join("sidecar/node_modules/playwright-core");
+        let browsers_dir = root.join("browsers");
         let profile_root = temp.path().join("browser-profiles");
         fs::create_dir_all(&node_dir).expect("create fixture node directory");
         fs::create_dir_all(&sidecar_dir).expect("create fixture sidecar directory");
+        fs::create_dir_all(&browsers_dir).expect("create fixture browser directory");
         fs::create_dir_all(&profile_root).expect("create fixture profile root");
+        fs::write(
+            root.join("runtime.json"),
+            r#"{"target":"aarch64-apple-darwin","node":"26.14.0","playwright":"1.65.0","browser":"bundled-chromium","chromiumExecutable":"browsers/chrome"}"#,
+        )
+        .expect("write runtime marker fixture");
+        fs::write(browsers_dir.join("chrome"), "browser fixture")
+            .expect("write browser executable placeholder");
         let fixture = if fail_launch {
             r##"#!/bin/sh
 while IFS= read -r line; do
@@ -663,6 +746,7 @@ done
         let worker = temp.path().join("worker.fixture");
         let fixture = temp.path().join("sidecar-fixture");
         let playwright_core = temp.path().join("playwright-core.fixture");
+        let browsers = temp.path().join("browsers");
         let profile_root = temp.path().join("browser-profiles");
         fs::write(&worker, "protocol fixture only").expect("write local worker placeholder");
         fs::write(&playwright_core, "protocol fixture only")
@@ -671,6 +755,7 @@ done
         fs::set_permissions(&fixture, fs::Permissions::from_mode(0o700))
             .expect("make fixture executable");
         fs::create_dir(&profile_root).expect("create isolated profile root");
+        fs::create_dir(&browsers).expect("create isolated browser resource directory");
         let paths = RuntimePaths {
             root: temp
                 .path()
@@ -679,8 +764,11 @@ done
             node: fixture,
             worker,
             playwright_core,
+            browsers,
         };
-        let mut client = SidecarClient::spawn(&paths, &profile_root).expect("spawn fixed sidecar");
+        let extension_root = temp.path().join("extensions");
+        let mut client = SidecarClient::spawn(&paths, &profile_root, &extension_root)
+            .expect("spawn fixed sidecar");
 
         assert_eq!(
             client.request(
@@ -720,6 +808,7 @@ done
         let worker = temp.path().join("worker.fixture");
         let fixture = temp.path().join("sidecar-fixture");
         let playwright_core = temp.path().join("playwright-core.fixture");
+        let browsers = temp.path().join("browsers");
         let profile_root = temp.path().join("browser-profiles");
         fs::write(&worker, "protocol fixture only").expect("write local worker placeholder");
         fs::write(&playwright_core, "protocol fixture only")
@@ -728,6 +817,7 @@ done
         fs::set_permissions(&fixture, fs::Permissions::from_mode(0o700))
             .expect("make fixture executable");
         fs::create_dir(&profile_root).expect("create isolated profile root");
+        fs::create_dir(&browsers).expect("create isolated browser resource directory");
         let paths = RuntimePaths {
             root: temp
                 .path()
@@ -736,8 +826,11 @@ done
             node: fixture,
             worker,
             playwright_core,
+            browsers,
         };
-        let mut client = SidecarClient::spawn(&paths, &profile_root).expect("spawn fixed sidecar");
+        let extension_root = temp.path().join("extensions");
+        let mut client = SidecarClient::spawn(&paths, &profile_root, &extension_root)
+            .expect("spawn fixed sidecar");
 
         assert_eq!(
             client.request_with_timeout("launch_profile", json!({}), Duration::from_millis(10)),
@@ -768,7 +861,14 @@ done
             .expect("start fixture relay");
             let address = relay.local_addr();
             assert_eq!(
-                runtime.launch_profile(&profile_root, PROFILE_ID, STORAGE_KEY, Some(relay)),
+                runtime.launch_profile(
+                    &profile_root,
+                    PROFILE_ID,
+                    STORAGE_KEY,
+                    Some(relay),
+                    &[],
+                    &temp.path().join("extensions"),
+                ),
                 Ok(BrowserStatus::Running)
             );
             assert_relay_accepts_socks_greeting(address);
@@ -795,7 +895,14 @@ done
             .expect("start fixture relay");
             let address = relay.local_addr();
             assert_eq!(
-                runtime.launch_profile(&profile_root, PROFILE_ID, STORAGE_KEY, Some(relay)),
+                runtime.launch_profile(
+                    &profile_root,
+                    PROFILE_ID,
+                    STORAGE_KEY,
+                    Some(relay),
+                    &[],
+                    &temp.path().join("extensions"),
+                ),
                 Err(BrowserError::OperationFailed)
             );
             assert_relay_stopped(address);
@@ -820,7 +927,14 @@ done
             .expect("start fixture relay");
             let address = relay.local_addr();
             assert_eq!(
-                runtime.launch_profile(&profile_root, PROFILE_ID, STORAGE_KEY, Some(relay)),
+                runtime.launch_profile(
+                    &profile_root,
+                    PROFILE_ID,
+                    STORAGE_KEY,
+                    Some(relay),
+                    &[],
+                    &temp.path().join("extensions"),
+                ),
                 Ok(BrowserStatus::Running)
             );
             assert_relay_accepts_socks_greeting(address);
@@ -841,8 +955,10 @@ done
             .expect("run npm run prepare:sidecar before the Rust integration tests");
         let temp = TempDirectory::new("bundled-worker");
         let profile_root = temp.path().join("browser-profiles");
+        let extension_root = temp.path().join("extensions");
         fs::create_dir(&profile_root).expect("create isolated profile root");
-        let mut client = SidecarClient::spawn(&paths, &profile_root).expect("spawn bundled worker");
+        let mut client = SidecarClient::spawn(&paths, &profile_root, &extension_root)
+            .expect("spawn bundled worker");
 
         assert_eq!(
             client.request(

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 const registryModules = import.meta.glob("./registry.ts");
 
 type RegistryModule = {
-  routeRegistry: Array<{ path: string; featureIds: string[] }>;
+  routeRegistry: Array<{ path: string; featureIds: string[]; implemented: boolean }>;
   resolveRoute: (path: string) => { path: string } | undefined;
   routePathFromLocation: (location: { pathname: string; hash: string }) => string;
   routeHref: (path: string) => string;
@@ -75,5 +75,14 @@ describe("typed route registry", () => {
     const { resolveRoute } = await loadRegistry();
 
     expect(resolveRoute("/outside-the-app")).toBeUndefined();
+  });
+
+  it("marks the extension library as implemented", async () => {
+    const { routeRegistry } = await loadRegistry();
+
+    expect(routeRegistry.find((route) => route.path === "/extensions")).toMatchObject({
+      featureIds: ["F01-09"],
+      implemented: true,
+    });
   });
 });

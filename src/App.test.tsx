@@ -214,6 +214,38 @@ describe("application route shell", () => {
     expect(screen.queryByText("Not implemented")).not.toBeInTheDocument();
   });
 
+  it("opens the implemented Extension library route", async () => {
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "get_selected_workspace")
+        return {
+          id: "workspace-a",
+          name: "Workspace A",
+          timezone: "Asia/Ho_Chi_Minh",
+          contentLanguage: "vi",
+        } as never;
+      if (command === "list_profiles")
+        return [
+          {
+            id: "profile-a",
+            name: "Market profile",
+            status: "active",
+            archivedAt: null,
+          },
+        ] as never;
+      if (command === "list_extensions" || command === "get_profile_extension_assignments")
+        return [] as never;
+      return undefined as never;
+    });
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("link", { name: "Extensions" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Extension library" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Not implemented")).not.toBeInTheDocument();
+  });
+
   it("loads a route directly from its hash URL", () => {
     window.location.hash = "#/approvals";
     render(<App />);

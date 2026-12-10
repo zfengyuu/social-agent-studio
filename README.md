@@ -8,7 +8,7 @@ Start with [Master schema](docs/MASTER_SCHEMA.md), [tracking dashboard](docs/ROA
 
 F00-01 was built and launched on the available native development host: macOS 27.2, arm64. The F00-09 foundation release gate is limited to this target. Other OS versions and architectures are not yet verified or declared supported; see [the decision log](docs/DECISIONS.md).
 
-Pinned tools: Node.js 26.14.0 with npm 11.21.3, and Rust 1.95.0. macOS desktop development requires Xcode Command Line Tools. Tauri's current [macOS prerequisites](https://v2.tauri.app/start/prerequisites/) document the native requirements.
+The packaged sidecar uses Node.js 26.14.0 and Playwright 1.65.0; the development host accepts Node.js >=26.14.0 <27 and uses npm 11.21.3. Rust 1.95.0 is pinned. macOS desktop development requires Xcode Command Line Tools. Tauri's current [macOS prerequisites](https://v2.tauri.app/start/prerequisites/) document the native requirements.
 
 The repository includes `.nvmrc` for Node version managers. This host already has the pinned Node and npm versions installed.
 
@@ -23,7 +23,7 @@ npm run typecheck
 npm run tauri:dev
 ```
 
-The app runtime preparation downloads the official Node.js 26.14.0 macOS arm64 runtime after SHA-256 verification and copies pinned Playwright 1.65.0 resources. Automated browser tests prepare test-only Chromium separately under ignored `src-tauri/test-generated/`; Tauri builds do not download or bundle that browser. The app bundle contains no Google Chrome binary or branding. To use the browser feature, install Google Chrome Stable separately. The app opens Chrome with its own per-profile app-data directory and does not use the default Chrome profile. `npm run test:chrome` smoke-tests that installed Chrome against an isolated local page. This runtime setup and native app build are currently supported only on macOS 27.2 arm64. `tauri:dev` and `tauri:build` run app runtime preparation automatically.
+The app runtime preparation downloads the official Node.js 26.14.0 macOS arm64 runtime after SHA-256 verification and prepares pinned Playwright 1.65.0 resources. It installs the exact Chromium build selected by Playwright under ignored `src-tauri/runtime-generated/browsers/`, then bundles that runtime as a Tauri resource. Profiles with approved extension assignments use this Chromium build; profiles without extensions use user-installed Google Chrome Stable. Neither browser uses the user's default profile. Automated browser tests prepare separate test-only Chromium under ignored `src-tauri/test-generated/`. `npm run test:chrome` smoke-tests installed Chrome against an isolated local page. This runtime setup and native app build are currently supported only on macOS 27.2 arm64. `tauri:dev` and `tauri:build` run app runtime preparation automatically.
 
 Build the frontend with `npm run build`. For the local macOS 27.2 arm64 foundation artifact, run `npm run tauri:build -- --bundles app,dmg --no-sign`; this creates an unsigned `.app` and DMG for local verification only. On macOS 27.2 the bundled Finder layout AppleScript may stall after the `.app` is built. If it does, stop that build, then rerun the generated DMG helper from its bundle directory with `--skip-jenkins`:
 

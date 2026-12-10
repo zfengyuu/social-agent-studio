@@ -1,9 +1,9 @@
 use crate::{
-    browser::BrowserError, database::DatabaseError, network_configs::NetworkConfigError,
-    organization::OrganizationError, profile_details::ProfileDetailError,
-    profile_leases::ProfileLeaseError, profiles::ProfileError, secrets::SecretError,
-    social_accounts::SocialAccountError, social_identity_targets::SocialIdentityError,
-    workspace::WorkspaceError,
+    browser::BrowserError, database::DatabaseError, extensions::ExtensionError,
+    network_configs::NetworkConfigError, organization::OrganizationError,
+    profile_details::ProfileDetailError, profile_leases::ProfileLeaseError, profiles::ProfileError,
+    secrets::SecretError, social_accounts::SocialAccountError,
+    social_identity_targets::SocialIdentityError, workspace::WorkspaceError,
 };
 use serde::Serialize;
 
@@ -36,6 +36,80 @@ impl AppError {
 impl From<DatabaseError> for AppError {
     fn from(_error: DatabaseError) -> Self {
         Self::database_unavailable()
+    }
+}
+
+impl From<ExtensionError> for AppError {
+    fn from(error: ExtensionError) -> Self {
+        match error {
+            ExtensionError::NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before managing extensions.",
+                false,
+            ),
+            ExtensionError::WorkspaceChanged => Self::new(
+                "extension_workspace_changed",
+                "The selected workspace changed. Retry the extension action.",
+                true,
+            ),
+            ExtensionError::InvalidReference | ExtensionError::DuplicateAssignment => Self::new(
+                "invalid_extension_reference",
+                "The requested extension reference is invalid.",
+                false,
+            ),
+            ExtensionError::NotFound => Self::new(
+                "extension_not_found",
+                "The requested extension is no longer available.",
+                false,
+            ),
+            ExtensionError::UnsupportedManifestVersion | ExtensionError::InvalidManifest => {
+                Self::new(
+                    "invalid_extension_manifest",
+                    "This folder does not contain a supported Manifest V3 extension.",
+                    false,
+                )
+            }
+            ExtensionError::UnsafeSource | ExtensionError::UnsafeManagedPath => Self::new(
+                "unsafe_extension_path",
+                "The extension folder contains an unsupported or unsafe file path.",
+                false,
+            ),
+            ExtensionError::ContentChanged => Self::new(
+                "extension_content_changed",
+                "The extension files changed. Import and review the new version before using it.",
+                false,
+            ),
+            ExtensionError::ResourceLimit => Self::new(
+                "extension_limit_exceeded",
+                "This extension exceeds the supported size or file-count limits.",
+                false,
+            ),
+            ExtensionError::StorageUnavailable | ExtensionError::Database => Self::new(
+                "extension_data_unavailable",
+                "Extension library data is unavailable.",
+                true,
+            ),
+            ExtensionError::ProfileNotFound => Self::new(
+                "profile_not_found",
+                "The requested profile is no longer available.",
+                false,
+            ),
+            ExtensionError::ProfileArchived => Self::new(
+                "extension_profile_archived",
+                "Archived profiles cannot be assigned extensions.",
+                false,
+            ),
+            ExtensionError::ProfileBusy => Self::new(
+                "extension_profile_busy",
+                "Close the browser profile before changing extension assignments or removing this extension.",
+                false,
+            ),
+            ExtensionError::ExtensionNotApproved => Self::new(
+                "extension_not_approved",
+                "Review and approve this exact extension version before assigning it.",
+                false,
+            ),
+        }
     }
 }
 
