@@ -21,12 +21,13 @@ Updated: 2026-12-10 (Asia/Ho_Chi_Minh)
 - Bundled Chromium MV3 fixture: passed against both `src-tauri/runtime-generated/browsers` and the browser copied into the built `.app`.
 - Packaged runtime: bundled Node 26.14.0 and the `.app`'s Playwright-core sidecar answered status/shutdown requests and exited successfully.
 - Reproducible packaged worker check: `node scripts/smoke-packaged-sidecar.mjs` passed.
+- Native F01-09 smoke: isolated arm64 `.app` created a temporary workspace/profile, imported and approved a local MV3 fixture, assigned it, and launched bundled Chromium. `chrome://extensions/` showed the fixture enabled; after Stop, SQLite integrity passed, migrations 1–11 were present, and live sessions/leases were zero.
 - Rust quality: Clippy with `-D warnings`, `cargo fmt -- --check`, `git diff --check`, and `python3 scripts/track.py --check` passed.
 - Native app: unsigned macOS 27.2 arm64 `.app` build passed. Tauri reports 783.12 MiB; Chromium resources account for 623 MiB. No signing or notarization is claimed.
 
 ## Failed checks and remediation
 
-Exact commands, observed failures, causes, fixes and retests are recorded in [F01-09 verification log](phases/P01/F01-09.md). Resolved failures included duplicate user-copy capability/migration files, a stale Playwright install lock, two incorrect Rust test fixtures, migration expectations that stopped at version 10, incomplete browser runtime test fixtures, and Clippy warnings. Current retests pass.
+Exact commands, observed failures, causes, fixes and retests are recorded in [F01-09 verification log](phases/P01/F01-09.md). Resolved failures included duplicate user-copy capability/migration files, a stale Playwright install lock, two incorrect Rust test fixtures, migration expectations that stopped at version 10, incomplete browser runtime test fixtures, Clippy warnings, and a CUA binding issue on the temporary bundle path. The CUA issue was resolved by opening a temporary app copy with a registered bundle identifier; native smoke then passed.
 
 ## Review and blockers
 
