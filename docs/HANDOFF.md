@@ -11,6 +11,7 @@ Updated: 2026-12-10 (Asia/Ho_Chi_Minh)
 - Base: `feature/F01-08-network-settings` at `07337cd` (PR #17 remains open against `develop`).
 - Last implementation commit: `ba2c85e feat(F01-09): add extension library and bundled Chromium`.
 - The implementation branch is committed and pushed; this handoff update follows the implementation commit.
+- The latest branch commit is available with `git rev-parse HEAD`; documentation-only acceptance and handoff updates follow the last implementation commit above.
 
 ## Verification
 
