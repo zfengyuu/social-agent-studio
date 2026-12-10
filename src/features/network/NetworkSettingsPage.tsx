@@ -24,6 +24,15 @@ type NetworkConfig = {
   lastTestLatencyMs: number | null;
   assignedProfileIds: string[];
 };
+type NetworkConfigList = {
+  configs: NetworkConfig[];
+  credentialCleanupPending: boolean;
+};
+type NetworkConfigUpdateResult = {
+  config: NetworkConfig;
+  credentialCleanupPending: boolean;
+};
+type NetworkConfigDeleteResult = { credentialCleanupPending: boolean };
 type TestResult = { connected: boolean; latencyMs: number | null };
 type FormState = {
   name: string;
@@ -54,6 +63,7 @@ function safeError(error: unknown, fallback: string) {
 export default function NetworkSettingsPage() {
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [configs, setConfigs] = useState<NetworkConfig[]>([]);
+  const [credentialCleanupPending, setCredentialCleanupPending] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -82,6 +92,7 @@ export default function NetworkSettingsPage() {
   useEffect(() => {
     if (!workspaceId) {
       setConfigs([]);
+      setCredentialCleanupPending(false);
       setProfiles([]);
       setLoading(false);
       return;
@@ -90,12 +101,13 @@ export default function NetworkSettingsPage() {
     setLoading(true);
     setError(null);
     Promise.all([
-      invoke<NetworkConfig[]>("list_network_configs", { workspaceId }),
+      invoke<NetworkConfigList>("list_network_configs", { workspaceId }),
       invoke<Profile[]>("list_profiles", { archived: false }),
     ])
-      .then(([networkConfigs, profileItems]) => {
+      .then(([networkConfigList, profileItems]) => {
         if (!active) return;
-        setConfigs(networkConfigs);
+        setConfigs(networkConfigList.configs);
+        setCredentialCleanupPending(networkConfigList.credentialCleanupPending);
         setProfiles(profileItems.filter((profile) => profile.status === "active"));
       })
       .catch((loadError: unknown) => {
@@ -141,11 +153,12 @@ export default function NetworkSettingsPage() {
   async function refresh() {
     if (!workspaceId) return;
     try {
-      const [networkConfigs, profileItems] = await Promise.all([
-        invoke<NetworkConfig[]>("list_network_configs", { workspaceId }),
+      const [networkConfigList, profileItems] = await Promise.all([
+        invoke<NetworkConfigList>("list_network_configs", { workspaceId }),
         invoke<Profile[]>("list_profiles", { archived: false }),
       ]);
-      setConfigs(networkConfigs);
+      setConfigs(networkConfigList.configs);
+      setCredentialCleanupPending(networkConfigList.credentialCleanupPending);
       setProfiles(profileItems.filter((profile) => profile.status === "active"));
     } catch (loadError) {
       setError(safeError(
@@ -176,13 +189,14 @@ export default function NetworkSettingsPage() {
     };
     try {
       if (editingId) {
-        await invoke("update_network_config", {
+        const result = await invoke<NetworkConfigUpdateResult>("update_network_config", {
           input: {
             ...args,
             configId: editingId,
             clearCredentials: form.clearCredentials,
           },
         });
+        setCredentialCleanupPending(result.credentialCleanupPending);
         setNotice("Network configuration updated.");
       } else {
         await invoke("create_network_config", { input: args });
@@ -225,10 +239,11 @@ export default function NetworkSettingsPage() {
     setError(null);
     setNotice(null);
     try {
-      await invoke("delete_network_config", {
+      const result = await invoke<NetworkConfigDeleteResult>("delete_network_config", {
         workspaceId,
         configId: pendingDelete.id,
       });
+      setCredentialCleanupPending(result.credentialCleanupPending);
       setNotice("Network configuration deleted.");
       setPendingDelete(null);
       if (editingId === pendingDelete.id) startNew();
@@ -272,6 +287,11 @@ export default function NetworkSettingsPage() {
       </header>
 
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {credentialCleanupPending && (
+        <p role="alert" className="text-sm text-destructive">
+          The proxy change completed, but Keychain credential cleanup is still pending. The app will retry when network settings load again.
+        </p>
+      )}
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
       {loading ? (
         <p role="status" className="text-sm text-muted-foreground">Loading network settings…</p>
