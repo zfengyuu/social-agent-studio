@@ -22,6 +22,7 @@
 ## File Map
 
 - `src-tauri/migrations/10_create_network_configs.sql`: configuration and profile assignment tables.
+- `src-tauri/migrations/12_create_network_secret_cleanup_queue.sql`: retryable cleanup references for Keychain items.
 - `src-tauri/src/network_configs.rs`: selected-workspace CRUD, endpoint validation, Keychain reference coordination, revision-guarded test status, and assignment queries.
 - `src-tauri/src/network_proxy.rs`: IPv4-loopback SOCKS5 server and HTTP/HTTPS CONNECT or unauthenticated SOCKS5 upstream relay.
 - `src-tauri/src/secrets.rs`: trusted Rust-only opaque-reference secret methods reused by network configs.
@@ -42,6 +43,7 @@
 - [x] Add migration checks for a schema-9 upgrade, workspace assignment isolation, active-lease rejection, and fresh schema constraints.
 - [x] Run migration tests before writing migration 10; confirm the current schema has no `network_configs` or assignment relation.
 - [x] Add migration 10 with workspace-scoped `network_configs`, opaque nullable `secret_ref`, checked protocol/port/health fields, a monotonic revision, and a `profile_network_assignments` relation with composite workspace foreign keys.
+- [x] Add migration 12 with a global cleanup queue that has no workspace/config foreign key; retain references when Keychain deletion is unavailable.
 - [x] Implement selected-workspace create/list/update/delete and assign/unassign services. Return no secret reference or credentials from any response.
 - [x] Add tests for trimmed names, endpoint normalization, duplicate names, workspace isolation, profile assignment/reassignment, active-lease rejection, deletion cleanup, and no raw credential text in database rows.
 
@@ -82,3 +84,10 @@
 - [x] Update `DATABASE_SCHEMA.md`, ADR-027, the feature evidence, and generated roadmap in this feature branch.
 - [x] Commit and push `feature/F01-08-network-settings`; open PR #17 against `develop`.
 - [ ] Wait for owner review before merge or beginning another feature.
+
+## Review Finding Follow-up
+
+- [x] Reproduced a failure where credential rotation committed to SQLite but returned `SecretUnavailable` after Keychain deletion failed.
+- [x] Queue cleanup references transactionally for rotation, HTTPS downgrade/clear and configuration deletion; queue a newly written reference after a failed create rollback.
+- [x] Retry queued items after mutations and on settings load; return committed mutation state and expose pending cleanup in the UI.
+- [x] Retest Rust network-config scenarios (13/13), the Network Settings UI (6/6), and the full Rust/frontend/sidecar/build checks; independent follow-up review found no remaining actionable issue.

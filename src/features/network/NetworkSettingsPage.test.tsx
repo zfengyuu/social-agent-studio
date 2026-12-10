@@ -30,7 +30,7 @@ function setupMock() {
   let configs = [config];
   invokeMock.mockImplementation(async (command, args) => {
     if (command === "get_selected_workspace") return { id: workspaceId } as never;
-    if (command === "list_network_configs") return configs as never;
+    if (command === "list_network_configs") return { configs, credentialCleanupPending: false } as never;
     if (command === "list_profiles") return [profile] as never;
     if (command === "create_network_config") {
       const commandArgs = typeof args === "object" && args !== null && !Array.isArray(args)
@@ -92,7 +92,7 @@ describe("NetworkSettingsPage", () => {
     setupMock();
     invokeMock.mockImplementation(async (command) => {
       if (command === "get_selected_workspace") return { id: workspaceId } as never;
-      if (command === "list_network_configs") return [config] as never;
+      if (command === "list_network_configs") return { configs: [config], credentialCleanupPending: false } as never;
       if (command === "list_profiles") return [profile] as never;
       if (command === "test_network_config") return { connected: false, latencyMs: null } as never;
       if (command === "set_profile_network_config") throw { code: "network_profile_active" };
@@ -115,5 +115,52 @@ describe("NetworkSettingsPage", () => {
     render(<NetworkSettingsPage />);
 
     expect(await screen.findByText("Select a workspace before managing network settings.")).toBeInTheDocument();
+  });
+
+  it("reports queued credential cleanup even when no proxy remains", async () => {
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "get_selected_workspace") return { id: workspaceId } as never;
+      if (command === "list_network_configs") {
+        return { configs: [], credentialCleanupPending: true } as never;
+      }
+      if (command === "list_profiles") return [profile] as never;
+      return undefined as never;
+    });
+    render(<NetworkSettingsPage />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The proxy change completed, but Keychain credential cleanup is still pending.",
+    );
+    expect(await screen.findByText("No proxy configurations yet.")).toBeInTheDocument();
+  });
+
+  it("warns after a committed edit when Keychain cleanup remains pending", async () => {
+    let configs = [config];
+    let cleanupPending = false;
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "get_selected_workspace") return { id: workspaceId } as never;
+      if (command === "list_network_configs") {
+        return { configs, credentialCleanupPending: cleanupPending } as never;
+      }
+      if (command === "list_profiles") return [profile] as never;
+      if (command === "update_network_config") {
+        configs = [{ ...config, host: "updated.example.com" }];
+        cleanupPending = true;
+        return { config: configs[0], credentialCleanupPending: true } as never;
+      }
+      return undefined as never;
+    });
+    render(<NetworkSettingsPage />);
+    await screen.findByText("proxy.example.com:8080 · HQ");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Proxy host"), {
+      target: { value: "updated.example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The proxy change completed, but Keychain credential cleanup is still pending.",
+    );
+    expect(await screen.findByText("updated.example.com:8080 · HQ")).toBeInTheDocument();
   });
 });

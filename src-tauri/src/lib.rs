@@ -604,10 +604,11 @@ async fn set_identity_target_permission(
 #[tauri::command(rename_all = "camelCase")]
 async fn list_network_configs(
     state: tauri::State<'_, diagnostics::DatabaseState>,
+    vault: tauri::State<'_, secrets::SecretVault>,
     workspace_id: String,
-) -> Result<Vec<network_configs::NetworkConfigSummary>, errors::AppError> {
+) -> Result<network_configs::NetworkConfigList, errors::AppError> {
     let database = state.database().await?;
-    network_configs::list_network_configs(&database, &workspace_id)
+    network_configs::list_network_configs(&database, vault.inner(), &workspace_id)
         .await
         .map_err(errors::AppError::from)
 }
@@ -641,7 +642,7 @@ async fn update_network_config(
     state: tauri::State<'_, diagnostics::DatabaseState>,
     vault: tauri::State<'_, secrets::SecretVault>,
     input: UpdateNetworkConfigInput,
-) -> Result<network_configs::NetworkConfigSummary, errors::AppError> {
+) -> Result<network_configs::NetworkConfigUpdateResult, errors::AppError> {
     let database = state.database().await?;
     let username = input.username.map(zeroize::Zeroizing::new);
     let password = input.password.map(zeroize::Zeroizing::new);
@@ -673,7 +674,7 @@ async fn delete_network_config(
     vault: tauri::State<'_, secrets::SecretVault>,
     workspace_id: String,
     config_id: String,
-) -> Result<(), errors::AppError> {
+) -> Result<network_configs::NetworkConfigDeleteResult, errors::AppError> {
     let database = state.database().await?;
     network_configs::delete_network_config(&database, vault.inner(), &workspace_id, &config_id)
         .await

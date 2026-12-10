@@ -8,27 +8,26 @@ Updated: 2026-12-10 (Asia/Ho_Chi_Minh)
 - Feature: F01-09 - Extension library.
 - Status: BLOCKED on F01-08 review; draft stacked PR [#18](https://github.com/zfengyuu/social-agent-studio/pull/18) is open against the F01-08 branch.
 - Branch: `feature/F01-09-extension-library`.
-- Base: `feature/F01-08-network-settings` at `07337cd` (PR #17 remains open against `develop`).
+- Base: `feature/F01-08-network-settings` at `8ac58ce` (PR #17 remains open against `develop`).
 - Last implementation commit: `ba2c85e feat(F01-09): add extension library and bundled Chromium`.
-- The implementation branch is committed and pushed; this handoff update follows the implementation commit.
-- The latest branch commit is available with `git rev-parse HEAD`; documentation-only acceptance and handoff updates follow the last implementation commit above.
+- The F01-08 credential cleanup fix and migration 12 are synchronized into this branch; F01-09 migration 11 remains unchanged.
 
 ## Verification
 
-- Rust: `cargo test --locked --manifest-path src-tauri/Cargo.toml` - 112 passed.
-- Frontend: `npm test -- --reporter=dot` - 84 passed across 12 files.
-- Typecheck and frontend build: `npm run build` passed; Vite reports the 548.42 kB main JS chunk above its 500 kB warning threshold.
-- Sidecar: `npm run test:sidecar` - 11 passed.
+- Rust: `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` - 116 passed after preparing the pinned bundled worker.
+- Frontend: `npm test -- --reporter=dot` - 86 passed across 12 files.
+- Typecheck and frontend build: `npm run build` passed; Vite reports the 548.82 kB main JS chunk above its 500 kB warning threshold.
+- Sidecar: `npm exec --yes --package=node@26.14.0 -- npm run test:sidecar` - 11 passed.
 - Bundled Chromium MV3 fixture: passed against both `src-tauri/runtime-generated/browsers` and the browser copied into the built `.app`.
 - Packaged runtime: bundled Node 26.14.0 and the `.app`'s Playwright-core sidecar answered status/shutdown requests and exited successfully.
 - Reproducible packaged worker check: `node scripts/smoke-packaged-sidecar.mjs` passed.
-- Native F01-09 smoke: isolated arm64 `.app` created a temporary workspace/profile, imported and approved a local MV3 fixture, assigned it, and launched bundled Chromium. `chrome://extensions/` showed the fixture enabled; after Stop, SQLite integrity passed, migrations 1–11 were present, and live sessions/leases were zero.
+- Native F01-09 smoke: isolated arm64 `.app` created a temporary workspace/profile, imported and approved a local MV3 fixture, assigned it, and launched bundled Chromium. `chrome://extensions/` showed the fixture enabled; after Stop, SQLite integrity passed, migrations 1–11 were present, and live sessions/leases were zero. This smoke predates migration 12; rerun after F01-08's owner review before closing F01-09 acceptance.
 - Rust quality: Clippy with `-D warnings`, `cargo fmt -- --check`, `git diff --check`, and `python3 scripts/track.py --check` passed.
-- Native app: unsigned macOS 27.2 arm64 `.app` build passed. Tauri reports 783.12 MiB; Chromium resources account for 623 MiB. No signing or notarization is claimed.
+- Native app: `npm exec --yes --package=node@26.14.0 -- npm run tauri:build -- --no-sign --bundles app` passed. The unsigned macOS 27.2 arm64 `.app` is 783.13 MiB (784M by `du`); Node in the bundle is arm64. `node scripts/smoke-packaged-sidecar.mjs` passed with two JSON-RPC responses. No signing or notarization is claimed.
 
 ## Failed checks and remediation
 
-Exact commands, observed failures, causes, fixes and retests are recorded in [F01-09 verification log](phases/P01/F01-09.md). Resolved failures included duplicate user-copy capability/migration files, a stale Playwright install lock, two incorrect Rust test fixtures, migration expectations that stopped at version 10, incomplete browser runtime test fixtures, Clippy warnings, a CUA binding issue on the temporary bundle path, and an expected read-only extension-tree cleanup failure in the disposable smoke directory. The CUA issue was resolved by opening a temporary app copy with a registered bundle identifier; native smoke passed. Cleanup succeeded after making only the disposable smoke tree owner-writable.
+Exact commands, observed failures, causes, fixes and retests are recorded in [F01-08](phases/P01/F01-08.md) and [F01-09](phases/P01/F01-09.md). The latest stacked run caught an obsolete schema-version assertion (expected 11, actual 12) and a stale local runtime marker (`system-chrome`) before the Rust suite could use the prepared bundled worker. Updated the upgrade fixture, ran the pinned sidecar preparation command, and retested the Rust suite at 116/116. Earlier resolved failures include duplicate user-copy capability/migration files, a stale Playwright install lock, incorrect Rust fixtures, incomplete browser runtime test fixtures, Clippy warnings, a CUA binding issue on the temporary bundle path, and a read-only extension-tree cleanup failure in the disposable smoke directory.
 
 ## Review and blockers
 
@@ -39,7 +38,7 @@ Exact commands, observed failures, causes, fixes and retests are recorded in [F0
 
 ## Pending changes
 
-The implementation and acceptance-audit follow-up are committed on this branch. Numerous unrelated-looking untracked files ending in ` 2` are present in the workspace; do not stage them. Runtime/browser and build outputs are ignored.
+The synchronized F01-08 integration and its review notes are included in this branch. Numerous unrelated-looking untracked files ending in ` 2` are present in the workspace; do not stage them. Runtime/browser and build outputs are ignored.
 
 ## Exact next action
 
