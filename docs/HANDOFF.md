@@ -27,7 +27,7 @@ Updated: 2026-12-10 (Asia/Ho_Chi_Minh)
 
 ## Failed checks and remediation
 
-Exact commands, observed failures, causes, fixes and retests are recorded in [F01-09 verification log](phases/P01/F01-09.md). Resolved failures included duplicate user-copy capability/migration files, a stale Playwright install lock, two incorrect Rust test fixtures, migration expectations that stopped at version 10, incomplete browser runtime test fixtures, Clippy warnings, and a CUA binding issue on the temporary bundle path. The CUA issue was resolved by opening a temporary app copy with a registered bundle identifier; native smoke then passed.
+Exact commands, observed failures, causes, fixes and retests are recorded in [F01-09 verification log](phases/P01/F01-09.md). Resolved failures included duplicate user-copy capability/migration files, a stale Playwright install lock, two incorrect Rust test fixtures, migration expectations that stopped at version 10, incomplete browser runtime test fixtures, Clippy warnings, a CUA binding issue on the temporary bundle path, and an expected read-only extension-tree cleanup failure in the disposable smoke directory. The CUA issue was resolved by opening a temporary app copy with a registered bundle identifier; native smoke passed. Cleanup succeeded after making only the disposable smoke tree owner-writable.
 
 ## Review and blockers
 
