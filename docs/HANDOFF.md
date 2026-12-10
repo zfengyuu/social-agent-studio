@@ -41,4 +41,4 @@ The implementation and acceptance-audit follow-up are committed on this branch. 
 
 ## Exact next action
 
-Update PR #18's verification summary to reflect the 112-test acceptance-audit follow-up, then wait for the project owner's review of PR #17. After it is accepted, update PR #18's base to `develop`, rerun integrated acceptance checks, and resume F01-09's own review/acceptance gate. Do not start F01-10 before the dependency review closes.
+Wait for the project owner's review of PR #17. After it is accepted, update PR #18's base to `develop`, rerun integrated acceptance checks, and resume F01-09's own review/acceptance gate. Do not start F01-10 before the dependency review closes.
