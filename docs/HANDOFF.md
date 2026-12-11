@@ -21,7 +21,7 @@ Updated: 2026-12-10 (Asia/Ho_Chi_Minh)
 - Bundled Chromium MV3 fixture: passed against both `src-tauri/runtime-generated/browsers` and the browser copied into the built `.app`.
 - Packaged runtime: bundled Node 26.14.0 and the `.app`'s Playwright-core sidecar answered status/shutdown requests and exited successfully.
 - Reproducible packaged worker check: `node scripts/smoke-packaged-sidecar.mjs` passed.
-- Native F01-09 smoke: isolated arm64 `.app` created a temporary workspace/profile, imported and approved a local MV3 fixture, assigned it, and launched bundled Chromium. `chrome://extensions/` showed the fixture enabled; after Stop, SQLite integrity passed, migrations 1–11 were present, and live sessions/leases were zero. This smoke predates migration 12; rerun after F01-08's owner review before closing F01-09 acceptance.
+- Native F01-09 smoke: isolated arm64 `.app` used a temporary data override, created a workspace/profile, approved and assigned a no-permission local MV3 fixture, and launched bundled Chromium. `chrome://extensions/` showed it enabled; after Stop, SQLite integrity passed, migrations 1–12 succeeded, and sessions/leases were zero. The installed app-data directory was untouched.
 - Rust quality: Clippy with `-D warnings`, `cargo fmt -- --check`, `git diff --check`, and `python3 scripts/track.py --check` passed.
 - Native app: `npm exec --yes --package=node@26.14.0 -- npm run tauri:build -- --no-sign --bundles app` passed. The unsigned macOS 27.2 arm64 `.app` is 783.13 MiB (784M by `du`); Node in the bundle is arm64. `node scripts/smoke-packaged-sidecar.mjs` passed with two JSON-RPC responses. No signing or notarization is claimed.
 
