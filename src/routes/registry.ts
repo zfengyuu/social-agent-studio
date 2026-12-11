@@ -46,7 +46,7 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Automation",
     group: "Operations",
     featureIds: ["F02-03", "F02-06"],
-    implemented: false,
+    implemented: true,
     navigation: true,
   },
   {

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { appErrorMessage } from "@/lib/app-errors";
+import SchedulerPanel from "@/features/schedules/SchedulerPanel";
 
 type WorkspaceSummary = {
   id: string;
@@ -333,6 +334,8 @@ export default function AutomationPage() {
           These templates are planning references, not proof of working integrations. Categories are app-derived labels, not metadata from the observed reference. BLOCKED items list declared dependencies; DEFERRED items stay reference-only. No template can be run.
         </p>
       </Alert>
+
+      {workspace ? <SchedulerPanel workspace={workspace} /> : null}
 
       {error ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-3" role="alert">

@@ -12,6 +12,7 @@ mod organization;
 mod profile_details;
 mod profile_leases;
 mod profiles;
+mod schedules;
 mod secrets;
 mod social_accounts;
 mod social_identity_targets;
@@ -1025,6 +1026,67 @@ async fn cancel_job_batch(
         .map_err(errors::AppError::from)
 }
 
+#[tauri::command(rename_all = "camelCase")]
+async fn preview_schedule_time(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    local_date_time: String,
+) -> Result<schedules::ScheduleTimePreview, errors::AppError> {
+    let database = state.database().await?;
+    schedules::preview_schedule_time(&database, &workspace_id, &local_date_time)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn create_one_time_schedule(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    profile_id: String,
+    name: String,
+    expected_timezone: String,
+    local_date_time: String,
+    source_urls: Vec<String>,
+) -> Result<schedules::ScheduleSummary, errors::AppError> {
+    let database = state.database().await?;
+    schedules::create_one_time_schedule(
+        &database,
+        schedules::CreateScheduleRequest {
+            workspace_id,
+            profile_id,
+            name,
+            expected_timezone,
+            local_datetime: local_date_time,
+            source_urls,
+        },
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn list_schedules(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+) -> Result<Vec<schedules::ScheduleSummary>, errors::AppError> {
+    let database = state.database().await?;
+    schedules::list_schedules(&database, &workspace_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn cancel_schedule(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    schedule_id: String,
+) -> Result<schedules::ScheduleSummary, errors::AppError> {
+    let database = state.database().await?;
+    schedules::cancel_schedule(&database, &workspace_id, &schedule_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
 fn evidence_app_data_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, errors::AppError> {
     use tauri::Manager;
 
@@ -1527,6 +1589,10 @@ pub fn run() {
             pause_job_batch,
             resume_job_batch,
             cancel_job_batch,
+            preview_schedule_time,
+            create_one_time_schedule,
+            list_schedules,
+            cancel_schedule,
             capture_profile_evidence,
             list_profile_evidence,
             get_profile_evidence_preview,
@@ -1569,6 +1635,7 @@ pub fn run() {
             app.manage(diagnostics::DatabaseState::new(database));
             app.manage(browser::BrowserRuntime::from_app(app.handle()));
             app.manage(lease_manager);
+            schedules::start_scheduler(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

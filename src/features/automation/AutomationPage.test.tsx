@@ -100,6 +100,8 @@ function mockApi(options: {
       }) as never;
     }
     if (command === "list_workflow_drafts") return (options.drafts ?? drafts) as never;
+    if (command === "list_profiles") return [] as never;
+    if (command === "list_schedules") return [] as never;
     if (command === "create_workflow_draft") {
       return (options.onCreate?.(rawArgs) ?? drafts[0]) as never;
     }
@@ -126,6 +128,14 @@ describe("AutomationPage", () => {
     expect(within(deferred).getByText("DEFERRED")).toBeInTheDocument();
     expect(within(deferred).getByText(/do not implement artificial engagement or evasion/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /run|execute/i })).not.toBeInTheDocument();
+  });
+
+  it("mounts the one-time scheduler beside the automation catalog", async () => {
+    mockApi();
+    render(<AutomationPage />);
+
+    expect(await screen.findByRole("heading", { name: "One-time schedules" })).toBeInTheDocument();
+    expect(screen.getByText(/marked Missed and will not retry automatically/)).toBeInTheDocument();
   });
 
   it("renders all 57 entries from the generated source catalog", async () => {

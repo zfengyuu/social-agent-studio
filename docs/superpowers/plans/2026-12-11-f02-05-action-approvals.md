@@ -49,7 +49,7 @@
 - [ ] Run final full P02 Rust/frontend/sidecar checks and build the unsigned macOS arm64 app; exercise the native window at phase close.
 - [x] Obtain independent F02-05 review; resolve and retest every finding before status DONE.
 - [x] Record all failed checks with command, output, cause, fix and retest in the feature document.
-- [ ] Update the handoff with final main commit; commit and fast-forward to `main` before F02-06.
+- [x] Update the handoff with final main commit; commit and fast-forward to `main` before F02-06.
 
 ## Review Gate
 

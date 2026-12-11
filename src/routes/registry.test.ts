@@ -96,6 +96,15 @@ describe("typed route registry", () => {
     });
   });
 
+  it("marks the one-time scheduler and automation catalog route as implemented", async () => {
+    const { routeRegistry } = await loadRegistry();
+
+    expect(routeRegistry.find((route) => route.path === "/automation")).toMatchObject({
+      featureIds: ["F02-03", "F02-06"],
+      implemented: true,
+    });
+  });
+
   it("marks the local action approval ledger as implemented", async () => {
     const { routeRegistry } = await loadRegistry();
 

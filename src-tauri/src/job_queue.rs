@@ -287,23 +287,22 @@ async fn batch_summary(
     })
 }
 
-pub(crate) async fn create_profile_read_batch(
-    database: &Database,
+pub(crate) async fn enqueue_profile_read_batch_in_transaction(
+    transaction: &mut Transaction<'_, Sqlite>,
     request: CreateReadBatchRequest,
 ) -> Result<JobBatchSummary, JobQueueError> {
     let (workspace_id, profile_id, name, idempotency_key, source_urls) =
         validate_request(&request)?;
     let payload_hash = canonical_payload_hash(&workspace_id, &profile_id, &name, &source_urls)?;
-    let mut transaction = database.pool().begin().await?;
-    acquire_write_lock(&mut transaction).await?;
-    ensure_workspace(&mut transaction, &workspace_id).await?;
+    acquire_write_lock(transaction).await?;
+    ensure_workspace(transaction, &workspace_id).await?;
 
     let profile_status = sqlx::query_scalar::<_, String>(
         "SELECT status FROM profiles WHERE id = ?1 AND workspace_id = ?2",
     )
     .bind(&profile_id)
     .bind(&workspace_id)
-    .fetch_optional(&mut *transaction)
+    .fetch_optional(&mut **transaction)
     .await?
     .ok_or(JobQueueError::ProfileNotFound)?;
     if profile_status != "active" {
@@ -316,15 +315,13 @@ pub(crate) async fn create_profile_read_batch(
     )
     .bind(&workspace_id)
     .bind(&idempotency_key)
-    .fetch_optional(&mut *transaction)
+    .fetch_optional(&mut **transaction)
     .await?
     {
         if existing_hash != payload_hash {
             return Err(JobQueueError::IdempotencyConflict);
         }
-        let summary = batch_summary(&mut transaction, &workspace_id, &existing_id).await?;
-        transaction.commit().await?;
-        return Ok(summary);
+        return batch_summary(transaction, &workspace_id, &existing_id).await;
     }
 
     let batch_id = Uuid::new_v4().to_string();
@@ -341,7 +338,7 @@ pub(crate) async fn create_profile_read_batch(
     .bind(&name)
     .bind(&idempotency_key)
     .bind(&payload_hash)
-    .execute(&mut *transaction)
+    .execute(&mut **transaction)
     .await?;
     for (ordinal, source_url) in source_urls.iter().enumerate() {
         sqlx::query(
@@ -357,10 +354,18 @@ pub(crate) async fn create_profile_read_batch(
         .bind(&profile_id)
         .bind(ordinal as i64)
         .bind(source_url)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await?;
     }
-    let summary = batch_summary(&mut transaction, &workspace_id, &batch_id).await?;
+    batch_summary(transaction, &workspace_id, &batch_id).await
+}
+
+pub(crate) async fn create_profile_read_batch(
+    database: &Database,
+    request: CreateReadBatchRequest,
+) -> Result<JobBatchSummary, JobQueueError> {
+    let mut transaction = database.pool().begin().await?;
+    let summary = enqueue_profile_read_batch_in_transaction(&mut transaction, request).await?;
     transaction.commit().await?;
     Ok(summary)
 }

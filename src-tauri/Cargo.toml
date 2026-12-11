@@ -14,6 +14,7 @@ tauri-build = { version = "=2.8.0", features = [] }
 
 [dependencies]
 base64 = "=0.23.1"
+chrono = "=0.4.45"
 chrono-tz = { version = "=0.10.4", default-features = false, features = ["std"] }
 keyring = { version = "=4.2.0", default-features = false, features = ["v1"] }
 libc = "=0.2.191"

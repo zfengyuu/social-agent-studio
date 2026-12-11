@@ -2,9 +2,10 @@ use crate::{
     action_approvals::ActionApprovalError, browser::BrowserError, database::DatabaseError,
     extensions::ExtensionError, job_queue::JobQueueError, network_configs::NetworkConfigError,
     organization::OrganizationError, profile_details::ProfileDetailError,
-    profile_leases::ProfileLeaseError, profiles::ProfileError, secrets::SecretError,
-    social_accounts::SocialAccountError, social_identity_targets::SocialIdentityError,
-    workflow_registry::WorkflowError, workspace::WorkspaceError,
+    profile_leases::ProfileLeaseError, profiles::ProfileError, schedules::ScheduleError,
+    secrets::SecretError, social_accounts::SocialAccountError,
+    social_identity_targets::SocialIdentityError, workflow_registry::WorkflowError,
+    workspace::WorkspaceError,
 };
 use serde::Serialize;
 
@@ -861,6 +862,109 @@ impl From<JobQueueError> for AppError {
                 "worker_unavailable",
                 "Open this profile in worker mode before running read jobs.",
                 false,
+            ),
+        }
+    }
+}
+
+impl From<ScheduleError> for AppError {
+    fn from(error: ScheduleError) -> Self {
+        use ScheduleError::*;
+        match error {
+            Database => Self::new(
+                "schedule_unavailable",
+                "Scheduled read data is unavailable.",
+                true,
+            ),
+            InvalidReference => Self::new(
+                "invalid_schedule_reference",
+                "The requested schedule reference is invalid.",
+                false,
+            ),
+            InvalidName => Self::new(
+                "invalid_schedule_name",
+                "Schedule name must be between 1 and 80 characters.",
+                false,
+            ),
+            InvalidTimezone => Self::new(
+                "invalid_schedule_timezone",
+                "Choose a valid IANA timezone.",
+                false,
+            ),
+            InvalidLocalDateTime => Self::new(
+                "invalid_schedule_time",
+                "Choose a local date and time with minute precision.",
+                false,
+            ),
+            NonexistentLocalTime => Self::new(
+                "schedule_time_does_not_exist",
+                "That local time does not exist because of a clock change.",
+                false,
+            ),
+            AmbiguousLocalTime => Self::new(
+                "schedule_time_is_ambiguous",
+                "That local time occurs twice because of a clock change.",
+                false,
+            ),
+            TooSoon => Self::new(
+                "schedule_time_too_soon",
+                "Schedule the read at least 60 seconds in the future.",
+                false,
+            ),
+            TooFar => Self::new(
+                "schedule_time_too_far",
+                "Schedules can be set up to 90 days in the future.",
+                false,
+            ),
+            InvalidBatchSize => Self::new(
+                "invalid_schedule_url_count",
+                "A scheduled read must contain between 1 and 20 URLs.",
+                false,
+            ),
+            InvalidSourceUrl => Self::new(
+                "invalid_schedule_source_url",
+                "Use a supported HTTPS URL without credentials, fragments, or sensitive query values.",
+                false,
+            ),
+            DuplicateSourceUrl => Self::new(
+                "duplicate_schedule_source_url",
+                "A schedule cannot contain the same source URL twice.",
+                false,
+            ),
+            ProfileNotFound => Self::new(
+                "profile_not_found",
+                "The requested profile is no longer available.",
+                false,
+            ),
+            ProfileArchived => Self::new(
+                "profile_archived",
+                "Archived profiles cannot have scheduled reads.",
+                false,
+            ),
+            NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before managing schedules.",
+                false,
+            ),
+            WorkspaceChanged => Self::new(
+                "workspace_changed",
+                "The selected workspace changed. Reload schedules and try again.",
+                true,
+            ),
+            NotFound => Self::new(
+                "schedule_not_found",
+                "The requested schedule is no longer available.",
+                false,
+            ),
+            InvalidTransition => Self::new(
+                "schedule_not_cancellable",
+                "Only a pending schedule can be cancelled.",
+                false,
+            ),
+            WorkspaceTimezoneChanged => Self::new(
+                "schedule_timezone_changed",
+                "The workspace timezone changed since preview. Review the selected time again.",
+                true,
             ),
         }
     }
