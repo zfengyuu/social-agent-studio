@@ -77,8 +77,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
     path: "/approvals",
     label: "Approvals",
     group: "Social",
-    featureIds: ["F04-06"],
-    implemented: false,
+    featureIds: ["F02-05", "F04-06"],
+    implemented: true,
     navigation: true,
   },
   {

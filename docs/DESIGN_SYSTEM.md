@@ -17,7 +17,7 @@ The application route registry follows the groups and feature ownership in the t
 | /jobs | User-initiated queue for read-only profile jobs | F02-04 |
 | /activity | Runs and logs | F02-07 |
 | /inbox | Inbox and CRM | F04-10 / F04-11 |
-| /approvals | Approvals | F04-06 |
+| /approvals | Exact action approvals; approving a record never executes it | F02-05 / F04-06 |
 | /content | Content library | F04-04 / F05-01 |
 | /posts | Published posts/calendar | F04-09 |
 | /targets | Group/Page registry | F04-01 |
@@ -39,3 +39,5 @@ Global search: Ctrl/Cmd+K opens a local route palette that searches registered n
 F02-03 Automation searches the local 57-entry reference catalog by title, platform and app-derived category. BLOCKED/DEFERRED status, declared dependencies and safeguard notes remain visible. Entries are catalog-only and cannot run; a local form can save a named workspace draft with the currently empty, strict input schema. No social actions or schedules are wired to this route.
 
 F02-04 Job queue accepts a profile and 1–20 supported HTTPS page URLs for sequential reads. It requires a profile browser session that the user has already opened in this app with worker control enabled; the queue never opens a browser. The page displays queue state and pause/resume/cancel controls. Returned page text and accessibility snapshots are transient and visibly labeled `Untrusted page content`; clearing or leaving the page discards them. There is no publish/write action, workflow-template execution, or schedule in this screen. The 57 reference templates and their drafts remain catalog-only.
+
+F02-05's `/approvals` screen displays the selected workspace's actor, target URL, allowlisted action, exact typed payload and expiration for each local approval request. Pending requests require an explicit approve or reject action; approvals can be consumed once by trusted future Rust adapters only while the same identity-target link and verified account remain ready. The UI must state that approval records permission for one exact action scope and does not send anything.

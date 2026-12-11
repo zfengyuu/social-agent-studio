@@ -1,10 +1,10 @@
 use crate::{
-    browser::BrowserError, database::DatabaseError, extensions::ExtensionError,
-    job_queue::JobQueueError, network_configs::NetworkConfigError, organization::OrganizationError,
-    profile_details::ProfileDetailError, profile_leases::ProfileLeaseError, profiles::ProfileError,
-    secrets::SecretError, social_accounts::SocialAccountError,
-    social_identity_targets::SocialIdentityError, workflow_registry::WorkflowError,
-    workspace::WorkspaceError,
+    action_approvals::ActionApprovalError, browser::BrowserError, database::DatabaseError,
+    extensions::ExtensionError, job_queue::JobQueueError, network_configs::NetworkConfigError,
+    organization::OrganizationError, profile_details::ProfileDetailError,
+    profile_leases::ProfileLeaseError, profiles::ProfileError, secrets::SecretError,
+    social_accounts::SocialAccountError, social_identity_targets::SocialIdentityError,
+    workflow_registry::WorkflowError, workspace::WorkspaceError,
 };
 use serde::Serialize;
 
@@ -89,6 +89,71 @@ impl From<WorkflowError> for AppError {
                 "The selected workspace changed. Reload the workflow registry.",
                 true,
             ),
+        }
+    }
+}
+
+impl From<ActionApprovalError> for AppError {
+    fn from(error: ActionApprovalError) -> Self {
+        use ActionApprovalError::*;
+
+        match error {
+            InvalidReference => Self::new(
+                "invalid_action_approval_reference",
+                "The requested action approval reference is invalid.",
+                false,
+            ),
+            InvalidPayload => Self::new(
+                "invalid_action_payload",
+                "The action payload does not match the supported schema.",
+                false,
+            ),
+            InvalidExpiry => Self::new(
+                "invalid_action_approval_expiry",
+                "Choose an expiry of 15 minutes, 1 hour, or 24 hours.",
+                false,
+            ),
+            NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before managing approvals.",
+                false,
+            ),
+            WorkspaceChanged => Self::new(
+                "workspace_changed",
+                "The selected workspace changed. Reload approvals and try again.",
+                true,
+            ),
+            ActionNotReady => Self::new(
+                "action_scope_not_ready",
+                "The actor, account, and target are not currently ready for this action.",
+                false,
+            ),
+            ApprovalNotFound => Self::new(
+                "action_approval_not_found",
+                "The requested approval is no longer available.",
+                false,
+            ),
+            Expired => Self::new(
+                "action_approval_expired",
+                "This approval has expired; create a new request.",
+                false,
+            ),
+            InvalidTransition => Self::new(
+                "action_approval_transition_invalid",
+                "This approval can no longer be changed.",
+                false,
+            ),
+            ScopeMismatch => Self::new(
+                "action_approval_scope_mismatch",
+                "The requested actor, target, action, or payload differs from the approval.",
+                false,
+            ),
+            AlreadyConsumed => Self::new(
+                "action_approval_already_consumed",
+                "This approval has already been used.",
+                false,
+            ),
+            Database => Self::database_unavailable(),
         }
     }
 }

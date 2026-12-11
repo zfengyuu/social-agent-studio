@@ -1,3 +1,4 @@
+mod action_approvals;
 mod browser;
 pub mod database;
 mod diagnostics;
@@ -642,6 +643,69 @@ async fn set_identity_target_permission(
         &database,
         &mapping_id,
         permission_state,
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn create_action_approval(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    identity_id: String,
+    target_id: String,
+    action: action_approvals::ActionKind,
+    payload: serde_json::Value,
+    expires_in_seconds: i64,
+) -> Result<action_approvals::ActionApprovalSummary, errors::AppError> {
+    let database = state.database().await?;
+    action_approvals::create_action_approval(
+        &database,
+        &identity_id,
+        &target_id,
+        action,
+        &payload,
+        expires_in_seconds,
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn list_action_approvals(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+) -> Result<Vec<action_approvals::ActionApprovalSummary>, errors::AppError> {
+    let database = state.database().await?;
+    action_approvals::list_action_approvals(&database, &workspace_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn approve_action_approval(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    approval_id: String,
+) -> Result<action_approvals::ActionApprovalSummary, errors::AppError> {
+    let database = state.database().await?;
+    action_approvals::decide_action_approval(
+        &database,
+        &approval_id,
+        action_approvals::ActionApprovalDecision::Approved,
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn reject_action_approval(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    approval_id: String,
+) -> Result<action_approvals::ActionApprovalSummary, errors::AppError> {
+    let database = state.database().await?;
+    action_approvals::decide_action_approval(
+        &database,
+        &approval_id,
+        action_approvals::ActionApprovalDecision::Rejected,
     )
     .await
     .map_err(errors::AppError::from)
@@ -1444,6 +1508,10 @@ pub fn run() {
             create_identity_target,
             remove_identity_target,
             set_identity_target_permission,
+            create_action_approval,
+            list_action_approvals,
+            approve_action_approval,
+            reject_action_approval,
             list_network_configs,
             create_network_config,
             update_network_config,

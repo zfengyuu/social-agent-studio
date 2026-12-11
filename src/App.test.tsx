@@ -249,14 +249,27 @@ describe("application route shell", () => {
     expect(screen.queryByText("Not implemented")).not.toBeInTheDocument();
   });
 
-  it("loads a route directly from its hash URL", () => {
+  it("loads the local action approval route directly from its hash URL", async () => {
     window.location.hash = "#/approvals";
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "get_selected_workspace")
+        return {
+          id: "workspace-a",
+          name: "Workspace A",
+          timezone: "Asia/Ho_Chi_Minh",
+          contentLanguage: "vi",
+        } as never;
+      if (command === "list_profiles")
+        return [{ id: "profile-a", name: "Profile A", status: "active", archivedAt: null }] as never;
+      if (command === "list_social_identities" || command === "list_social_accounts"
+        || command === "list_identity_targets" || command === "list_action_approvals") return [] as never;
+      return undefined as never;
+    });
     render(<App />);
 
-    expect(
-      screen.getByRole("heading", { name: "Approvals" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("F04-06")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Action approvals" })).toBeInTheDocument();
+    expect(screen.getByText("No approval requests yet.")).toBeInTheDocument();
+    expect(screen.getByText(/does not send, publish or reply/)).toBeInTheDocument();
   });
 
   it("loads a concrete profile detail route from its selected local records", async () => {

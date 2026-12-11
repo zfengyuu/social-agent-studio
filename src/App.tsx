@@ -15,6 +15,7 @@ import ExtensionsPage from "@/features/extensions/ExtensionsPage";
 import NetworkSettingsPage from "@/features/network/NetworkSettingsPage";
 import AutomationPage from "@/features/automation/AutomationPage";
 import JobQueuePage from "@/features/jobs/JobQueuePage";
+import ActionApprovalsPage from "@/features/approvals/ActionApprovalsPage";
 import {
   resolveRoute,
   routePathFromLocation,
@@ -99,6 +100,10 @@ function RouteContent({ route, path }: { route: RouteDefinition | undefined; pat
 
   if (route.path === "/jobs") {
     return <JobQueuePage />;
+  }
+
+  if (route.path === "/approvals") {
+    return <ActionApprovalsPage />;
   }
 
   return <RoutePlaceholder route={route} />;

@@ -95,4 +95,13 @@ describe("typed route registry", () => {
       implemented: true,
     });
   });
+
+  it("marks the local action approval ledger as implemented", async () => {
+    const { routeRegistry } = await loadRegistry();
+
+    expect(routeRegistry.find((route) => route.path === "/approvals")).toMatchObject({
+      featureIds: ["F02-05", "F04-06"],
+      implemented: true,
+    });
+  });
 });
