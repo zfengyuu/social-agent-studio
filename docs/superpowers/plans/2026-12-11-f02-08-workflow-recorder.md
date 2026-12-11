@@ -75,10 +75,10 @@
 
 ### Task 5: Acceptance, independent review and delivery
 
-- [x] Run full Rust (195/195) and frontend (163/163) suites; sidecar is unchanged and not rerun. Clippy `-D warnings`, rustfmt, typecheck, production build, capability check, tracker, `git diff --check`, Chromium E2E and unsigned macOS 27.2 arm64 app build pass. Complete the staged credential scan before commit.
+- [x] Run full Rust (195/195) and frontend (163/163) suites; sidecar is unchanged and not rerun. Clippy `-D warnings`, rustfmt, typecheck, production build, capability check, tracker, `git diff --check`, Chromium E2E and unsigned macOS 27.2 arm64 app build pass. Staged path and credential-signature scans pass with no matches.
 - [x] Update contract/design/schema/feature docs and regenerate `docs/ROADMAP.md`; `python3 scripts/track.py --check` validates all 120 features and dependencies.
 - [x] Obtain independent backend/schema and UI/E2E reviews, fix findings test-first, rerun the review regressions and required checks, and record every failed check in F02-08.
-- [ ] Mark F02-08 DONE only after both reviews and every required acceptance check pass; stage an explicit file allowlist, commit and push the feature branch, fast-forward `main`, and verify refs before phase close.
+- [x] Mark F02-08 DONE after both reviews and all required acceptance checks passed; stage the explicit 27-file allowlist, commit as `cf217d5`, push the feature branch and fast-forward `main`. Verify `origin/main` and `origin/codex/F02-08-workflow-recorder` both resolve to `cf217d5` before closing P02.
 
 ## Review Gate
 
