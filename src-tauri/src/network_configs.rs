@@ -211,9 +211,14 @@ pub(crate) async fn create_network_config(
     let id = Uuid::new_v4().to_string();
     let secret_ref = if let Some(credentials) = config.credentials {
         let reference = Uuid::new_v4().to_string();
-        vault
+        if let Err(error) = vault
             .store_opaque_secret(&reference, encode_credentials(credentials))
-            .await?;
+            .await
+        {
+            rollback_and_reconcile_created_secret(transaction, database, vault, Some(&reference))
+                .await;
+            return Err(error.into());
+        }
         Some(reference)
     } else {
         None
@@ -289,9 +294,14 @@ pub(crate) async fn update_network_config(
     let credentials_allowed = config.protocol == NetworkProtocol::Https;
     let created_reference = if let Some(credentials) = config.credentials {
         let reference = Uuid::new_v4().to_string();
-        vault
+        if let Err(error) = vault
             .store_opaque_secret(&reference, encode_credentials(credentials))
-            .await?;
+            .await
+        {
+            rollback_and_reconcile_created_secret(transaction, database, vault, Some(&reference))
+                .await;
+            return Err(error.into());
+        }
         next_reference = Some(reference.clone());
         Some(reference)
     } else if clear_credentials || !credentials_allowed {
@@ -883,7 +893,12 @@ mod tests {
     use zeroize::Zeroizing;
 
     #[derive(Clone, Default)]
-    struct MemoryKeychain(Arc<Mutex<HashMap<String, Vec<u8>>>>, Arc<AtomicBool>);
+    struct MemoryKeychain(
+        Arc<Mutex<HashMap<String, Vec<u8>>>>,
+        Arc<AtomicBool>,
+        Arc<AtomicBool>,
+        Arc<AtomicBool>,
+    );
 
     impl CredentialBackend for MemoryKeychain {
         fn write(&self, reference: &str, secret: &[u8]) -> Result<(), CredentialError> {
@@ -891,10 +906,16 @@ mod tests {
                 .lock()
                 .expect("memory keychain lock")
                 .insert(reference.to_owned(), secret.to_vec());
+            if self.3.swap(false, Ordering::SeqCst) {
+                return Err(CredentialError::Unavailable);
+            }
             Ok(())
         }
 
         fn read(&self, reference: &str) -> Result<Zeroizing<Vec<u8>>, CredentialError> {
+            if self.2.load(Ordering::SeqCst) {
+                return Err(CredentialError::Unavailable);
+            }
             self.0
                 .lock()
                 .expect("memory keychain lock")
@@ -1567,6 +1588,168 @@ mod tests {
             assert_eq!(
                 fixture.vault.resolve_opaque_secret(&queued_reference).await,
                 Err(crate::secrets::SecretError::NoSavedKey)
+            );
+        });
+    }
+
+    #[test]
+    fn ambiguous_keychain_write_is_queued_for_create_when_read_and_delete_are_unavailable() {
+        tauri::async_runtime::block_on(async {
+            let fixture = Fixture::new("create-ambiguous-keychain-write").await;
+            let workspace = create_workspace(&fixture.database, "Network", "UTC", "en")
+                .await
+                .expect("create workspace");
+            fixture.keychain.1.store(true, Ordering::SeqCst);
+            fixture.keychain.2.store(true, Ordering::SeqCst);
+            fixture.keychain.3.store(true, Ordering::SeqCst);
+
+            assert!(
+                create_network_config(
+                    &fixture.database,
+                    &fixture.vault,
+                    &workspace.id,
+                    validate_network_config(
+                        "Office",
+                        "https",
+                        "proxy.example",
+                        443,
+                        None,
+                        Some("proxy-user"),
+                        Some("ambiguous-create-secret"),
+                    )
+                    .expect("validate proxy"),
+                )
+                .await
+                .is_err()
+            );
+
+            let queued_reference: String =
+                sqlx::query_scalar("SELECT secret_ref FROM network_secret_cleanup_queue LIMIT 1")
+                    .fetch_one(fixture.database.pool())
+                    .await
+                    .expect("queue the reference after ambiguous write");
+            assert!(
+                fixture
+                    .keychain
+                    .0
+                    .lock()
+                    .expect("memory keychain lock")
+                    .contains_key(&queued_reference)
+            );
+            let config_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM network_configs")
+                .fetch_one(fixture.database.pool())
+                .await
+                .expect("count configs after failed create");
+            assert_eq!(config_count, 0);
+
+            fixture.keychain.1.store(false, Ordering::SeqCst);
+            fixture.keychain.2.store(false, Ordering::SeqCst);
+            let loaded = list_network_configs(&fixture.database, &fixture.vault, &workspace.id)
+                .await
+                .expect("retry cleanup after Keychain recovery");
+            assert!(!loaded.credential_cleanup_pending);
+            assert!(loaded.configs.is_empty());
+            assert_eq!(
+                fixture.vault.resolve_opaque_secret(&queued_reference).await,
+                Err(crate::secrets::SecretError::NoSavedKey)
+            );
+        });
+    }
+
+    #[test]
+    fn ambiguous_keychain_write_is_queued_for_update_when_read_and_delete_are_unavailable() {
+        tauri::async_runtime::block_on(async {
+            let fixture = Fixture::new("update-ambiguous-keychain-write").await;
+            let workspace = create_workspace(&fixture.database, "Network", "UTC", "en")
+                .await
+                .expect("create workspace");
+            let created = create_network_config(
+                &fixture.database,
+                &fixture.vault,
+                &workspace.id,
+                validate_network_config(
+                    "Office",
+                    "https",
+                    "proxy.example",
+                    443,
+                    None,
+                    Some("proxy-user"),
+                    Some("old-secret"),
+                )
+                .expect("validate initial config"),
+            )
+            .await
+            .expect("create initial config");
+            let old_reference: String =
+                sqlx::query_scalar("SELECT secret_ref FROM network_configs WHERE id = ?1")
+                    .bind(&created.id)
+                    .fetch_one(fixture.database.pool())
+                    .await
+                    .expect("read initial credential reference");
+            fixture.keychain.1.store(true, Ordering::SeqCst);
+            fixture.keychain.2.store(true, Ordering::SeqCst);
+            fixture.keychain.3.store(true, Ordering::SeqCst);
+
+            assert!(
+                update_network_config(
+                    &fixture.database,
+                    &fixture.vault,
+                    &workspace.id,
+                    &created.id,
+                    validate_network_config(
+                        "Office",
+                        "https",
+                        "proxy.example",
+                        443,
+                        None,
+                        Some("proxy-user"),
+                        Some("ambiguous-update-secret"),
+                    )
+                    .expect("validate replacement config"),
+                    false,
+                )
+                .await
+                .is_err()
+            );
+
+            let current_reference: String =
+                sqlx::query_scalar("SELECT secret_ref FROM network_configs WHERE id = ?1")
+                    .bind(&created.id)
+                    .fetch_one(fixture.database.pool())
+                    .await
+                    .expect("read unchanged credential reference");
+            assert_eq!(current_reference, old_reference);
+            let queued_reference: String =
+                sqlx::query_scalar("SELECT secret_ref FROM network_secret_cleanup_queue LIMIT 1")
+                    .fetch_one(fixture.database.pool())
+                    .await
+                    .expect("queue the replacement reference after ambiguous write");
+            assert_ne!(queued_reference, old_reference);
+            assert!(
+                fixture
+                    .keychain
+                    .0
+                    .lock()
+                    .expect("memory keychain lock")
+                    .contains_key(&queued_reference)
+            );
+
+            fixture.keychain.1.store(false, Ordering::SeqCst);
+            fixture.keychain.2.store(false, Ordering::SeqCst);
+            let loaded = list_network_configs(&fixture.database, &fixture.vault, &workspace.id)
+                .await
+                .expect("retry cleanup after Keychain recovery");
+            assert!(!loaded.credential_cleanup_pending);
+            assert_eq!(
+                fixture.vault.resolve_opaque_secret(&queued_reference).await,
+                Err(crate::secrets::SecretError::NoSavedKey)
+            );
+            assert!(
+                fixture
+                    .vault
+                    .resolve_opaque_secret(&old_reference)
+                    .await
+                    .is_ok()
             );
         });
     }
