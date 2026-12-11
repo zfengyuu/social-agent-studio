@@ -1,9 +1,9 @@
 use crate::{
-    action_approvals::ActionApprovalError, browser::BrowserError, database::DatabaseError,
-    extensions::ExtensionError, job_queue::JobQueueError, network_configs::NetworkConfigError,
-    organization::OrganizationError, profile_details::ProfileDetailError,
-    profile_leases::ProfileLeaseError, profiles::ProfileError, schedules::ScheduleError,
-    secrets::SecretError, social_accounts::SocialAccountError,
+    action_approvals::ActionApprovalError, activity::ActivityError, browser::BrowserError,
+    database::DatabaseError, extensions::ExtensionError, job_queue::JobQueueError,
+    network_configs::NetworkConfigError, organization::OrganizationError,
+    profile_details::ProfileDetailError, profile_leases::ProfileLeaseError, profiles::ProfileError,
+    schedules::ScheduleError, secrets::SecretError, social_accounts::SocialAccountError,
     social_identity_targets::SocialIdentityError, workflow_registry::WorkflowError,
     workspace::WorkspaceError,
 };
@@ -862,6 +862,53 @@ impl From<JobQueueError> for AppError {
                 "worker_unavailable",
                 "Open this profile in worker mode before running read jobs.",
                 false,
+            ),
+        }
+    }
+}
+
+impl From<ActivityError> for AppError {
+    fn from(error: ActivityError) -> Self {
+        match error {
+            ActivityError::Database => Self::new(
+                "activity_unavailable",
+                "The local activity history is unavailable.",
+                true,
+            ),
+            ActivityError::NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before viewing activity.",
+                false,
+            ),
+            ActivityError::WorkspaceChanged => Self::new(
+                "workspace_changed",
+                "The selected workspace changed. Reload activity.",
+                true,
+            ),
+            ActivityError::InvalidReference | ActivityError::InvalidFilter => Self::new(
+                "invalid_activity_filter",
+                "One or more activity filters are not supported.",
+                false,
+            ),
+            ActivityError::RunNotFound => Self::new(
+                "activity_run_not_found",
+                "The requested run is no longer available.",
+                false,
+            ),
+            ActivityError::InvalidSourceUrl => Self::new(
+                "invalid_activity_source",
+                "The saved source is not an approved read-only page URL.",
+                false,
+            ),
+            ActivityError::SourceNotFound => Self::new(
+                "activity_source_not_found",
+                "The source is no longer available in this workspace.",
+                false,
+            ),
+            ActivityError::OpenFailed => Self::new(
+                "activity_source_open_failed",
+                "The source page could not be opened by the system browser.",
+                true,
             ),
         }
     }

@@ -364,8 +364,27 @@ pub(crate) async fn create_profile_read_batch(
     database: &Database,
     request: CreateReadBatchRequest,
 ) -> Result<JobBatchSummary, JobQueueError> {
+    let workspace_id = validate_uuid(&request.workspace_id)?;
     let mut transaction = database.pool().begin().await?;
     let summary = enqueue_profile_read_batch_in_transaction(&mut transaction, request).await?;
+    let has_create_audit: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM audit_logs WHERE workspace_id = ?1 \
+         AND batch_id = ?2 AND action = 'batch_created')",
+    )
+    .bind(&workspace_id)
+    .bind(&summary.id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if !has_create_audit {
+        record_user_batch_action(
+            &mut transaction,
+            &workspace_id,
+            &summary.profile_id,
+            &summary.id,
+            "batch_created",
+        )
+        .await?;
+    }
     transaction.commit().await?;
     Ok(summary)
 }
@@ -481,9 +500,44 @@ async fn update_batch_state(
         .execute(&mut *transaction)
         .await?;
     }
+    let audit_action = match action {
+        "pause" => "batch_paused",
+        "resume" => "batch_resumed",
+        "cancel" => "batch_cancelled",
+        _ => return Err(JobQueueError::InvalidTransition),
+    };
+    record_user_batch_action(
+        &mut transaction,
+        &workspace_id,
+        &profile_id,
+        &batch_id,
+        audit_action,
+    )
+    .await?;
     let summary = batch_summary(&mut transaction, &workspace_id, &batch_id).await?;
     transaction.commit().await?;
     Ok(summary)
+}
+
+async fn record_user_batch_action(
+    transaction: &mut Transaction<'_, Sqlite>,
+    workspace_id: &str,
+    profile_id: &str,
+    batch_id: &str,
+    action: &str,
+) -> Result<(), JobQueueError> {
+    sqlx::query(
+        "INSERT INTO audit_logs \
+         (workspace_id, profile_id, batch_id, action, actor, occurred_at) \
+         VALUES (?1, ?2, ?3, ?4, 'user', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+    )
+    .bind(workspace_id)
+    .bind(profile_id)
+    .bind(batch_id)
+    .bind(action)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
 }
 
 pub(crate) async fn recover_interrupted_reads(database: &Database) -> Result<u64, JobQueueError> {
@@ -1246,7 +1300,7 @@ mod tests {
     }
 
     #[test]
-    fn enqueue_is_idempotent_and_rejects_conflicting_payloads() {
+    fn user_queue_actions_are_audited_without_duplicate_idempotent_creates() {
         let temp = TempDirectory::new("idempotency");
         tauri::async_runtime::block_on(async {
             let database = Database::open(temp.path().join("workspace.sqlite3"))
@@ -1283,6 +1337,25 @@ mod tests {
             .expect("replay idempotent request");
             assert_eq!(first.id, replay.id);
             assert_eq!(replay.jobs.len(), 1);
+
+            let create_audit_count: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM audit_logs WHERE batch_id = ?1 AND action = 'batch_created'",
+            )
+            .bind(&first.id)
+            .fetch_one(database.pool())
+            .await
+            .expect("count create audit rows");
+            assert_eq!(create_audit_count, 1, "idempotent create is audited once");
+
+            pause_job_batch(&database, &workspace.id, &first.id)
+                .await
+                .expect("pause batch");
+            resume_job_batch(&database, &workspace.id, &first.id)
+                .await
+                .expect("resume batch");
+            cancel_job_batch(&database, &workspace.id, &first.id)
+                .await
+                .expect("cancel batch");
             assert_eq!(
                 create_profile_read_batch(
                     &database,
@@ -1296,6 +1369,67 @@ mod tests {
                 .await,
                 Err(JobQueueError::IdempotencyConflict)
             );
+
+            let actions: Vec<String> =
+                sqlx::query_scalar("SELECT action FROM audit_logs WHERE batch_id = ?1 ORDER BY id")
+                    .bind(&first.id)
+                    .fetch_all(database.pool())
+                    .await
+                    .expect("read audit actions");
+            assert_eq!(
+                actions,
+                [
+                    "batch_created",
+                    "batch_paused",
+                    "batch_resumed",
+                    "batch_cancelled"
+                ]
+            );
+            let audit_columns: Vec<String> =
+                sqlx::query_scalar("SELECT name FROM pragma_table_info('audit_logs')")
+                    .fetch_all(database.pool())
+                    .await
+                    .expect("read audit table columns");
+            assert!(!audit_columns.iter().any(|column| matches!(
+                column.as_str(),
+                "payload" | "page_text" | "source_url" | "cookie" | "secret"
+            )));
+        });
+    }
+
+    #[test]
+    fn uppercase_workspace_uuid_creates_audit_with_canonical_id() {
+        let temp = TempDirectory::new("uppercase-workspace-audit");
+        tauri::async_runtime::block_on(async {
+            let database = Database::open(temp.path().join("workspace.sqlite3"))
+                .await
+                .expect("open database");
+            let workspace = create_workspace(&database, "Workspace", "UTC", "en")
+                .await
+                .expect("create workspace");
+            let profile = create_profile(&database, "Profile")
+                .await
+                .expect("create profile");
+            let uppercase_workspace_id = workspace.id.to_uppercase();
+            let batch = create_profile_read_batch(
+                &database,
+                request(
+                    &uppercase_workspace_id,
+                    &profile.id,
+                    "7f98a145-eaec-4e47-a995-8c22907f6440",
+                    &["https://www.facebook.com/groups/123"],
+                ),
+            )
+            .await
+            .expect("uppercase UUID spelling remains valid");
+            let audited_workspace_id: String = sqlx::query_scalar(
+                "SELECT workspace_id FROM audit_logs WHERE batch_id = ?1 AND action = 'batch_created'",
+            )
+            .bind(&batch.id)
+            .fetch_one(database.pool())
+            .await
+            .expect("read canonical audit workspace");
+            assert_eq!(audited_workspace_id, workspace.id);
         });
     }
 

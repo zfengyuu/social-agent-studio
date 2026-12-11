@@ -62,7 +62,7 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Activity",
     group: "Operations",
     featureIds: ["F02-07"],
-    implemented: false,
+    implemented: true,
     navigation: true,
   },
   {

@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:sidecar": "npm run prepare:test-browser && node scripts/run-sidecar-tests.mjs",
     "test:e2e:scheduler": "node scripts/e2e-scheduler.mjs",
+    "test:e2e:activity": "node scripts/e2e-activity.mjs",
     "test:chrome": "node scripts/smoke-installed-chrome.mjs",
     "prepare:sidecar": "node scripts/prepare-browser-runtime.mjs",
     "prepare:test-browser": "node scripts/prepare-test-browser.mjs",

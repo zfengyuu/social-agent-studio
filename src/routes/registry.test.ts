@@ -113,4 +113,13 @@ describe("typed route registry", () => {
       implemented: true,
     });
   });
+
+  it("marks the local activity timeline and run details as implemented", async () => {
+    const { routeRegistry } = await loadRegistry();
+
+    expect(routeRegistry.find((route) => route.path === "/activity")).toMatchObject({
+      featureIds: ["F02-07"],
+      implemented: true,
+    });
+  });
 });

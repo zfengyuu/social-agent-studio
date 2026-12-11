@@ -163,7 +163,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let database = Database::open(&path).await.expect("open fresh database");
             let info = database.info().await.expect("read database info");
-            assert_eq!(info.schema_version, 17);
+            assert_eq!(info.schema_version, 18);
             assert_eq!(info.path, path.to_string_lossy());
             assert_eq!(info.journal_mode.to_ascii_lowercase(), "wal");
             assert_eq!(database.pool.options().get_max_connections(), 1);
@@ -194,7 +194,10 @@ mod tests {
                 .await
                 .expect("open fresh database");
             let info = database.info().await.expect("read schema version");
-            assert_eq!(info.schema_version, 17, "migration 17 adds scheduled reads");
+            assert_eq!(
+                info.schema_version, 18,
+                "schema includes scheduled reads and activity logs"
+            );
 
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -208,6 +211,220 @@ mod tests {
     }
 
     #[test]
+    fn fresh_database_creates_activity_log_schema() {
+        let temp = TempDirectory::new("activity-log-schema");
+        tauri::async_runtime::block_on(async {
+            let database = Database::open(temp.path().join("workspace.sqlite3"))
+                .await
+                .expect("open fresh database");
+            let info = database.info().await.expect("read schema version");
+            assert_eq!(info.schema_version, 18, "migration 18 adds activity logs");
+
+            let tables: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM sqlite_master WHERE type = 'table' \
+                 AND name IN ('activity_logs', 'audit_logs') ORDER BY name",
+            )
+            .fetch_all(database.pool())
+            .await
+            .expect("list activity tables");
+            assert_eq!(tables, ["activity_logs", "audit_logs"]);
+
+            for table in ["activity_logs", "audit_logs"] {
+                let columns: Vec<String> =
+                    sqlx::query_scalar("SELECT name FROM pragma_table_info(?1) ORDER BY cid")
+                        .bind(table)
+                        .fetch_all(database.pool())
+                        .await
+                        .expect("list activity table columns");
+                assert!(columns.contains(&"workspace_id".to_owned()));
+                assert!(columns.contains(&"profile_id".to_owned()));
+                assert!(!columns.iter().any(|column| matches!(
+                    column.as_str(),
+                    "payload"
+                        | "page_text"
+                        | "aria_snapshot"
+                        | "screenshot_bytes"
+                        | "cookie"
+                        | "secret"
+                )));
+            }
+        });
+    }
+
+    #[test]
+    fn version_seventeen_upgrade_preserves_queue_and_backfills_activity() {
+        let temp = TempDirectory::new("v17-activity-upgrade");
+        let path = temp.path().join("workspace.sqlite3");
+        const WORKSPACE_ID: &str = "21d12c7e-37a6-4e23-9134-6d1eab3c1052";
+        const PROFILE_ID: &str = "71ca713a-c7e0-4e5b-a8d7-0db8723aaae2";
+        const STORAGE_KEY: &str = "816aa8ed-45b0-4f33-987f-c09e0b49e112";
+        const BATCH_ID: &str = "5b0a9e67-b6c2-4298-93bf-87ee1c1ea652";
+        const JOB_ID: &str = "d3848bb5-a46f-4a9b-a77a-4d6f23bd2faf";
+        const RUN_ID: &str = "579e3598-3fd7-46a9-96f4-350f6a74ad13";
+        const LEASE_OWNER_ID: &str = "3b1e9b57-4327-4890-94e4-9ee7d71f10c5";
+        const CREATED_AT: &str = "2026-12-11T00:00:00.000Z";
+        const FINISHED_AT: &str = "2026-12-11T00:00:03.000Z";
+
+        tauri::async_runtime::block_on(async {
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(&path)
+                        .create_if_missing(true)
+                        .foreign_keys(true)
+                        .journal_mode(SqliteJournalMode::Wal),
+                )
+                .await
+                .expect("create v17 database");
+            MIGRATOR
+                .run_to(17, &pool)
+                .await
+                .expect("apply migrations through v17");
+            sqlx::query(
+                "INSERT INTO workspaces (id, name, timezone, created_at, updated_at) \
+                 VALUES (?1, 'Activity workspace', 'UTC', ?2, ?2)",
+            )
+            .bind(WORKSPACE_ID)
+            .bind(CREATED_AT)
+            .execute(&pool)
+            .await
+            .expect("insert v17 workspace");
+            sqlx::query(
+                "INSERT INTO profiles \
+                 (id, workspace_id, name, storage_key, status, archived_at, created_at, updated_at) \
+                 VALUES (?1, ?2, 'Activity profile', ?3, 'active', NULL, ?4, ?4)",
+            )
+            .bind(PROFILE_ID)
+            .bind(WORKSPACE_ID)
+            .bind(STORAGE_KEY)
+            .bind(CREATED_AT)
+            .execute(&pool)
+            .await
+            .expect("insert v17 profile");
+            sqlx::query(
+                "INSERT INTO app_metadata (key, value_json, created_at, updated_at) \
+                 VALUES ('selected_workspace_id', json_quote(?1), ?2, ?2)",
+            )
+            .bind(WORKSPACE_ID)
+            .bind(CREATED_AT)
+            .execute(&pool)
+            .await
+            .expect("select v17 workspace");
+            sqlx::query(
+                "INSERT INTO job_batches \
+                 (id, workspace_id, profile_id, name, idempotency_key, payload_hash, state, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, 'Historical read', 'a4fcf86d-192c-4849-a92d-2d13b4bf8f07', \
+                         ?4, 'completed', ?5, ?6)",
+            )
+            .bind(BATCH_ID)
+            .bind(WORKSPACE_ID)
+            .bind(PROFILE_ID)
+            .bind("a".repeat(64))
+            .bind(CREATED_AT)
+            .bind(FINISHED_AT)
+            .execute(&pool)
+            .await
+            .expect("insert v17 batch");
+            sqlx::query(
+                "INSERT INTO jobs \
+                 (id, batch_id, workspace_id, profile_id, ordinal, kind, source_url, state, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, 0, 'profile_read', 'https://www.facebook.com/groups/123', \
+                         'succeeded', ?5, ?6)",
+            )
+            .bind(JOB_ID)
+            .bind(BATCH_ID)
+            .bind(WORKSPACE_ID)
+            .bind(PROFILE_ID)
+            .bind(CREATED_AT)
+            .bind(FINISHED_AT)
+            .execute(&pool)
+            .await
+            .expect("insert v17 job");
+            sqlx::query(
+                "INSERT INTO job_runs \
+                 (id, job_id, attempt, lease_owner_id, state, started_at, finished_at) \
+                 VALUES (?1, ?2, 1, ?3, 'succeeded', ?4, ?5)",
+            )
+            .bind(RUN_ID)
+            .bind(JOB_ID)
+            .bind(LEASE_OWNER_ID)
+            .bind(CREATED_AT)
+            .bind(FINISHED_AT)
+            .execute(&pool)
+            .await
+            .expect("insert v17 run");
+            for (ordinal, step_key) in ["navigate", "read", "snapshot"].into_iter().enumerate() {
+                sqlx::query(
+                    "INSERT INTO step_runs \
+                     (id, job_run_id, ordinal, step_key, state, completeness, result_byte_count, \
+                      result_character_count, started_at, finished_at) \
+                     VALUES (?1, ?2, ?3, ?4, 'succeeded', 'complete', 10, 8, ?5, ?6)",
+                )
+                .bind(uuid::Uuid::new_v4().to_string())
+                .bind(RUN_ID)
+                .bind(ordinal as i64)
+                .bind(step_key)
+                .bind(CREATED_AT)
+                .bind(FINISHED_AT)
+                .execute(&pool)
+                .await
+                .expect("insert v17 step");
+            }
+            pool.close().await;
+
+            let upgraded = Database::open(&path).await.expect("upgrade v17 to v18");
+            assert_eq!(
+                upgraded
+                    .info()
+                    .await
+                    .expect("read upgraded version")
+                    .schema_version,
+                18
+            );
+            let queue_rows: i64 = sqlx::query_scalar(
+                "SELECT (SELECT COUNT(*) FROM job_batches WHERE id = ?1) \
+                 + (SELECT COUNT(*) FROM jobs WHERE id = ?2) \
+                 + (SELECT COUNT(*) FROM job_runs WHERE id = ?3) \
+                 + (SELECT COUNT(*) FROM step_runs WHERE job_run_id = ?3)",
+            )
+            .bind(BATCH_ID)
+            .bind(JOB_ID)
+            .bind(RUN_ID)
+            .fetch_one(upgraded.pool())
+            .await
+            .expect("count retained queue rows");
+            assert_eq!(queue_rows, 6, "batch, job, run and three steps survive");
+            let event_count: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM activity_logs WHERE workspace_id = ?1")
+                    .bind(WORKSPACE_ID)
+                    .fetch_one(upgraded.pool())
+                    .await
+                    .expect("count backfilled activity");
+            assert_eq!(
+                event_count, 9,
+                "only reconstructible lifecycle facts are backfilled"
+            );
+            let snapshots: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM activity_logs WHERE event_type = 'migration_snapshot' \
+                 AND to_state IN ('completed', 'succeeded') AND job_run_id IS NULL",
+            )
+            .fetch_one(upgraded.pool())
+            .await
+            .expect("count labeled historical state snapshots");
+            assert_eq!(
+                snapshots, 2,
+                "current batch/job state is labeled as a snapshot"
+            );
+            let audit_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_logs")
+                .fetch_one(upgraded.pool())
+                .await
+                .expect("count newly created audit rows");
+            assert_eq!(audit_count, 0, "v17 has no user-action history to backfill");
+        });
+    }
+
+    #[test]
     fn fresh_database_creates_workspace_scoped_action_approval_schema() {
         let temp = TempDirectory::new("action-approvals");
         tauri::async_runtime::block_on(async {
@@ -216,7 +433,7 @@ mod tests {
                 .expect("open fresh database");
             let info = database.info().await.expect("read schema version");
             assert_eq!(
-                info.schema_version, 17,
+                info.schema_version, 18,
                 "schema includes action approvals and scheduled reads"
             );
             let tables: Vec<String> = sqlx::query_scalar(
@@ -284,7 +501,7 @@ mod tests {
                     .await
                     .expect("read schema version")
                     .schema_version,
-                17
+                18
             );
             let retained: String = sqlx::query_scalar("SELECT name FROM profiles WHERE id = ?1")
                 .bind(PROFILE_ID)
@@ -418,7 +635,7 @@ mod tests {
                     .await
                     .expect("read schema version")
                     .schema_version,
-                17
+                18
             );
             let retained: (String, String, String, String) = sqlx::query_as(
                 "SELECT profiles.name, social_identities.display_name, social_targets.canonical_url, \
@@ -545,7 +762,7 @@ mod tests {
                     .await
                     .expect("read schema version")
                     .schema_version,
-                17
+                18
             );
             let profile_name: String =
                 sqlx::query_scalar("SELECT name FROM profiles WHERE id = ?1 AND workspace_id = ?2")
@@ -577,7 +794,7 @@ mod tests {
                 .await
                 .expect("open fresh database");
             let info = database.info().await.expect("read current schema version");
-            assert_eq!(info.schema_version, 17);
+            assert_eq!(info.schema_version, 18);
 
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -702,7 +919,7 @@ mod tests {
                 .await
                 .expect("open fresh database");
             let info = database.info().await.expect("read current schema version");
-            assert_eq!(info.schema_version, 17);
+            assert_eq!(info.schema_version, 18);
 
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -740,7 +957,7 @@ mod tests {
                 .await
                 .expect("open fresh database");
             let info = database.info().await.expect("read current schema version");
-            assert_eq!(info.schema_version, 17);
+            assert_eq!(info.schema_version, 18);
 
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -844,7 +1061,7 @@ mod tests {
                     .await
                     .expect("read upgraded schema version")
                     .schema_version,
-                17
+                18
             );
             let retained: (String, String, i64) =
                 sqlx::query_as("SELECT name, host, port FROM network_configs WHERE id = ?1")
@@ -946,7 +1163,7 @@ mod tests {
                 .expect("upgrade version-nine DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                17
+                18
             );
             let retained: (String, String) =
                 sqlx::query_as("SELECT name, workspace_id FROM profiles WHERE id = ?1")
@@ -1044,7 +1261,7 @@ mod tests {
                 .expect("upgrade version-eight DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                17
+                18
             );
             let health_check: (String, String, String) = sqlx::query_as(
                 "SELECT health, checked_at, source FROM social_account_health_checks \
@@ -1239,7 +1456,7 @@ mod tests {
 
             let upgraded = Database::open(&path).await.expect("upgrade fixture");
             let info = upgraded.info().await.expect("read upgraded database info");
-            assert_eq!(info.schema_version, 17);
+            assert_eq!(info.schema_version, 18);
 
             let row = sqlx::query(
                 "SELECT value_json, created_at, updated_at \
@@ -1294,7 +1511,7 @@ mod tests {
                 .expect("upgrade version-three DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                17
+                18
             );
             let retained_name: String =
                 sqlx::query_scalar("SELECT name FROM workspaces WHERE id = ?1")
@@ -1365,7 +1582,7 @@ mod tests {
                 .expect("upgrade version-four DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                17
+                18
             );
             let retained_profile: (String, String) =
                 sqlx::query_as("SELECT name, storage_key FROM profiles WHERE id = ?1")

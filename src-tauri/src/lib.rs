@@ -1,4 +1,5 @@
 mod action_approvals;
+mod activity;
 mod browser;
 pub mod database;
 mod diagnostics;
@@ -1027,6 +1028,55 @@ async fn cancel_job_batch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+async fn list_activity_events(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    profile_id: Option<String>,
+    event_type: Option<String>,
+    outcome: Option<String>,
+    limit: Option<u16>,
+) -> Result<Vec<activity::ActivityEvent>, errors::AppError> {
+    let database = state.database().await?;
+    activity::list_activity_events(
+        &database,
+        activity::ActivityFilterInput {
+            workspace_id,
+            profile_id,
+            event_type,
+            outcome,
+            limit,
+        },
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn get_activity_run_detail(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    run_id: String,
+) -> Result<activity::ActivityRunDetail, errors::AppError> {
+    let database = state.database().await?;
+    activity::get_activity_run_detail(&database, &workspace_id, &run_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn open_activity_source(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    job_id: String,
+) -> Result<(), errors::AppError> {
+    let database = state.database().await?;
+    activity::open_activity_source(&app, &database, &workspace_id, &job_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
 async fn preview_schedule_time(
     state: tauri::State<'_, diagnostics::DatabaseState>,
     workspace_id: String,
@@ -1523,6 +1573,7 @@ async fn retry_database(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(secrets::SecretVault::from_system_keychain())
         .invoke_handler(tauri::generate_handler![
             get_database_info,
@@ -1589,6 +1640,9 @@ pub fn run() {
             pause_job_batch,
             resume_job_batch,
             cancel_job_batch,
+            list_activity_events,
+            get_activity_run_detail,
+            open_activity_source,
             preview_schedule_time,
             create_one_time_schedule,
             list_schedules,
