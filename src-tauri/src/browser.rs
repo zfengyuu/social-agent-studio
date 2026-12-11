@@ -1,6 +1,8 @@
+use crate::network_proxy::ProxyRelay;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     fs,
     io::{self, BufRead, BufReader, BufWriter, Write},
     path::{Path, PathBuf},
@@ -46,6 +48,8 @@ pub(crate) struct BrowserRuntime(Arc<BrowserRuntimeInner>);
 struct BrowserRuntimeInner {
     paths: Option<RuntimePaths>,
     client: Mutex<Option<SidecarClient>>,
+    relays: Mutex<HashMap<String, ProxyRelay>>,
+    launch_lock: Mutex<()>,
 }
 
 #[derive(Debug, Clone)]
@@ -88,6 +92,8 @@ impl BrowserRuntime {
         Self(Arc::new(BrowserRuntimeInner {
             paths,
             client: Mutex::new(None),
+            relays: Mutex::new(HashMap::new()),
+            launch_lock: Mutex::new(()),
         }))
     }
 
@@ -113,28 +119,62 @@ impl BrowserRuntime {
         profile_root: &Path,
         profile_id: &str,
         storage_key: &str,
+        relay: Option<ProxyRelay>,
     ) -> Result<BrowserStatus, BrowserError> {
         validate_uuid(profile_id)?;
         validate_uuid(storage_key)?;
+        let _launch_guard = self
+            .0
+            .launch_lock
+            .lock()
+            .map_err(|_| BrowserError::OperationFailed)?;
+        if self.get_profile_status(profile_id)? == BrowserStatus::Running {
+            return Ok(BrowserStatus::Running);
+        }
         let root = profile_root
             .canonicalize()
             .map_err(|_| BrowserError::DirectoryUnavailable)?;
-        self.request(
-            Some(&root),
-            "launch_profile",
-            json!({ "profileId": profile_id, "storageKey": storage_key }),
-            true,
-        )
+        let proxy_server = relay.as_ref().map(ProxyRelay::server_url);
+        let mut params = json!({ "profileId": profile_id, "storageKey": storage_key });
+        if let Some(proxy_server) = &proxy_server {
+            params["proxyServer"] = json!(proxy_server);
+        }
+        let result = self.request(Some(&root), "launch_profile", params, true);
+        match result {
+            Ok(BrowserStatus::Running) => {
+                let mut relays = self
+                    .0
+                    .relays
+                    .lock()
+                    .map_err(|_| BrowserError::OperationFailed)?;
+                if let Some(relay) = relay {
+                    relays.insert(profile_id.to_owned(), relay);
+                } else {
+                    relays.remove(profile_id);
+                }
+                Ok(BrowserStatus::Running)
+            }
+            Ok(status) => Ok(status),
+            Err(error) => Err(error),
+        }
     }
 
     pub(crate) fn close_profile(&self, profile_id: &str) -> Result<BrowserStatus, BrowserError> {
         validate_uuid(profile_id)?;
-        self.request(
+        let status = self.request(
             None,
             "close_profile",
             json!({ "profileId": profile_id }),
             false,
-        )
+        )?;
+        if status == BrowserStatus::Closed {
+            self.0
+                .relays
+                .lock()
+                .map_err(|_| BrowserError::OperationFailed)?
+                .remove(profile_id);
+        }
+        Ok(status)
     }
 
     pub(crate) fn get_profile_status(
@@ -142,12 +182,20 @@ impl BrowserRuntime {
         profile_id: &str,
     ) -> Result<BrowserStatus, BrowserError> {
         validate_uuid(profile_id)?;
-        self.request(
+        let status = self.request(
             None,
             "get_profile_status",
             json!({ "profileId": profile_id }),
             false,
-        )
+        )?;
+        if status == BrowserStatus::Closed {
+            self.0
+                .relays
+                .lock()
+                .map_err(|_| BrowserError::OperationFailed)?
+                .remove(profile_id);
+        }
+        Ok(status)
     }
 
     fn request(
@@ -423,12 +471,18 @@ fn ensure_directory(path: &Path) -> Result<(), BrowserError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BrowserError, BrowserStatus, RuntimePaths, SidecarClient, profile_directory};
+    use super::{
+        BrowserError, BrowserRuntime, BrowserStatus, RuntimePaths, SidecarClient, profile_directory,
+    };
+    use crate::network_proxy::{ProxyConfig, ProxyProtocol, ProxyRelay};
     use serde_json::json;
     use std::{
         fs,
+        io::{Read, Write},
+        net::{SocketAddr, TcpStream},
         path::{Path, PathBuf},
-        time::{Duration, SystemTime, UNIX_EPOCH},
+        thread,
+        time::{Duration, Instant, SystemTime, UNIX_EPOCH},
     };
 
     const STORAGE_KEY: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -458,6 +512,68 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    fn runtime_fixture(temp: &TempDirectory, fail_launch: bool) -> (BrowserRuntime, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = temp.path().join("runtime");
+        let node_dir = root.join("node/bin");
+        let sidecar_dir = root.join("sidecar/node_modules/playwright-core");
+        let profile_root = temp.path().join("browser-profiles");
+        fs::create_dir_all(&node_dir).expect("create fixture node directory");
+        fs::create_dir_all(&sidecar_dir).expect("create fixture sidecar directory");
+        fs::create_dir_all(&profile_root).expect("create fixture profile root");
+        let fixture = if fail_launch {
+            r##"#!/bin/sh
+while IFS= read -r line; do
+  printf '{"id":1,"version":1,"error":{"code":"browser_operation_failed"}}\n'
+  break
+done
+"##
+        } else {
+            r##"#!/bin/sh
+count=1
+while IFS= read -r line; do
+  state=closed
+  if [ "$count" -eq 1 ]; then state=running; fi
+  printf '{"id":%s,"version":1,"result":{"state":"%s"}}\n' "$count" "$state"
+  count=$((count + 1))
+done
+"##
+        };
+        let node = node_dir.join("node");
+        fs::write(&node, fixture).expect("write fixed sidecar fixture");
+        fs::set_permissions(&node, fs::Permissions::from_mode(0o700))
+            .expect("make fixed sidecar fixture executable");
+        fs::write(root.join("sidecar/worker.mjs"), "fixture").expect("write worker placeholder");
+        fs::write(sidecar_dir.join("index.mjs"), "fixture").expect("write Playwright placeholder");
+        (BrowserRuntime::from_root(Some(&root)), profile_root)
+    }
+
+    fn assert_relay_accepts_socks_greeting(address: SocketAddr) {
+        let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(1))
+            .expect("connect to retained loopback relay");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .expect("set relay probe timeout");
+        stream.write_all(&[5, 1, 0]).expect("send SOCKS greeting");
+        let mut method = [0; 2];
+        stream
+            .read_exact(&mut method)
+            .expect("read SOCKS greeting response");
+        assert_eq!(method, [5, 0]);
+    }
+
+    fn assert_relay_stopped(address: SocketAddr) {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < deadline {
+            if TcpStream::connect_timeout(&address, Duration::from_millis(50)).is_err() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("loopback relay remained available after browser cleanup");
     }
 
     #[test]
@@ -632,6 +748,88 @@ done
             Ok(BrowserStatus::Closed)
         );
         client.shutdown();
+    }
+
+    #[test]
+    fn browser_close_releases_its_retained_proxy_relay() {
+        const PROFILE_ID: &str = "11111111-1111-4111-8111-111111111111";
+        const STORAGE_KEY: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        let temp = TempDirectory::new("relay-close");
+        let (runtime, profile_root) = runtime_fixture(&temp, false);
+
+        tauri::async_runtime::block_on(async {
+            let relay = ProxyRelay::start(ProxyConfig::new(
+                ProxyProtocol::Http,
+                "127.0.0.1".to_owned(),
+                8080,
+                None,
+            ))
+            .await
+            .expect("start fixture relay");
+            let address = relay.local_addr();
+            assert_eq!(
+                runtime.launch_profile(&profile_root, PROFILE_ID, STORAGE_KEY, Some(relay)),
+                Ok(BrowserStatus::Running)
+            );
+            assert_relay_accepts_socks_greeting(address);
+            assert_eq!(runtime.close_profile(PROFILE_ID), Ok(BrowserStatus::Closed));
+            assert_relay_stopped(address);
+        });
+    }
+
+    #[test]
+    fn failed_browser_launch_drops_the_unretained_proxy_relay() {
+        const PROFILE_ID: &str = "11111111-1111-4111-8111-111111111111";
+        const STORAGE_KEY: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        let temp = TempDirectory::new("relay-launch-failure");
+        let (runtime, profile_root) = runtime_fixture(&temp, true);
+
+        tauri::async_runtime::block_on(async {
+            let relay = ProxyRelay::start(ProxyConfig::new(
+                ProxyProtocol::Http,
+                "127.0.0.1".to_owned(),
+                8080,
+                None,
+            ))
+            .await
+            .expect("start fixture relay");
+            let address = relay.local_addr();
+            assert_eq!(
+                runtime.launch_profile(&profile_root, PROFILE_ID, STORAGE_KEY, Some(relay)),
+                Err(BrowserError::OperationFailed)
+            );
+            assert_relay_stopped(address);
+        });
+    }
+
+    #[test]
+    fn closed_status_releases_the_retained_proxy_relay() {
+        const PROFILE_ID: &str = "11111111-1111-4111-8111-111111111111";
+        const STORAGE_KEY: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        let temp = TempDirectory::new("relay-status-close");
+        let (runtime, profile_root) = runtime_fixture(&temp, false);
+
+        tauri::async_runtime::block_on(async {
+            let relay = ProxyRelay::start(ProxyConfig::new(
+                ProxyProtocol::Http,
+                "127.0.0.1".to_owned(),
+                8080,
+                None,
+            ))
+            .await
+            .expect("start fixture relay");
+            let address = relay.local_addr();
+            assert_eq!(
+                runtime.launch_profile(&profile_root, PROFILE_ID, STORAGE_KEY, Some(relay)),
+                Ok(BrowserStatus::Running)
+            );
+            assert_relay_accepts_socks_greeting(address);
+            assert_eq!(
+                runtime.get_profile_status(PROFILE_ID),
+                Ok(BrowserStatus::Closed)
+            );
+            assert_relay_stopped(address);
+        });
     }
 
     #[test]

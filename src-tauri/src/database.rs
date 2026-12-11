@@ -157,7 +157,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let database = Database::open(&path).await.expect("open fresh database");
             let info = database.info().await.expect("read database info");
-            assert_eq!(info.schema_version, 9);
+            assert_eq!(info.schema_version, 12);
             assert_eq!(info.path, path.to_string_lossy());
             assert_eq!(info.journal_mode.to_ascii_lowercase(), "wal");
             assert_eq!(database.pool.options().get_max_connections(), 1);
@@ -209,7 +209,7 @@ mod tests {
                 .await
                 .expect("open fresh database");
             let info = database.info().await.expect("read current schema version");
-            assert_eq!(info.schema_version, 9);
+            assert_eq!(info.schema_version, 12);
 
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -235,6 +235,128 @@ mod tests {
             .await
             .expect("inspect profile notes field");
             assert_eq!(notes, ("notes".to_owned(), "''".to_owned()));
+        });
+    }
+
+    #[test]
+    fn fresh_database_creates_workspace_scoped_network_configuration_schema() {
+        let temp = TempDirectory::new("network-configs");
+
+        tauri::async_runtime::block_on(async {
+            let database = Database::open(temp.path().join("workspace.sqlite3"))
+                .await
+                .expect("open fresh database");
+            let info = database.info().await.expect("read current schema version");
+            assert_eq!(info.schema_version, 12);
+
+            let tables: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM sqlite_master WHERE type = 'table' \
+                 AND name IN ('network_configs', 'profile_network_assignments', \
+                    'network_secret_cleanup_queue') ORDER BY name",
+            )
+            .fetch_all(database.pool())
+            .await
+            .expect("list network configuration tables");
+            assert_eq!(
+                tables,
+                [
+                    "network_configs",
+                    "network_secret_cleanup_queue",
+                    "profile_network_assignments"
+                ]
+            );
+            let cleanup_foreign_keys: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM pragma_foreign_key_list('network_secret_cleanup_queue')",
+            )
+            .fetch_one(database.pool())
+            .await
+            .expect("inspect cleanup queue foreign keys");
+            assert_eq!(cleanup_foreign_keys, 0);
+
+            let columns: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM pragma_table_info('network_configs') ORDER BY cid",
+            )
+            .fetch_all(database.pool())
+            .await
+            .expect("inspect network configuration columns");
+            assert!(columns.iter().any(|column| column == "secret_ref"));
+            assert!(
+                !columns
+                    .iter()
+                    .any(|column| column == "username" || column == "password")
+            );
+            let revision: (String, Option<String>) = sqlx::query_as(
+                "SELECT name, dflt_value FROM pragma_table_info('network_configs') \
+                 WHERE name = 'revision'",
+            )
+            .fetch_one(database.pool())
+            .await
+            .expect("inspect network config revision");
+            assert_eq!(revision, ("revision".to_owned(), Some("1".to_owned())));
+        });
+    }
+
+    #[test]
+    fn version_nine_upgrade_preserves_existing_profiles() {
+        let temp = TempDirectory::new("network-config-upgrade");
+        let path = temp.path().join("workspace.sqlite3");
+        let workspace_id = "54cc45d8-c3ee-4381-89bc-9ee10a6ab05f";
+        let profile_id = "06fd34be-af58-4a93-9288-01fb25b39b9a";
+        let created_at = "2026-12-09T10:00:00.000Z";
+
+        tauri::async_runtime::block_on(async {
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(&path)
+                        .create_if_missing(true)
+                        .foreign_keys(true)
+                        .journal_mode(SqliteJournalMode::Wal),
+                )
+                .await
+                .expect("create version-nine fixture database");
+            MIGRATOR
+                .run_to(9, &pool)
+                .await
+                .expect("apply version-nine schema");
+            sqlx::query(
+                "INSERT INTO workspaces (id, name, timezone, created_at, updated_at) \
+                 VALUES (?1, 'Retained workspace', 'UTC', ?2, ?2)",
+            )
+            .bind(workspace_id)
+            .bind(created_at)
+            .execute(&pool)
+            .await
+            .expect("insert existing workspace");
+            sqlx::query(
+                "INSERT INTO profiles \
+                 (id, workspace_id, name, storage_key, status, archived_at, created_at, updated_at) \
+                 VALUES (?1, ?2, 'Retained profile', ?3, 'active', NULL, ?4, ?4)",
+            )
+            .bind(profile_id)
+            .bind(workspace_id)
+            .bind("9e5d113d-2ac0-488b-89a0-3bcdb2c31421")
+            .bind(created_at)
+            .execute(&pool)
+            .await
+            .expect("insert existing profile");
+            pool.close().await;
+
+            let upgraded = Database::open(&path)
+                .await
+                .expect("upgrade version-nine DB");
+            assert_eq!(
+                upgraded.info().await.expect("database info").schema_version,
+                12
+            );
+            let retained: (String, String) =
+                sqlx::query_as("SELECT name, workspace_id FROM profiles WHERE id = ?1")
+                    .bind(profile_id)
+                    .fetch_one(upgraded.pool())
+                    .await
+                    .expect("read retained profile");
+            assert_eq!(retained, ("Retained profile".into(), workspace_id.into()));
         });
     }
 
@@ -324,7 +446,7 @@ mod tests {
                 .expect("upgrade version-eight DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                9
+                12
             );
             let health_check: (String, String, String) = sqlx::query_as(
                 "SELECT health, checked_at, source FROM social_account_health_checks \
@@ -519,7 +641,7 @@ mod tests {
 
             let upgraded = Database::open(&path).await.expect("upgrade fixture");
             let info = upgraded.info().await.expect("read upgraded database info");
-            assert_eq!(info.schema_version, 9);
+            assert_eq!(info.schema_version, 12);
 
             let row = sqlx::query(
                 "SELECT value_json, created_at, updated_at \
@@ -574,7 +696,7 @@ mod tests {
                 .expect("upgrade version-three DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                9
+                12
             );
             let retained_name: String =
                 sqlx::query_scalar("SELECT name FROM workspaces WHERE id = ?1")
@@ -645,7 +767,7 @@ mod tests {
                 .expect("upgrade version-four DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                9
+                12
             );
             let retained_profile: (String, String) =
                 sqlx::query_as("SELECT name, storage_key FROM profiles WHERE id = ?1")

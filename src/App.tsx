@@ -11,6 +11,7 @@ import WorkspaceSettingsPage from "@/features/workspace/WorkspaceSettingsPage";
 import ProfilesPage from "@/features/profiles/ProfilesPage";
 import ProfileDetailsPage from "@/features/profiles/ProfileDetailsPage";
 import DiagnosticsPage from "@/features/diagnostics/DiagnosticsPage";
+import NetworkSettingsPage from "@/features/network/NetworkSettingsPage";
 import {
   resolveRoute,
   routePathFromLocation,
@@ -79,6 +80,10 @@ function RouteContent({ route, path }: { route: RouteDefinition | undefined; pat
 
   if (route.path === "/diagnostics") {
     return <DiagnosticsPage />;
+  }
+
+  if (route.path === "/network") {
+    return <NetworkSettingsPage />;
   }
 
   return <RoutePlaceholder route={route} />;

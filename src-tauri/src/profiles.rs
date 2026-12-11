@@ -16,6 +16,7 @@ pub(crate) struct ProfileSummary {
 #[derive(Debug, Clone, FromRow, PartialEq, Eq)]
 pub(crate) struct BrowserProfile {
     pub id: String,
+    pub workspace_id: String,
     pub storage_key: String,
     pub status: String,
 }
@@ -284,7 +285,8 @@ pub(crate) async fn get_browser_profile(
     let mut transaction = database.pool().begin().await?;
     let workspace_id = selected_workspace_id(&mut transaction).await?;
     let profile = sqlx::query_as::<_, BrowserProfile>(
-        "SELECT id, storage_key, status FROM profiles WHERE id = ?1 AND workspace_id = ?2",
+        "SELECT id, workspace_id, storage_key, status FROM profiles \
+         WHERE id = ?1 AND workspace_id = ?2",
     )
     .bind(profile_id)
     .bind(workspace_id)
