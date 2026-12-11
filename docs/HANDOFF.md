@@ -8,13 +8,13 @@ Updated: 2026-12-11 (Asia/Ho_Chi_Minh)
 - Feature: F01-09 - Extension library.
 - Status: BLOCKED on F01-08 review; draft stacked PR [#18](https://github.com/zfengyuu/social-agent-studio/pull/18) is open against the F01-08 branch.
 - Branch: `feature/F01-09-extension-library`.
-- Base: `feature/F01-08-network-settings` at `8ac58ce` (PR #17 remains open against `develop`).
-- Last implementation commit: `ba2c85e feat(F01-09): add extension library and bundled Chromium`.
+- Base: `feature/F01-08-network-settings` at `a91da15` (PR #17 remains open against `develop`).
+- Current stacked head: `da9547e`; it includes the F01-08 ambiguous Keychain-write recovery fix from `a91da15`.
 - The F01-08 credential cleanup fix and migration 12 are synchronized into this branch; F01-09 migration 11 remains unchanged.
 
 ## Verification
 
-- Rust: `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` - 116 passed after preparing the pinned bundled worker.
+- Rust: `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` - 118 passed after preparing the pinned bundled worker on F01-09.
 - Frontend: `npm test -- --reporter=dot` - 86 passed across 12 files.
 - Typecheck and frontend build: `npm run build` passed; Vite reports the 548.82 kB main JS chunk above its 500 kB warning threshold.
 - Sidecar: `npm exec --yes --package=node@26.14.0 -- npm run test:sidecar` - 11 passed.
