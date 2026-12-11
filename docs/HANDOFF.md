@@ -6,8 +6,8 @@ Updated: 2026-12-11 (Asia/Ho_Chi_Minh)
 
 - Phase: P02 - Automation runtime.
 - Feature: F02-03 - Workflow registry is next; F02-02 Evidence and screenshot viewer is accepted after tests, native build and independent review.
-- Branch: `codex/F02-02-evidence-viewer`, based on `main` at `e230442` after the owner-authorized F02-01 sync.
-- `main` contains the full `develop` + F01-08 + F01-09 stack through ADR-030 and accepted F02-01 through ADR-032. The sync does not mean P01 passed acceptance.
+- Branch: `codex/F02-02-evidence-viewer`; accepted F02-02 commit `5c28167` is fast-forwarded to `main`.
+- `main` contains the full `develop` + F01-08 + F01-09 stack through ADR-030, accepted F02-01 through ADR-031, and accepted F02-02 through ADR-032. The sync does not mean P01 passed acceptance.
 - F01-08 remains `REVIEW`; PR #17 is still open. F01-09 remains `BLOCKED` pending its review dependency; PR #18 is still open. No owner review has been recorded.
 - F02-01 plan: [2026-12-11 browser read tools](superpowers/plans/2026-12-11-f02-01-browser-read-tools.md). Its selected scope and URL policy are in ADR-031.
 
@@ -43,7 +43,7 @@ The synchronized F01-08 integration and its review notes are included in this br
 ## Pending changes and next action
 
 - F02-01 is committed/pushed to `main` as `e230442`; it passed 18 sidecar, 122 Rust and 86 frontend tests, Clippy, formatting, frontend/native builds, tracker/capability checks, and independent review. Its evidence log includes all failures and retests.
-- F02-02 is accepted on its feature branch: Rust 130/130, frontend 89/89, sidecar 20/20, clippy/fmt/frontend build/native unsigned app passed, and independent review has no remaining findings. ADR-032 keeps evidence profile-owned; an optional run link is deferred to F02-04.
-- F02-03 is eligible because F02-01 is DONE; start its registry schema/catalog/UI after syncing the reviewed F02-02 change to `main`.
+- F02-02 was committed and pushed as `5c28167`: Rust 130/130, frontend 89/89, sidecar 20/20, clippy/fmt/frontend build/native unsigned app passed, and independent review has no remaining findings. ADR-032 keeps evidence profile-owned; an optional run link is deferred to F02-04.
+- F02-03 is `TODO` and eligible because F02-01 is DONE; start its registry schema/catalog/UI from the latest `main`.
 - The ` 2` user-copy files are unrelated untracked workspace data; do not stage, rename or delete them. Runtime/browser and build outputs are ignored.
 - Preserve F01-08 `REVIEW` and F01-09 `BLOCKED` until their owner-review gate is resolved. Do not stage user-copy files ending in ` 2` or `.user-copy`.

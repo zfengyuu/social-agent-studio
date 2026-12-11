@@ -46,4 +46,4 @@
 - [x] Full verification and native target evidence attached.
 - [x] Independent read-only review complete; no actionable findings remain.
 - [x] Roadmap regenerated; feature marked DONE after all acceptance criteria passed.
-- [ ] Intended F02-02 changes committed on `codex/F02-02-evidence-viewer`; sync to `main` only after acceptance/review and the user's established main-sync instruction.
+- [x] F02-02 was committed on `codex/F02-02-evidence-viewer` and fast-forwarded to `main` after acceptance/review per the owner's established instruction.
