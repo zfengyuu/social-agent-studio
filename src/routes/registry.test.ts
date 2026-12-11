@@ -14,6 +14,7 @@ const expectedFeatureRoutes = [
   "/profiles",
   "/profiles/:id",
   "/automation",
+  "/jobs",
   "/activity",
   "/inbox",
   "/approvals",
@@ -82,6 +83,15 @@ describe("typed route registry", () => {
 
     expect(routeRegistry.find((route) => route.path === "/extensions")).toMatchObject({
       featureIds: ["F01-09"],
+      implemented: true,
+    });
+  });
+
+  it("marks the read-only job queue as implemented", async () => {
+    const { routeRegistry } = await loadRegistry();
+
+    expect(routeRegistry.find((route) => route.path === "/jobs")).toMatchObject({
+      featureIds: ["F02-04"],
       implemented: true,
     });
   });

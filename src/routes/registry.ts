@@ -50,6 +50,14 @@ export const routeRegistry: readonly RouteDefinition[] = [
     navigation: true,
   },
   {
+    path: "/jobs",
+    label: "Job queue",
+    group: "Operations",
+    featureIds: ["F02-04"],
+    implemented: true,
+    navigation: true,
+  },
+  {
     path: "/activity",
     label: "Activity",
     group: "Operations",

@@ -151,6 +151,9 @@ describe("application route shell", () => {
       within(navigation).getByRole("link", { name: "Automation" }),
     ).toHaveAttribute("href", "#/automation");
     expect(
+      within(navigation).getByRole("link", { name: "Job queue" }),
+    ).toHaveAttribute("href", "#/jobs");
+    expect(
       within(navigation).getByRole("link", { name: "Design system" }),
     ).toHaveAttribute("href", "#/design-system");
   });

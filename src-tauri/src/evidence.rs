@@ -529,13 +529,16 @@ fn redact_source_url(value: &str) -> Result<String, EvidenceError> {
     Ok(output)
 }
 
-fn is_sensitive_query_key(key: &str) -> bool {
+pub(crate) fn is_sensitive_query_key(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
     [
         "token",
         "secret",
         "password",
         "credential",
+        "jwt",
+        "bearer",
+        "ticket",
         "signature",
         "auth",
         "api_key",

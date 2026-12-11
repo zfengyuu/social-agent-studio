@@ -76,6 +76,10 @@ impl ProfileLeaseManager {
         }
     }
 
+    pub(crate) fn owner_id(&self) -> &str {
+        &self.owner_id
+    }
+
     #[cfg(test)]
     fn with_owner_id(owner_id: &str) -> Self {
         Self {

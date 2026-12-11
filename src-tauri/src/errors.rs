@@ -1,6 +1,6 @@
 use crate::{
     browser::BrowserError, database::DatabaseError, extensions::ExtensionError,
-    network_configs::NetworkConfigError, organization::OrganizationError,
+    job_queue::JobQueueError, network_configs::NetworkConfigError, organization::OrganizationError,
     profile_details::ProfileDetailError, profile_leases::ProfileLeaseError, profiles::ProfileError,
     secrets::SecretError, social_accounts::SocialAccountError,
     social_identity_targets::SocialIdentityError, workflow_registry::WorkflowError,
@@ -714,6 +714,88 @@ impl From<BrowserError> for AppError {
                 "browser_operation_failed",
                 "The browser action could not be completed.",
                 true,
+            ),
+        }
+    }
+}
+
+impl From<JobQueueError> for AppError {
+    fn from(error: JobQueueError) -> Self {
+        match error {
+            JobQueueError::Database => Self::new(
+                "job_queue_unavailable",
+                "The local job queue is unavailable.",
+                true,
+            ),
+            JobQueueError::NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before using the job queue.",
+                false,
+            ),
+            JobQueueError::WorkspaceChanged => Self::new(
+                "workspace_changed",
+                "The selected workspace changed. Reload the job queue.",
+                true,
+            ),
+            JobQueueError::InvalidReference => Self::new(
+                "invalid_job_reference",
+                "The requested job or profile reference is invalid.",
+                false,
+            ),
+            JobQueueError::InvalidName => Self::new(
+                "invalid_job_batch_name",
+                "Batch name must be between 1 and 80 characters.",
+                false,
+            ),
+            JobQueueError::InvalidIdempotencyKey => Self::new(
+                "invalid_job_idempotency_key",
+                "The request idempotency key is invalid.",
+                false,
+            ),
+            JobQueueError::InvalidBatchSize => Self::new(
+                "invalid_job_batch_size",
+                "A read batch must contain between 1 and 20 URLs.",
+                false,
+            ),
+            JobQueueError::InvalidSourceUrl => Self::new(
+                "invalid_job_source_url",
+                "Use a supported HTTPS URL without credentials, fragments, or sensitive query values.",
+                false,
+            ),
+            JobQueueError::DuplicateSourceUrl => Self::new(
+                "duplicate_job_source_url",
+                "A batch cannot contain the same source URL twice.",
+                false,
+            ),
+            JobQueueError::ProfileNotFound => Self::new(
+                "profile_not_found",
+                "The requested profile is no longer available.",
+                false,
+            ),
+            JobQueueError::ProfileArchived => Self::new(
+                "profile_archived",
+                "Archived profiles cannot run read jobs.",
+                false,
+            ),
+            JobQueueError::IdempotencyConflict => Self::new(
+                "job_idempotency_conflict",
+                "This idempotency key was already used for a different batch.",
+                false,
+            ),
+            JobQueueError::InvalidTransition => Self::new(
+                "invalid_job_transition",
+                "The job batch cannot make that state transition.",
+                false,
+            ),
+            JobQueueError::ProfileBusy => Self::new(
+                "profile_busy",
+                "A read is still running for this profile. Retry after it reaches a safe boundary.",
+                true,
+            ),
+            JobQueueError::WorkerUnavailable => Self::new(
+                "worker_unavailable",
+                "Open this profile in worker mode before running read jobs.",
+                false,
             ),
         }
     }

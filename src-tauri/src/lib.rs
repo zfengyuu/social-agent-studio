@@ -4,6 +4,7 @@ mod diagnostics;
 mod errors;
 mod evidence;
 mod extensions;
+mod job_queue;
 mod network_configs;
 mod network_proxy;
 mod organization;
@@ -882,6 +883,84 @@ async fn snapshot_profile_page(
         .map_err(errors::AppError::from)
 }
 
+#[tauri::command(rename_all = "camelCase")]
+async fn create_profile_read_batch(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    input: job_queue::CreateReadBatchRequest,
+) -> Result<job_queue::JobBatchSummary, errors::AppError> {
+    let database = state.database().await?;
+    job_queue::create_profile_read_batch(&database, input)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn list_job_batches(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+) -> Result<Vec<job_queue::JobBatchSummary>, errors::AppError> {
+    let database = state.database().await?;
+    job_queue::list_job_batches(&database, &workspace_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn run_job_batch(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    runtime: tauri::State<'_, browser::BrowserRuntime>,
+    leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
+    workspace_id: String,
+    batch_id: String,
+) -> Result<job_queue::JobBatchRunResult, errors::AppError> {
+    let database = state.database().await?;
+    job_queue::run_job_batch(
+        &database,
+        runtime.inner(),
+        leases.inner(),
+        &workspace_id,
+        &batch_id,
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn pause_job_batch(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    batch_id: String,
+) -> Result<job_queue::JobBatchSummary, errors::AppError> {
+    let database = state.database().await?;
+    job_queue::pause_job_batch(&database, &workspace_id, &batch_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn resume_job_batch(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    batch_id: String,
+) -> Result<job_queue::JobBatchSummary, errors::AppError> {
+    let database = state.database().await?;
+    job_queue::resume_job_batch(&database, &workspace_id, &batch_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn cancel_job_batch(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    batch_id: String,
+) -> Result<job_queue::JobBatchSummary, errors::AppError> {
+    let database = state.database().await?;
+    job_queue::cancel_job_batch(&database, &workspace_id, &batch_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
 fn evidence_app_data_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, errors::AppError> {
     use tauri::Manager;
 
@@ -1374,6 +1453,12 @@ pub fn run() {
             navigate_profile_page,
             read_profile_page,
             snapshot_profile_page,
+            create_profile_read_batch,
+            list_job_batches,
+            run_job_batch,
+            pause_job_batch,
+            resume_job_batch,
+            cancel_job_batch,
             capture_profile_evidence,
             list_profile_evidence,
             get_profile_evidence_preview,
@@ -1404,6 +1489,8 @@ pub fn run() {
             let lease_manager = profile_leases::ProfileLeaseManager::new();
             if let Some(database) = database.as_ref() {
                 let _ = tauri::async_runtime::block_on(lease_manager.reconcile_expired(database));
+                let _ =
+                    tauri::async_runtime::block_on(job_queue::recover_interrupted_reads(database));
                 if let Some(data_directory) = app_data_dir.as_deref() {
                     let _ = tauri::async_runtime::block_on(evidence::cleanup_expired_and_retry(
                         database,
