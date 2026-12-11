@@ -7,6 +7,7 @@ import { chromium } from "playwright-core";
 export const PROTOCOL_VERSION = 1;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const RELAY_CREDENTIAL_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const EXTENSION_HASH_PATTERN = /^[0-9a-f]{64}$/;
 const SUPPORTED_READ_HOSTS = [
   "facebook.com", "fb.watch", "instagram.com", "tiktok.com", "youtube.com", "youtu.be",
@@ -94,7 +95,7 @@ function validLoopbackProxyServer(value) {
   try {
     const server = new URL(value);
     const port = Number(server.port);
-    return server.protocol === "socks5:"
+    return server.protocol === "http:"
       && server.hostname === "127.0.0.1"
       && Number.isInteger(port) && port >= 1 && port <= 65535
       && !server.username && !server.password
@@ -103,6 +104,10 @@ function validLoopbackProxyServer(value) {
   } catch {
     return false;
   }
+}
+
+function validRelayCredential(value) {
+  return typeof value === "string" && RELAY_CREDENTIAL_PATTERN.test(value);
 }
 
 async function ensureProfileDirectory(profileRoot, storageKey) {
@@ -657,7 +662,7 @@ export function createBrowserWorker({
         }
         case "launch_profile": {
           const { profileId, storageKey } = params;
-          if (Object.keys(params).some((key) => !["profileId", "storageKey", "proxyServer", "extensionHashes"].includes(key))) {
+          if (Object.keys(params).some((key) => !["profileId", "storageKey", "proxyServer", "proxyUsername", "proxyPassword", "extensionHashes"].includes(key))) {
             return safeResponse(id, "invalid_request");
           }
           if (typeof profileId !== "string" || !UUID_PATTERN.test(profileId)
@@ -666,6 +671,12 @@ export function createBrowserWorker({
           }
           if (params.proxyServer !== undefined && !validLoopbackProxyServer(params.proxyServer)) {
             return safeResponse(id, "invalid_proxy_server");
+          }
+          const hasRelayCredentials = params.proxyUsername !== undefined || params.proxyPassword !== undefined;
+          if ((params.proxyServer !== undefined
+            && (!validRelayCredential(params.proxyUsername) || !validRelayCredential(params.proxyPassword)))
+            || (params.proxyServer === undefined && hasRelayCredentials)) {
+            return safeResponse(id, "invalid_proxy_credentials");
           }
           const extensionHashes = params.extensionHashes ?? [];
           if (!Array.isArray(extensionHashes)
@@ -698,7 +709,13 @@ export function createBrowserWorker({
                   ],
                 }
               : channel ? { channel } : {}),
-            ...(params.proxyServer ? { proxy: { server: params.proxyServer } } : {}),
+            ...(params.proxyServer ? {
+              proxy: {
+                server: params.proxyServer,
+                username: params.proxyUsername,
+                password: params.proxyPassword,
+              },
+            } : {}),
           });
           const session = { storageKey, context };
           sessions.set(profileId, session);

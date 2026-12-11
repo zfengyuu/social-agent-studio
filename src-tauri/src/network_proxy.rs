@@ -1,23 +1,44 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use http_body_util::{BodyExt, Empty, combinators::UnsyncBoxBody};
+use hyper::{
+    Method, Request, Response, StatusCode, Uri,
+    body::{Bytes, Incoming},
+    header::{self, HeaderValue},
+    server::conn::http1,
+    service::service_fn,
+};
+use hyper_util::rt::TokioIo;
 use native_tls::TlsConnector as NativeTlsConnector;
 use std::{
     error::Error,
     fmt,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    sync::Arc,
+    future::Future,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    pin::Pin,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, copy_bidirectional},
     net::{TcpListener, TcpStream},
+    sync::{OwnedSemaphorePermit, Semaphore, mpsc},
     task::JoinSet,
     time::timeout,
 };
 use tokio_native_tls::TlsConnector;
+use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+const RELAY_AUTH_TIMEOUT: Duration = Duration::from_secs(8);
+const MAX_ACTIVE_RELAY_CLIENTS: usize = 128;
 const MAX_CONNECT_RESPONSE_BYTES: usize = 16_384;
+
+type RelayBody = UnsyncBoxBody<Bytes, hyper::Error>;
+type RelayTask = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProxyProtocol {
@@ -91,11 +112,32 @@ impl Error for ProxyError {}
 
 pub(crate) struct ProxyRelay {
     address: SocketAddr,
+    credentials: Arc<RelayCredentials>,
     task: tokio::task::JoinHandle<()>,
+}
+
+struct RelayCredentials {
+    username: Zeroizing<String>,
+    password: Zeroizing<String>,
 }
 
 impl ProxyRelay {
     pub(crate) async fn start(config: ProxyConfig) -> Result<Self, ProxyError> {
+        Self::start_with_credentials(
+            config,
+            Zeroizing::new(Uuid::new_v4().to_string()),
+            Zeroizing::new(Uuid::new_v4().to_string()),
+        )
+        .await
+    }
+
+    async fn start_with_credentials(
+        config: ProxyConfig,
+        username: Zeroizing<String>,
+        password: Zeroizing<String>,
+    ) -> Result<Self, ProxyError> {
+        validate_relay_credential(&username, true)?;
+        validate_relay_credential(&password, false)?;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .await
             .map_err(|_| ProxyError::ListenerUnavailable)?;
@@ -106,22 +148,44 @@ impl ProxyRelay {
             return Err(ProxyError::ListenerUnavailable);
         }
         let config = Arc::new(config);
+        let credentials = Arc::new(RelayCredentials { username, password });
+        let relay_credentials = Arc::clone(&credentials);
+        let client_limit = Arc::new(Semaphore::new(MAX_ACTIVE_RELAY_CLIENTS));
+        let (accept_tunnel_tx, mut tunnel_rx) = mpsc::unbounded_channel::<RelayTask>();
         let task = tokio::spawn(async move {
             let mut clients = JoinSet::new();
             loop {
                 tokio::select! {
                     accepted = listener.accept() => match accepted {
                         Ok((stream, _)) => {
+                            let permit = match Arc::clone(&client_limit).try_acquire_owned() {
+                                Ok(permit) => permit,
+                                Err(_) => {
+                                    drop(stream);
+                                    continue;
+                                }
+                            };
                             let config = Arc::clone(&config);
-                            clients.spawn(async move { let _ = handle_client(stream, config).await; });
+                            let credentials = Arc::clone(&relay_credentials);
+                            let tunnel_tx = accept_tunnel_tx.clone();
+                            clients.spawn(async move {
+                                serve_proxy_client(stream, config, credentials, tunnel_tx, permit).await;
+                            });
                         }
                         Err(_) => break,
                     },
+                    Some(tunnel) = tunnel_rx.recv() => {
+                        clients.spawn(tunnel);
+                    }
                     _ = clients.join_next(), if !clients.is_empty() => {}
                 }
             }
         });
-        Ok(Self { address, task })
+        Ok(Self {
+            address,
+            credentials,
+            task,
+        })
     }
 
     #[cfg(test)]
@@ -130,8 +194,23 @@ impl ProxyRelay {
     }
 
     pub(crate) fn server_url(&self) -> String {
-        format!("socks5://{}:{}", self.address.ip(), self.address.port())
+        format!("http://{}:{}", self.address.ip(), self.address.port())
     }
+
+    pub(crate) fn relay_credentials(&self) -> (&str, &str) {
+        (&self.credentials.username, &self.credentials.password)
+    }
+}
+
+fn validate_relay_credential(value: &str, is_username: bool) -> Result<(), ProxyError> {
+    if value.is_empty()
+        || value.len() > u8::MAX as usize
+        || value.chars().any(char::is_control)
+        || (is_username && value.contains(':'))
+    {
+        return Err(ProxyError::InvalidCredentials);
+    }
+    Ok(())
 }
 
 impl Drop for ProxyRelay {
@@ -154,128 +233,285 @@ pub(crate) async fn test_connection(config: ProxyConfig) -> Result<u64, ProxyErr
 trait AsyncStream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T> AsyncStream for T where T: AsyncRead + AsyncWrite + Unpin + Send {}
 
-async fn handle_client(mut client: TcpStream, config: Arc<ProxyConfig>) -> Result<(), ProxyError> {
-    let upstream = timeout(CONNECT_TIMEOUT, async {
-        let mut greeting = [0u8; 2];
-        client
-            .read_exact(&mut greeting)
-            .await
-            .map_err(|_| ProxyError::InvalidSocksRequest)?;
-        if greeting[0] != 5 || greeting[1] == 0 {
-            return Err(ProxyError::InvalidSocksRequest);
+async fn serve_proxy_client(
+    client: TcpStream,
+    config: Arc<ProxyConfig>,
+    credentials: Arc<RelayCredentials>,
+    tunnel_tx: mpsc::UnboundedSender<RelayTask>,
+    permit: OwnedSemaphorePermit,
+) {
+    let authenticated = Arc::new(AtomicBool::new(false));
+    let service_authenticated = Arc::clone(&authenticated);
+    let client_permit = Arc::new(Mutex::new(Some(permit)));
+    let service = service_fn(move |request: Request<Incoming>| {
+        let config = Arc::clone(&config);
+        let credentials = Arc::clone(&credentials);
+        let authenticated = Arc::clone(&service_authenticated);
+        let client_permit = Arc::clone(&client_permit);
+        let tunnel_tx = tunnel_tx.clone();
+        async move {
+            Ok::<_, std::convert::Infallible>(
+                handle_proxy_request(
+                    request,
+                    config,
+                    credentials,
+                    authenticated,
+                    client_permit,
+                    tunnel_tx,
+                )
+                .await,
+            )
         }
-        let mut methods = vec![0u8; greeting[1] as usize];
-        client
-            .read_exact(&mut methods)
-            .await
-            .map_err(|_| ProxyError::InvalidSocksRequest)?;
-        if methods.contains(&0) {
-            client
-                .write_all(&[5, 0])
-                .await
-                .map_err(|_| ProxyError::InvalidSocksRequest)?;
-        } else {
-            client
-                .write_all(&[5, 0xff])
-                .await
-                .map_err(|_| ProxyError::InvalidSocksRequest)?;
-            return Err(ProxyError::InvalidSocksRequest);
+    });
+    let connection = http1::Builder::new()
+        .serve_connection(TokioIo::new(client), service)
+        .with_upgrades();
+    tokio::pin!(connection);
+    let authentication_deadline = tokio::time::sleep(RELAY_AUTH_TIMEOUT);
+    tokio::pin!(authentication_deadline);
+    loop {
+        if authenticated.load(Ordering::Acquire) {
+            let _ = connection.as_mut().await;
+            break;
         }
-
-        let destination = match read_socks_request(&mut client).await {
-            Ok(destination) => destination,
-            Err(error) => {
-                let _ = client.write_all(&[5, 8, 0, 1, 0, 0, 0, 0, 0, 0]).await;
-                return Err(error);
+        tokio::select! {
+            _ = connection.as_mut() => break,
+            _ = &mut authentication_deadline => {
+                if !authenticated.load(Ordering::Acquire) {
+                    break;
+                }
             }
-        };
-        let upstream = match timeout(
-            CONNECT_TIMEOUT,
-            connect_upstream(&config, &destination.0, destination.1),
-        )
-        .await
-        {
-            Ok(Ok(stream)) => stream,
-            _ => {
-                let _ = client.write_all(&[5, 1, 0, 1, 0, 0, 0, 0, 0, 0]).await;
-                return Err(ProxyError::UpstreamUnavailable);
-            }
-        };
-        client
-            .write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])
-            .await
-            .map_err(|_| ProxyError::InvalidSocksRequest)?;
-        Ok::<Box<dyn AsyncStream>, ProxyError>(upstream)
-    })
-    .await
-    .map_err(|_| ProxyError::UpstreamUnavailable)??;
-    let mut upstream = upstream;
-    let _ = copy_bidirectional(&mut client, upstream.as_mut()).await;
-    Ok(())
+        }
+    }
 }
 
-async fn read_socks_request(client: &mut TcpStream) -> Result<(String, u16), ProxyError> {
-    let mut header = [0u8; 4];
-    client
-        .read_exact(&mut header)
-        .await
-        .map_err(|_| ProxyError::InvalidSocksRequest)?;
-    if header[0] != 5 || header[1] != 1 || header[2] != 0 {
-        return Err(ProxyError::InvalidSocksRequest);
+async fn handle_proxy_request(
+    mut request: Request<Incoming>,
+    config: Arc<ProxyConfig>,
+    credentials: Arc<RelayCredentials>,
+    authenticated: Arc<AtomicBool>,
+    client_permit: Arc<Mutex<Option<OwnedSemaphorePermit>>>,
+    tunnel_tx: mpsc::UnboundedSender<RelayTask>,
+) -> Response<RelayBody> {
+    if !has_valid_relay_authorization(request.headers(), &credentials) {
+        let mut response = proxy_error_response(StatusCode::PROXY_AUTHENTICATION_REQUIRED);
+        response.headers_mut().insert(
+            header::PROXY_AUTHENTICATE,
+            HeaderValue::from_static("Basic realm=\"Social Agent Studio local relay\""),
+        );
+        return response;
     }
-    let host = match header[3] {
-        1 => {
-            let mut bytes = [0u8; 4];
-            client
-                .read_exact(&mut bytes)
-                .await
-                .map_err(|_| ProxyError::InvalidSocksRequest)?;
-            IpAddr::V4(Ipv4Addr::from(bytes)).to_string()
-        }
-        4 => {
-            let mut bytes = [0u8; 16];
-            client
-                .read_exact(&mut bytes)
-                .await
-                .map_err(|_| ProxyError::InvalidSocksRequest)?;
-            IpAddr::V6(Ipv6Addr::from(bytes)).to_string()
-        }
-        3 => {
-            let mut len = [0u8; 1];
-            client
-                .read_exact(&mut len)
-                .await
-                .map_err(|_| ProxyError::InvalidSocksRequest)?;
-            if len[0] == 0 {
-                return Err(ProxyError::InvalidSocksRequest);
+    authenticated.store(true, Ordering::Release);
+
+    if request.method() == Method::CONNECT {
+        let Some((host, port)) = request
+            .uri()
+            .authority()
+            .and_then(|authority| target_from_authority(authority, 443))
+        else {
+            return proxy_error_response(StatusCode::BAD_REQUEST);
+        };
+        let upstream = match timeout(CONNECT_TIMEOUT, connect_upstream(&config, &host, port)).await
+        {
+            Ok(Ok(upstream)) => upstream,
+            _ => return proxy_error_response(StatusCode::BAD_GATEWAY),
+        };
+        let on_upgrade = hyper::upgrade::on(&mut request);
+        let permit = match client_permit.lock() {
+            Ok(mut permit) => permit.take(),
+            Err(_) => None,
+        };
+        let Some(permit) = permit else {
+            return proxy_error_response(StatusCode::SERVICE_UNAVAILABLE);
+        };
+        let tunnel: RelayTask = Box::pin(async move {
+            let _permit = permit;
+            if let Ok(upgraded) = on_upgrade.await {
+                let mut client = TokioIo::new(upgraded);
+                let mut upstream = upstream;
+                let _ = copy_bidirectional(&mut client, upstream.as_mut()).await;
             }
-            let mut bytes = vec![0u8; len[0] as usize];
-            client
-                .read_exact(&mut bytes)
-                .await
-                .map_err(|_| ProxyError::InvalidSocksRequest)?;
-            let host = String::from_utf8(bytes).map_err(|_| ProxyError::InvalidSocksRequest)?;
-            if !host.is_ascii()
-                || host
-                    .bytes()
-                    .any(|byte| byte.is_ascii_control() || byte == b' ')
-            {
-                return Err(ProxyError::InvalidSocksRequest);
-            }
-            host
+        });
+        if tunnel_tx.send(tunnel).is_err() {
+            return proxy_error_response(StatusCode::BAD_GATEWAY);
         }
-        _ => return Err(ProxyError::InvalidSocksRequest),
+        return empty_proxy_response(StatusCode::OK);
+    }
+
+    let Some((host, port)) = http_request_target(request.uri()) else {
+        return proxy_error_response(StatusCode::BAD_REQUEST);
     };
-    let mut port = [0u8; 2];
-    client
-        .read_exact(&mut port)
-        .await
-        .map_err(|_| ProxyError::InvalidSocksRequest)?;
-    let port = u16::from_be_bytes(port);
-    if port == 0 {
-        return Err(ProxyError::InvalidSocksRequest);
+    let (upstream, tunnel_to_origin) = match timeout(CONNECT_TIMEOUT, async {
+        match config.protocol {
+            ProxyProtocol::Http | ProxyProtocol::Https => connect_http_proxy(&config)
+                .await
+                .map(|stream| (stream, false)),
+            ProxyProtocol::Socks5 => connect_upstream(&config, &host, port)
+                .await
+                .map(|stream| (stream, true)),
+        }
+    })
+    .await
+    {
+        Ok(Ok(upstream)) => upstream,
+        _ => return proxy_error_response(StatusCode::BAD_GATEWAY),
+    };
+    let (mut sender, connection) =
+        match hyper::client::conn::http1::handshake(TokioIo::new(upstream)).await {
+            Ok(connection) => connection,
+            Err(_) => return proxy_error_response(StatusCode::BAD_GATEWAY),
+        };
+    let driver: RelayTask = Box::pin(async move {
+        let _ = connection.await;
+    });
+    if tunnel_tx.send(driver).is_err() {
+        return proxy_error_response(StatusCode::BAD_GATEWAY);
     }
-    Ok((host, port))
+
+    request.headers_mut().remove(header::PROXY_AUTHORIZATION);
+    request
+        .headers_mut()
+        .remove(hyper::header::HeaderName::from_static("proxy-connection"));
+    if config.protocol == ProxyProtocol::Https
+        && let Some(credentials) = config.credentials.as_ref()
+    {
+        let encoded = match encode_basic_credentials(credentials) {
+            Ok(encoded) => encoded,
+            Err(_) => return proxy_error_response(StatusCode::BAD_GATEWAY),
+        };
+        let authorization = match HeaderValue::from_str(&format!("Basic {encoded}")) {
+            Ok(value) => value,
+            Err(_) => return proxy_error_response(StatusCode::BAD_GATEWAY),
+        };
+        request
+            .headers_mut()
+            .insert(header::PROXY_AUTHORIZATION, authorization);
+    }
+    if !request.headers().contains_key(header::HOST)
+        && let Some(authority) = request.uri().authority()
+        && let Ok(value) = HeaderValue::from_str(authority.as_str())
+    {
+        request.headers_mut().insert(header::HOST, value);
+    }
+    if tunnel_to_origin {
+        let path_and_query = request
+            .uri()
+            .path_and_query()
+            .map(|value| value.as_str())
+            .filter(|value| !value.is_empty())
+            .unwrap_or("/");
+        let uri = match Uri::builder().path_and_query(path_and_query).build() {
+            Ok(uri) => uri,
+            Err(_) => return proxy_error_response(StatusCode::BAD_REQUEST),
+        };
+        *request.uri_mut() = uri;
+    }
+    match sender.send_request(request).await {
+        Ok(response) => response.map(BodyExt::boxed_unsync),
+        Err(_) => proxy_error_response(StatusCode::BAD_GATEWAY),
+    }
+}
+
+fn has_valid_relay_authorization(headers: &hyper::HeaderMap, expected: &RelayCredentials) -> bool {
+    let Some(value) = headers.get(header::PROXY_AUTHORIZATION) else {
+        return false;
+    };
+    let Ok(value) = value.to_str() else {
+        return false;
+    };
+    let Some((scheme, encoded)) = value.split_once(' ') else {
+        return false;
+    };
+    if !scheme.eq_ignore_ascii_case("Basic") {
+        return false;
+    }
+    let Ok(decoded) = BASE64.decode(encoded) else {
+        return false;
+    };
+    let decoded = Zeroizing::new(decoded);
+    let mut expected_pair = Zeroizing::new(Vec::with_capacity(
+        expected.username.len() + expected.password.len() + 1,
+    ));
+    expected_pair.extend_from_slice(expected.username.as_bytes());
+    expected_pair.push(b':');
+    expected_pair.extend_from_slice(expected.password.as_bytes());
+    constant_time_equal(&decoded, &expected_pair)
+}
+
+fn constant_time_equal(actual: &[u8], expected: &[u8]) -> bool {
+    if actual.len() != expected.len() {
+        return false;
+    }
+    actual
+        .iter()
+        .zip(expected)
+        .fold(0u8, |difference, (actual, expected)| {
+            difference | (actual ^ expected)
+        })
+        == 0
+}
+
+fn target_from_authority(
+    authority: &hyper::http::uri::Authority,
+    default_port: u16,
+) -> Option<(String, u16)> {
+    if authority.as_str().contains('@') {
+        return None;
+    }
+    let host = authority.host().trim_matches(['[', ']']);
+    let port = authority.port_u16().unwrap_or(default_port);
+    if host.is_empty()
+        || port == 0
+        || !host.is_ascii()
+        || host.bytes().any(|byte| byte.is_ascii_control())
+    {
+        return None;
+    }
+    Some((host.to_owned(), port))
+}
+
+fn http_request_target(uri: &Uri) -> Option<(String, u16)> {
+    if uri.scheme_str() != Some("http") {
+        return None;
+    }
+    let authority = uri.authority()?;
+    target_from_authority(authority, 80)
+}
+
+async fn connect_http_proxy(config: &ProxyConfig) -> Result<Box<dyn AsyncStream>, ProxyError> {
+    match config.protocol {
+        ProxyProtocol::Http => Ok(Box::new(connect_proxy(config).await?)),
+        ProxyProtocol::Https => {
+            let stream = connect_proxy(config).await?;
+            let connector = tls_connector(config)?;
+            let stream = connector
+                .connect(&config.host, stream)
+                .await
+                .map_err(|_| ProxyError::UpstreamUnavailable)?;
+            Ok(Box::new(stream))
+        }
+        ProxyProtocol::Socks5 => Err(ProxyError::InvalidProtocol),
+    }
+}
+
+fn empty_proxy_body() -> RelayBody {
+    Empty::<Bytes>::new()
+        .map_err(|never| match never {})
+        .boxed_unsync()
+}
+
+fn empty_proxy_response(status: StatusCode) -> Response<RelayBody> {
+    let mut response = Response::new(empty_proxy_body());
+    *response.status_mut() = status;
+    response
+}
+
+fn proxy_error_response(status: StatusCode) -> Response<RelayBody> {
+    let mut response = empty_proxy_response(status);
+    response
+        .headers_mut()
+        .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    response
 }
 
 async fn connect_upstream(
@@ -507,6 +743,7 @@ async fn send_socks_connect(
 #[cfg(test)]
 mod tests {
     use super::{ProxyConfig, ProxyProtocol, ProxyRelay, encode_basic_credentials};
+    use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
     use rcgen::generate_simple_self_signed;
     use std::{
         io::{Read, Write},
@@ -553,7 +790,7 @@ mod tests {
             config.test_tls_connector = Some(TlsConnector::from(native_connector));
             let relay = ProxyRelay::start(config)
                 .await
-                .expect("start local SOCKS relay");
+                .expect("start authenticated local HTTP relay");
             let mut client = connect_via_relay(&relay, "target.test");
             client.write_all(b"ping").expect("write tunneled payload");
             let mut echoed = [0; 4];
@@ -561,16 +798,37 @@ mod tests {
             assert_eq!(&echoed, b"ping");
             let request = fixture.await.expect("HTTPS fixture completes");
             assert!(request.starts_with("CONNECT target.test:443 HTTP/1.1\r\n"));
-            assert!(request.contains(&expected_auth));
+            assert!(
+                request.contains(&expected_auth),
+                "upstream request did not contain expected auth: {request:?}"
+            );
             assert!(!request.contains("proxy-secret-canary"));
         });
     }
 
     fn start_http_proxy(status: u16) -> (u16, thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind local HTTP proxy fixture");
+        listener
+            .set_nonblocking(true)
+            .expect("set fixture accept timeout");
         let port = listener.local_addr().expect("fixture address").port();
         let worker = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("accept relay upstream");
+            let deadline = std::time::Instant::now() + Duration::from_secs(3);
+            let (mut stream, _) = loop {
+                match listener.accept() {
+                    Ok(accepted) => break accepted,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        if std::time::Instant::now() >= deadline {
+                            return String::new();
+                        }
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => panic!("accept relay upstream: {error}"),
+                }
+            };
+            stream
+                .set_nonblocking(false)
+                .expect("set accepted fixture stream blocking");
             stream
                 .set_read_timeout(Some(Duration::from_secs(3)))
                 .expect("set fixture timeout");
@@ -594,6 +852,142 @@ mod tests {
                 }
             }
             request
+        });
+        (port, worker)
+    }
+
+    fn start_http_proxy_with_request() -> (u16, thread::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind local HTTP proxy fixture");
+        let port = listener.local_addr().expect("fixture address").port();
+        let worker = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept relay upstream");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .expect("set fixture timeout");
+            let mut connect_request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !connect_request.ends_with(b"\r\n\r\n") {
+                stream.read_exact(&mut byte).expect("read upstream request");
+                connect_request.push(byte[0]);
+            }
+            let request = String::from_utf8(connect_request).expect("HTTP request is ASCII");
+            assert!(
+                !request.starts_with("CONNECT "),
+                "ordinary HTTP must not be tunneled with CONNECT: {request:?}"
+            );
+            assert!(!request.to_ascii_lowercase().contains("proxy-authorization"));
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                .expect("write fixture response");
+            request
+        });
+        (port, worker)
+    }
+
+    fn start_http_forward_benchmark_proxy(
+        request_count: usize,
+    ) -> (u16, thread::JoinHandle<usize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind benchmark HTTP proxy");
+        let port = listener
+            .local_addr()
+            .expect("benchmark proxy address")
+            .port();
+        let worker = thread::spawn(move || {
+            let mut completed = 0;
+            for _ in 0..request_count {
+                let (mut stream, _) = listener.accept().expect("accept benchmark request");
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .expect("set benchmark request timeout");
+                let mut request = Vec::new();
+                let mut byte = [0u8; 1];
+                while !request.ends_with(b"\r\n\r\n") {
+                    stream
+                        .read_exact(&mut byte)
+                        .expect("read benchmark request headers");
+                    request.push(byte[0]);
+                }
+                let request = String::from_utf8(request).expect("benchmark request is UTF-8");
+                assert!(request.starts_with("GET http://origin.test/perf?sample=1 HTTP/1.1\r\n"));
+                assert!(!request.to_ascii_lowercase().contains("proxy-authorization"));
+                stream
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                    )
+                    .expect("write benchmark response");
+                completed += 1;
+            }
+            completed
+        });
+        (port, worker)
+    }
+
+    fn start_observable_tunnel_proxy() -> (u16, thread::JoinHandle<std::io::Result<usize>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind tunnel proxy fixture");
+        let port = listener.local_addr().expect("fixture address").port();
+        let worker = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept relay tunnel");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .expect("set tunnel fixture timeout");
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") {
+                stream.read_exact(&mut byte).expect("read upstream CONNECT");
+                request.push(byte[0]);
+            }
+            stream
+                .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                .expect("accept upstream CONNECT");
+            stream.read(&mut byte)
+        });
+        (port, worker)
+    }
+
+    fn start_tunnel_limit_proxy(
+        max_connections: usize,
+    ) -> (u16, thread::JoinHandle<Vec<TcpStream>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind tunnel limit fixture");
+        listener
+            .set_nonblocking(true)
+            .expect("set tunnel fixture accept timeout");
+        let port = listener.local_addr().expect("fixture address").port();
+        let worker = thread::spawn(move || {
+            let mut streams = Vec::with_capacity(max_connections);
+            let mut last_accept = std::time::Instant::now();
+            loop {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        stream
+                            .set_nonblocking(false)
+                            .expect("set accepted tunnel fixture stream blocking");
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(2)))
+                            .expect("set tunnel fixture timeout");
+                        let mut request = Vec::new();
+                        let mut byte = [0u8; 1];
+                        while !request.ends_with(b"\r\n\r\n") {
+                            stream.read_exact(&mut byte).expect("read upstream CONNECT");
+                            request.push(byte[0]);
+                        }
+                        stream
+                            .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                            .expect("accept upstream CONNECT");
+                        streams.push(stream);
+                        last_accept = std::time::Instant::now();
+                        if streams.len() > max_connections {
+                            return streams;
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        if last_accept.elapsed() >= Duration::from_millis(300) {
+                            return streams;
+                        }
+                        thread::sleep(Duration::from_millis(2));
+                    }
+                    Err(error) => panic!("accept tunnel fixture: {error}"),
+                }
+            }
         });
         (port, worker)
     }
@@ -660,6 +1054,63 @@ mod tests {
         (port, certificate_pem, worker)
     }
 
+    async fn start_https_forward_proxy(
+        expected_auth: String,
+    ) -> (u16, String, tokio::task::JoinHandle<String>) {
+        let certified = generate_simple_self_signed(vec!["127.0.0.1".to_owned()])
+            .expect("generate ephemeral HTTPS proxy certificate");
+        let certificate_pem = certified.cert.pem();
+        let server_config = tokio_rustls::rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![certified.cert.der().clone()],
+                tokio_rustls::rustls::pki_types::PrivateKeyDer::Pkcs8(
+                    tokio_rustls::rustls::pki_types::PrivatePkcs8KeyDer::from(
+                        certified.signing_key.serialize_der(),
+                    ),
+                ),
+            )
+            .expect("build local HTTPS proxy TLS configuration");
+        let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(server_config));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind local HTTPS proxy fixture");
+        let port = listener.local_addr().expect("HTTPS fixture address").port();
+        let worker = tokio::spawn(async move {
+            let (socket, _) = listener
+                .accept()
+                .await
+                .expect("accept relay TLS connection");
+            let mut stream = acceptor
+                .accept(socket)
+                .await
+                .expect("accept client TLS connection");
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") && request.len() < 16_384 {
+                stream
+                    .read_exact(&mut byte)
+                    .await
+                    .expect("read encrypted forward-proxy request");
+                request.push(byte[0]);
+            }
+            let request = String::from_utf8(request).expect("HTTP proxy request is UTF-8");
+            assert!(request.starts_with("GET http://origin.test/secure?q=1 HTTP/1.1\r\n"));
+            assert!(
+                request.contains(&expected_auth),
+                "upstream request did not contain expected auth: {request:?}"
+            );
+            assert!(!request.contains("proxy-user"));
+            assert!(!request.contains("proxy-secret-canary"));
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                .await
+                .expect("write HTTPS proxy fixture response");
+            request
+        });
+        (port, certificate_pem, worker)
+    }
+
     fn start_socks_proxy() -> (u16, thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind local SOCKS fixture");
         let port = listener.local_addr().expect("fixture address").port();
@@ -699,35 +1150,53 @@ mod tests {
         (port, worker)
     }
 
-    fn connect_via_relay(relay: &ProxyRelay, destination: &str) -> TcpStream {
-        let mut client = TcpStream::connect(relay.local_addr()).expect("connect local SOCKS relay");
+    fn send_connect_via_relay(
+        relay: &ProxyRelay,
+        destination: &str,
+        credentials: Option<(&str, &str)>,
+    ) -> (TcpStream, String) {
+        let mut client = TcpStream::connect(relay.local_addr()).expect("connect local HTTP relay");
         client
             .set_read_timeout(Some(Duration::from_secs(3)))
-            .expect("set SOCKS test timeout");
-        client.write_all(&[5, 1, 0]).expect("offer SOCKS no-auth");
-        let mut method = [0; 2];
-        client.read_exact(&mut method).expect("read SOCKS method");
-        assert_eq!(method, [5, 0]);
+            .expect("set HTTP relay timeout");
+        let mut request =
+            format!("CONNECT {destination}:443 HTTP/1.1\r\nHost: {destination}:443\r\n");
+        if let Some((username, password)) = credentials {
+            let pair = format!("{username}:{password}");
+            request.push_str("Proxy-Authorization: Basic ");
+            request.push_str(&BASE64.encode(pair.as_bytes()));
+            request.push_str("\r\n");
+        }
+        request.push_str("\r\n");
+        client
+            .write_all(request.as_bytes())
+            .expect("send HTTP CONNECT");
+        let response = read_http_headers(&mut client).expect("read HTTP proxy response");
+        (client, response)
+    }
 
-        client
-            .write_all(&[5, 1, 0, 3, destination.len() as u8])
-            .expect("send SOCKS CONNECT header");
-        client
-            .write_all(destination.as_bytes())
-            .expect("send destination");
-        client
-            .write_all(&443u16.to_be_bytes())
-            .expect("send destination port");
-        let mut reply = [0; 10];
-        client
-            .read_exact(&mut reply)
-            .expect("read SOCKS CONNECT reply");
-        assert_eq!(&reply[..2], &[5, 0]);
+    fn read_http_headers(stream: &mut TcpStream) -> std::io::Result<String> {
+        let mut response = Vec::new();
+        let mut byte = [0u8; 1];
+        while !response.ends_with(b"\r\n\r\n") && response.len() < 16_384 {
+            stream.read_exact(&mut byte)?;
+            response.push(byte[0]);
+        }
+        String::from_utf8(response).map_err(std::io::Error::other)
+    }
+
+    fn connect_via_relay(relay: &ProxyRelay, destination: &str) -> TcpStream {
+        let (client, response) =
+            send_connect_via_relay(relay, destination, Some(relay.relay_credentials()));
+        assert!(
+            response.starts_with("HTTP/1.1 200"),
+            "unexpected relay response: {response}"
+        );
         client
     }
 
     #[test]
-    fn loopback_socks_relay_connects_through_an_http_proxy() {
+    fn local_relay_rejects_unauthenticated_http_connect_requests() {
         tauri::async_runtime::block_on(async {
             let (upstream_port, fixture) = start_http_proxy(200);
             let config = ProxyConfig::new(
@@ -738,20 +1207,186 @@ mod tests {
             );
             let relay = ProxyRelay::start(config)
                 .await
-                .expect("start local SOCKS relay");
+                .expect("start local proxy relay");
+            let (_client, response) = send_connect_via_relay(&relay, "target.test", None);
+            assert!(
+                response.starts_with("HTTP/1.1 407"),
+                "expected proxy authentication challenge, got {response:?}"
+            );
+            assert!(
+                fixture
+                    .join()
+                    .expect("unauthenticated fixture completes")
+                    .is_empty(),
+                "unauthenticated request reached upstream"
+            );
+        });
+    }
+
+    #[test]
+    fn local_relay_drops_connections_above_the_active_client_limit() {
+        tauri::async_runtime::block_on(async {
+            let relay = ProxyRelay::start(ProxyConfig::new(
+                ProxyProtocol::Http,
+                "127.0.0.1".to_owned(),
+                8080,
+                None,
+            ))
+            .await
+            .expect("start local HTTP relay");
+            let mut clients = Vec::with_capacity(super::MAX_ACTIVE_RELAY_CLIENTS + 1);
+            for _ in 0..=super::MAX_ACTIVE_RELAY_CLIENTS {
+                clients.push(TcpStream::connect(relay.local_addr()).expect("connect relay"));
+            }
+            let excess = clients.last_mut().expect("excess client exists");
+            excess
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .expect("set excess-client timeout");
+            let mut byte = [0u8; 1];
+            let closed = match excess.read(&mut byte) {
+                Ok(0) => true,
+                Err(error) => matches!(
+                    error.kind(),
+                    std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe
+                ),
+                Ok(_) => false,
+            };
+            assert!(
+                closed,
+                "excess relay connection was not closed within its timeout"
+            );
+        });
+    }
+
+    #[test]
+    fn established_connect_tunnels_count_toward_the_active_client_limit() {
+        tauri::async_runtime::block_on(async {
+            let max_connections = super::MAX_ACTIVE_RELAY_CLIENTS;
+            let (upstream_port, upstream_worker) = start_tunnel_limit_proxy(max_connections);
+            let relay = ProxyRelay::start(ProxyConfig::new(
+                ProxyProtocol::Http,
+                "127.0.0.1".to_owned(),
+                upstream_port,
+                None,
+            ))
+            .await
+            .expect("start authenticated local relay");
+            let (username, password) = relay.relay_credentials();
+            let pair = format!("{username}:{password}");
+            let authorization = BASE64.encode(pair.as_bytes());
+            let mut clients = Vec::with_capacity(max_connections);
+            let mut excess_rejected = false;
+
+            for index in 0..=max_connections {
+                let mut client = TcpStream::connect(relay.local_addr()).expect("connect relay");
+                client
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .expect("set CONNECT response timeout");
+                write!(
+                    client,
+                    "CONNECT tunnel-{index}.test:443 HTTP/1.1\r\nHost: tunnel-{index}.test:443\r\nProxy-Authorization: Basic {authorization}\r\n\r\n"
+                )
+                .expect("request authenticated tunnel");
+                match read_http_headers(&mut client) {
+                    Ok(response) if index < max_connections => {
+                        assert!(response.starts_with("HTTP/1.1 200"), "got {response:?}");
+                        clients.push(client);
+                    }
+                    Err(_) if index == max_connections => excess_rejected = true,
+                    Ok(response) if index == max_connections => {
+                        excess_rejected = response.starts_with("HTTP/1.1 503");
+                    }
+                    result => panic!("unexpected tunnel response at {index}: {result:?}"),
+                }
+            }
+
+            let upstreams = upstream_worker.join().expect("tunnel fixture completes");
+            let accepted = upstreams.len();
+            drop(relay);
+            drop(upstreams);
+            drop(clients);
+            assert!(
+                excess_rejected,
+                "the relay accepted a CONNECT beyond its limit"
+            );
+            assert_eq!(accepted, max_connections);
+        });
+    }
+
+    #[test]
+    fn dropping_relay_closes_an_established_connect_tunnel() {
+        tauri::async_runtime::block_on(async {
+            let (upstream_port, upstream_worker) = start_observable_tunnel_proxy();
+            let relay = ProxyRelay::start(ProxyConfig::new(
+                ProxyProtocol::Http,
+                "127.0.0.1".to_owned(),
+                upstream_port,
+                None,
+            ))
+            .await
+            .expect("start authenticated local relay");
+            let (mut client, response) =
+                send_connect_via_relay(&relay, "target.test", Some(relay.relay_credentials()));
+            assert!(response.starts_with("HTTP/1.1 200"));
+            client
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .expect("set local tunnel timeout");
+
+            drop(relay);
+            let mut byte = [0u8; 1];
+            let client_closed = match client.read(&mut byte) {
+                Ok(0) => true,
+                Err(error) => matches!(
+                    error.kind(),
+                    std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe
+                ),
+                Ok(_) => false,
+            };
+            let upstream_closed = matches!(
+                upstream_worker.join().expect("upstream fixture completes"),
+                Ok(0)
+            );
+            assert!(
+                client_closed,
+                "local browser tunnel stayed open after relay drop"
+            );
+            assert!(
+                upstream_closed,
+                "upstream tunnel stayed open after relay drop"
+            );
+        });
+    }
+
+    #[test]
+    fn authenticated_local_http_relay_connects_through_an_http_proxy() {
+        tauri::async_runtime::block_on(async {
+            let (upstream_port, fixture) = start_http_proxy(200);
+            let config = ProxyConfig::new(
+                ProxyProtocol::Http,
+                "127.0.0.1".to_owned(),
+                upstream_port,
+                None,
+            );
+            let relay = ProxyRelay::start(config)
+                .await
+                .expect("start authenticated local HTTP relay");
             assert!(relay.local_addr().ip().is_loopback());
             let mut client = connect_via_relay(&relay, "target.test");
             client.write_all(b"ping").expect("write test payload");
             let mut echoed = [0; 4];
-            client.read_exact(&mut echoed).expect("read echoed payload");
-            assert_eq!(&echoed, b"ping");
+            let echo_result = client.read_exact(&mut echoed);
             let request = fixture.join().expect("HTTP fixture completes");
+            assert!(
+                echo_result.is_ok(),
+                "relay closed the tunnel; upstream saw {request:?}"
+            );
+            assert_eq!(&echoed, b"ping");
             assert!(request.starts_with("CONNECT target.test:443 HTTP/1.1\r\n"));
         });
     }
 
     #[test]
-    fn loopback_socks_relay_supports_unauthenticated_socks5_upstreams() {
+    fn authenticated_local_http_relay_supports_socks5_upstreams() {
         tauri::async_runtime::block_on(async {
             let (upstream_port, fixture) = start_socks_proxy();
             let config = ProxyConfig::new(
@@ -762,13 +1397,153 @@ mod tests {
             );
             let relay = ProxyRelay::start(config)
                 .await
-                .expect("start local SOCKS relay");
+                .expect("start authenticated local HTTP relay");
             let mut client = connect_via_relay(&relay, "target.test");
             client.write_all(b"ping").expect("write test payload");
             let mut echoed = [0; 4];
             client.read_exact(&mut echoed).expect("read echoed payload");
             assert_eq!(&echoed, b"ping");
             fixture.join().expect("SOCKS fixture completes");
+        });
+    }
+
+    #[test]
+    fn authenticated_local_relay_forwards_plain_http_without_proxy_credentials() {
+        tauri::async_runtime::block_on(async {
+            let (upstream_port, fixture) = start_http_proxy_with_request();
+            let relay = ProxyRelay::start(ProxyConfig::new(
+                ProxyProtocol::Http,
+                "127.0.0.1".to_owned(),
+                upstream_port,
+                None,
+            ))
+            .await
+            .expect("start local HTTP relay");
+            let (username, password) = relay.relay_credentials();
+            let pair = format!("{username}:{password}");
+            let authorization = BASE64.encode(pair.as_bytes());
+            let mut client = TcpStream::connect(relay.local_addr()).expect("connect relay");
+            client
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .expect("set relay timeout");
+            write!(
+                client,
+                "GET http://origin.test/path?q=1 HTTP/1.1\r\nHost: origin.test\r\nProxy-Authorization: Basic {authorization}\r\nConnection: close\r\n\r\n"
+            )
+            .expect("send authenticated HTTP request");
+            let mut response = String::new();
+            client
+                .read_to_string(&mut response)
+                .expect("read forwarded HTTP response");
+            assert!(response.starts_with("HTTP/1.1 200 OK"), "got {response:?}");
+            assert!(response.ends_with("ok"), "got {response:?}");
+            let request = fixture.join().expect("HTTP proxy fixture completes");
+            assert!(request.starts_with("GET http://origin.test/path?q=1 HTTP/1.1\r\n"));
+            assert!(
+                request
+                    .to_ascii_lowercase()
+                    .contains("host: origin.test\r\n"),
+                "upstream request was {request:?}"
+            );
+        });
+    }
+
+    #[test]
+    #[ignore = "manual local-only HTTP relay latency benchmark"]
+    fn local_relay_http_performance_baseline() {
+        tauri::async_runtime::block_on(async {
+            const REQUESTS: usize = 100;
+            let (upstream_port, fixture) = start_http_forward_benchmark_proxy(REQUESTS);
+            let relay = ProxyRelay::start(ProxyConfig::new(
+                ProxyProtocol::Http,
+                "127.0.0.1".to_owned(),
+                upstream_port,
+                None,
+            ))
+            .await
+            .expect("start benchmark relay");
+            let (username, password) = relay.relay_credentials();
+            let authorization = BASE64.encode(format!("{username}:{password}").as_bytes());
+            let mut samples = Vec::with_capacity(REQUESTS);
+            let started = std::time::Instant::now();
+            for _ in 0..REQUESTS {
+                let mut client = TcpStream::connect(relay.local_addr()).expect("connect relay");
+                client
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .expect("set benchmark relay timeout");
+                let request_started = std::time::Instant::now();
+                write!(
+                    client,
+                    "GET http://origin.test/perf?sample=1 HTTP/1.1\r\nHost: origin.test\r\nProxy-Authorization: Basic {authorization}\r\nConnection: close\r\n\r\n"
+                )
+                .expect("send benchmark request");
+                let mut response = String::new();
+                client
+                    .read_to_string(&mut response)
+                    .expect("read benchmark response");
+                assert!(response.starts_with("HTTP/1.1 200 OK"));
+                samples.push(request_started.elapsed());
+            }
+            let elapsed = started.elapsed();
+            assert_eq!(
+                fixture.join().expect("benchmark fixture completes"),
+                REQUESTS
+            );
+            samples.sort_unstable();
+            eprintln!(
+                "local relay HTTP GET, n={REQUESTS}: median={}us p95={}us total={}ms",
+                samples[REQUESTS / 2].as_micros(),
+                samples[(REQUESTS * 95 / 100) - 1].as_micros(),
+                elapsed.as_millis(),
+            );
+        });
+    }
+
+    #[test]
+    fn authenticated_local_relay_sends_upstream_credentials_inside_https_proxy_tls() {
+        tauri::async_runtime::block_on(async {
+            let credentials = Zeroizing::new(b"proxy-user\0proxy-secret-canary".to_vec());
+            let expected_auth = format!(
+                "proxy-authorization: Basic {}",
+                super::encode_basic_credentials(&credentials).expect("encode fixture credentials")
+            );
+            let (upstream_port, certificate_pem, fixture) =
+                start_https_forward_proxy(expected_auth.clone()).await;
+            let root = native_tls::Certificate::from_pem(certificate_pem.as_bytes())
+                .expect("parse local test root certificate");
+            let native_connector = native_tls::TlsConnector::builder()
+                .add_root_certificate(root)
+                .build()
+                .expect("trust only the local HTTPS fixture certificate");
+            let mut config = ProxyConfig::new(
+                ProxyProtocol::Https,
+                "127.0.0.1".to_owned(),
+                upstream_port,
+                Some(credentials),
+            );
+            config.test_tls_connector = Some(TlsConnector::from(native_connector));
+            let relay = ProxyRelay::start(config)
+                .await
+                .expect("start authenticated local HTTP relay");
+            let (username, password) = relay.relay_credentials();
+            let local_auth = BASE64.encode(format!("{username}:{password}").as_bytes());
+            let mut client = TcpStream::connect(relay.local_addr()).expect("connect relay");
+            client
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .expect("set relay timeout");
+            write!(
+                client,
+                "GET http://origin.test/secure?q=1 HTTP/1.1\r\nHost: origin.test\r\nProxy-Authorization: Basic {local_auth}\r\nConnection: close\r\n\r\n"
+            )
+            .expect("send authenticated HTTP request");
+            let mut response = String::new();
+            client
+                .read_to_string(&mut response)
+                .expect("read forwarded HTTPS proxy response");
+            assert!(response.starts_with("HTTP/1.1 200 OK"), "got {response:?}");
+            assert!(response.ends_with("ok"), "got {response:?}");
+            let request = fixture.await.expect("HTTPS proxy fixture completes");
+            assert!(request.contains(&expected_auth));
         });
     }
 
@@ -792,7 +1567,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed_socks_requests_and_rejected_upstreams_fail_closed() {
+    fn missing_relay_auth_and_rejected_upstreams_fail_closed() {
         tauri::async_runtime::block_on(async {
             let (upstream_port, fixture) = start_http_proxy(407);
             let config = ProxyConfig::new(
@@ -803,37 +1578,15 @@ mod tests {
             );
             let relay = ProxyRelay::start(config)
                 .await
-                .expect("start local SOCKS relay");
-            let mut client = TcpStream::connect(relay.local_addr()).expect("connect relay");
-            client
-                .write_all(&[4, 1, 0])
-                .expect("send invalid SOCKS version");
-            let mut byte = [0; 1];
-            let closed = match client.read(&mut byte) {
-                Ok(0) => true,
-                Err(error) => error.kind() == std::io::ErrorKind::ConnectionReset,
-                Ok(_) => false,
-            };
-            assert!(closed);
+                .expect("start authenticated local HTTP relay");
+            let (_unauthenticated, unauthenticated_response) =
+                send_connect_via_relay(&relay, "blocked.test", None);
+            assert!(unauthenticated_response.starts_with("HTTP/1.1 407"));
 
-            let mut rejected = TcpStream::connect(relay.local_addr()).expect("reconnect relay");
-            rejected.write_all(&[5, 1, 0]).expect("offer SOCKS no-auth");
-            let mut method = [0; 2];
-            rejected.read_exact(&mut method).expect("read SOCKS method");
-            rejected
-                .write_all(&[5, 1, 0, 3, 11])
-                .expect("send destination request");
-            rejected
-                .write_all(b"blocked.test")
-                .expect("send destination host");
-            rejected
-                .write_all(&443u16.to_be_bytes())
-                .expect("send destination port");
-            let mut reply = [0; 10];
-            rejected
-                .read_exact(&mut reply)
-                .expect("read rejected SOCKS reply");
-            assert_eq!(reply[1], 1);
+            let (username, password) = relay.relay_credentials();
+            let (_rejected, rejected_response) =
+                send_connect_via_relay(&relay, "blocked.test", Some((username, password)));
+            assert!(rejected_response.starts_with("HTTP/1.1 502"));
             let _request = fixture.join().expect("HTTP proxy fixture completes");
         });
     }

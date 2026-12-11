@@ -16,6 +16,9 @@ tauri-build = { version = "=2.8.0", features = [] }
 base64 = "=0.23.1"
 chrono = "=0.4.45"
 chrono-tz = { version = "=0.10.4", default-features = false, features = ["std"] }
+http-body-util = "=0.1.5"
+hyper = { version = "=1.13.1", default-features = false, features = ["client", "http1", "server"] }
+hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
 keyring = { version = "=4.2.0", default-features = false, features = ["v1"] }
 libc = "=0.2.191"
 native-tls = "=0.2.18"
@@ -27,7 +30,7 @@ sqlx = { version = "=0.9.1", default-features = false, features = ["macros", "mi
 tauri = { version = "=2.13.0", features = [] }
 tauri-plugin-dialog = { version = "=2.9.0", default-features = false }
 tauri-plugin-opener = "=2.7.3"
-tokio = { version = "=1.54.1", features = ["net", "io-util", "time", "macros", "sync"] }
+tokio = { version = "=1.54.1", features = ["net", "io-util", "time", "macros", "sync", "rt"] }
 tokio-native-tls = "=0.3.1"
 url = "=2.5.9"
 uuid = { version = "=1.29.3", default-features = false, features = ["std", "v4"] }

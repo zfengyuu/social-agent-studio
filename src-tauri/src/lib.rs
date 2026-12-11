@@ -1326,26 +1326,28 @@ async fn launch_profile_browser(
             return Err(errors::AppError::from(error));
         }
     };
-    let proxy_config = match assigned_proxy {
-        Some(proxy) => match resolve_proxy_config(proxy, vault.inner()).await {
-            Ok(proxy) => Some(proxy),
-            Err(error) => {
-                let _ = lease_manager.stop(&database, &profile.id).await;
-                return Err(error);
-            }
-        },
-        None => None,
-    };
-    let launch_relay = match proxy_config {
-        Some(proxy) => match network_proxy::ProxyRelay::start(proxy).await {
-            Ok(relay) => Some(relay),
-            Err(_) => {
-                let _ = lease_manager.stop(&database, &profile.id).await;
-                return Err(errors::AppError::from(
-                    browser::BrowserError::OperationFailed,
-                ));
-            }
-        },
+    let proxy_route = match assigned_proxy {
+        Some(proxy) => {
+            let config_id = proxy.id.clone();
+            let revision = proxy.revision;
+            let proxy_config = match resolve_proxy_config(proxy, vault.inner()).await {
+                Ok(proxy) => proxy,
+                Err(error) => {
+                    let _ = lease_manager.stop(&database, &profile.id).await;
+                    return Err(error);
+                }
+            };
+            let relay = match network_proxy::ProxyRelay::start(proxy_config).await {
+                Ok(relay) => relay,
+                Err(_) => {
+                    let _ = lease_manager.stop(&database, &profile.id).await;
+                    return Err(errors::AppError::from(
+                        browser::BrowserError::OperationFailed,
+                    ));
+                }
+            };
+            Some(browser::ProxyRoute::new(relay, config_id, revision))
+        }
         None => None,
     };
     let runtime = runtime.inner().clone();
@@ -1362,7 +1364,7 @@ async fn launch_profile_browser(
             profile_root,
             &launch_profile.id,
             &launch_profile.storage_key,
-            launch_relay,
+            proxy_route,
             &extension_hashes,
             &extension_root,
         )

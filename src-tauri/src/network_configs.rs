@@ -4,7 +4,7 @@ use crate::{
 };
 use serde::Serialize;
 use sqlx::{FromRow, Sqlite, Transaction};
-use std::{error::Error, fmt, net::IpAddr};
+use std::{error::Error, fmt, future::Future, net::IpAddr};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -165,6 +165,7 @@ pub(crate) struct NetworkConfigDeleteResult {
 
 #[derive(Debug, Clone, FromRow, PartialEq, Eq)]
 pub(crate) struct AssignedNetworkProxy {
+    pub id: String,
     pub protocol: String,
     pub host: String,
     pub port: i64,
@@ -182,7 +183,7 @@ pub(crate) async fn list_network_configs(
     let workspace_id = selected_workspace_id(&mut transaction, Some(expected_workspace_id)).await?;
     let rows = sqlx::query_as::<_, ConfigRow>(
         "SELECT id, name, protocol, host, port, location, secret_ref, last_test_at, \
-                last_test_state, last_test_latency_ms \
+                last_test_state, last_test_latency_ms, revision \
          FROM network_configs WHERE workspace_id = ?1 \
          ORDER BY name COLLATE NOCASE, id",
     )
@@ -270,7 +271,24 @@ pub(crate) async fn create_network_config(
             return Err(error);
         }
     };
-    transaction.commit().await?;
+    if let Err(error) = transaction.commit().await {
+        let visibility = network_config_commit_is_visible(
+            database,
+            &workspace_id,
+            &id,
+            1,
+            secret_ref.as_deref(),
+        )
+        .await;
+        match reconcile_ambiguous_secret_commit(database, vault, visibility, secret_ref.as_deref())
+            .await
+        {
+            Ok(true) => return Ok(summary),
+            Ok(false) => {}
+            Err(error) => return Err(error),
+        }
+        return Err(map_insert_error(error));
+    }
     Ok(summary)
 }
 
@@ -289,6 +307,10 @@ pub(crate) async fn update_network_config(
         .await
         .map_err(|_| NetworkConfigError::NotFound)?;
     ensure_config_not_in_use(&mut transaction, &workspace_id, &id).await?;
+    let expected_revision = existing
+        .revision
+        .checked_add(1)
+        .ok_or(NetworkConfigError::Database)?;
 
     let mut next_reference = existing.secret_ref.clone();
     let credentials_allowed = config.protocol == NetworkProtocol::Https;
@@ -339,7 +361,7 @@ pub(crate) async fn update_network_config(
              location = ?5, secret_ref = ?6, last_test_at = NULL, last_test_state = NULL, \
              last_test_latency_ms = NULL, revision = revision + 1, \
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
-         WHERE id = ?7 AND workspace_id = ?8",
+         WHERE id = ?7 AND workspace_id = ?8 AND revision = ?9",
     )
     .bind(config.name)
     .bind(config.protocol.as_str())
@@ -349,17 +371,31 @@ pub(crate) async fn update_network_config(
     .bind(&next_reference)
     .bind(&id)
     .bind(&workspace_id)
+    .bind(existing.revision)
     .execute(&mut *transaction)
     .await;
-    if let Err(error) = result {
-        rollback_and_reconcile_created_secret(
-            transaction,
-            database,
-            vault,
-            created_reference.as_deref(),
-        )
-        .await;
-        return Err(map_insert_error(error));
+    match result {
+        Err(error) => {
+            rollback_and_reconcile_created_secret(
+                transaction,
+                database,
+                vault,
+                created_reference.as_deref(),
+            )
+            .await;
+            return Err(map_insert_error(error));
+        }
+        Ok(result) if result.rows_affected() != 1 => {
+            rollback_and_reconcile_created_secret(
+                transaction,
+                database,
+                vault,
+                created_reference.as_deref(),
+            )
+            .await;
+            return Err(NetworkConfigError::ConfigurationChanged);
+        }
+        Ok(_) => {}
     }
     let row = match config_row(&mut transaction, &workspace_id, &id).await {
         Ok(row) => row,
@@ -387,7 +423,28 @@ pub(crate) async fn update_network_config(
             return Err(error);
         }
     };
-    transaction.commit().await?;
+    if let Err(error) = transaction.commit().await {
+        let visibility = network_config_commit_is_visible(
+            database,
+            &workspace_id,
+            &id,
+            expected_revision,
+            next_reference.as_deref(),
+        )
+        .await;
+        match reconcile_ambiguous_secret_commit(
+            database,
+            vault,
+            visibility,
+            created_reference.as_deref(),
+        )
+        .await
+        {
+            Ok(true) => {}
+            Ok(false) => return Err(map_insert_error(error)),
+            Err(error) => return Err(error),
+        }
+    }
     let credential_cleanup_pending = reconcile_pending_secret_cleanup(database, vault).await;
     Ok(NetworkConfigUpdateResult {
         config: summary,
@@ -445,6 +502,57 @@ async fn enqueue_secret_cleanup(
     Ok(())
 }
 
+async fn network_config_commit_is_visible(
+    database: &Database,
+    workspace_id: &str,
+    id: &str,
+    expected_revision: i64,
+    expected_secret_ref: Option<&str>,
+) -> Result<bool, NetworkConfigError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM network_configs \
+         WHERE workspace_id = ?1 AND id = ?2 AND revision = ?3 \
+           AND secret_ref IS ?4)",
+    )
+    .bind(workspace_id)
+    .bind(id)
+    .bind(expected_revision)
+    .bind(expected_secret_ref)
+    .fetch_one(database.pool())
+    .await?)
+}
+
+async fn reconcile_ambiguous_secret_commit(
+    database: &Database,
+    vault: &SecretVault,
+    visibility: Result<bool, NetworkConfigError>,
+    new_reference: Option<&str>,
+) -> Result<bool, NetworkConfigError> {
+    match visibility {
+        Ok(true) => Ok(true),
+        Ok(false) => {
+            if let Some(reference) = new_reference {
+                retain_ambiguous_secret(database, vault, reference).await;
+            }
+            Ok(false)
+        }
+        Err(_) => {
+            if let Some(reference) = new_reference {
+                retain_ambiguous_secret(database, vault, reference).await;
+            }
+            Err(NetworkConfigError::Database)
+        }
+    }
+}
+
+async fn retain_ambiguous_secret(database: &Database, vault: &SecretVault, reference: &str) {
+    // A commit error plus an unavailable visibility query does not prove rollback.
+    // Keep a durable intent and let the reconciler inspect all current references before delete.
+    if enqueue_secret_cleanup(database, reference).await.is_ok() {
+        let _ = reconcile_pending_secret_cleanup(database, vault).await;
+    }
+}
+
 async fn rollback_and_reconcile_created_secret(
     transaction: Transaction<'_, Sqlite>,
     database: &Database,
@@ -465,6 +573,18 @@ async fn rollback_and_reconcile_created_secret(
 /// Best-effort cleanup never changes the outcome of an already committed config mutation.
 /// References remain queued until Keychain confirms deletion (or confirms they are missing).
 async fn reconcile_pending_secret_cleanup(database: &Database, vault: &SecretVault) -> bool {
+    reconcile_pending_secret_cleanup_with_hook(database, vault, || async {}).await
+}
+
+async fn reconcile_pending_secret_cleanup_with_hook<F, Fut>(
+    database: &Database,
+    vault: &SecretVault,
+    mut after_reference_check: F,
+) -> bool
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = ()>,
+{
     let references = match sqlx::query_scalar::<_, String>(
         "SELECT secret_ref FROM network_secret_cleanup_queue ORDER BY queued_at, secret_ref",
     )
@@ -476,13 +596,64 @@ async fn reconcile_pending_secret_cleanup(database: &Database, vault: &SecretVau
     };
 
     for reference in references {
-        if vault.delete_opaque_secret(&reference).await.is_ok()
+        let mut transaction = match database.pool().begin().await {
+            Ok(transaction) => transaction,
+            Err(_) => return true,
+        };
+        // Take SQLite's writer lock before checking the config reference. This serializes
+        // queue removal with concurrent config mutations across app instances.
+        let lock = match sqlx::query(
+            "UPDATE network_secret_cleanup_queue SET queued_at = queued_at WHERE secret_ref = ?1",
+        )
+        .bind(&reference)
+        .execute(&mut *transaction)
+        .await
+        {
+            Ok(lock) => lock,
+            Err(_) => {
+                let _ = transaction.rollback().await;
+                return true;
+            }
+        };
+        if lock.rows_affected() == 0 {
+            let _ = transaction.rollback().await;
+            continue;
+        }
+        let referenced = match sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM network_configs WHERE secret_ref = ?1)",
+        )
+        .bind(&reference)
+        .fetch_one(&mut *transaction)
+        .await
+        {
+            Ok(referenced) => referenced,
+            Err(_) => {
+                let _ = transaction.rollback().await;
+                return true;
+            }
+        };
+        after_reference_check().await;
+        if referenced {
+            if sqlx::query("DELETE FROM network_secret_cleanup_queue WHERE secret_ref = ?1")
+                .bind(&reference)
+                .execute(&mut *transaction)
+                .await
+                .is_err()
+            {
+                let _ = transaction.rollback().await;
+                return true;
+            }
+        } else if vault.delete_opaque_secret(&reference).await.is_ok()
             && sqlx::query("DELETE FROM network_secret_cleanup_queue WHERE secret_ref = ?1")
                 .bind(&reference)
-                .execute(database.pool())
+                .execute(&mut *transaction)
                 .await
                 .is_err()
         {
+            let _ = transaction.rollback().await;
+            return true;
+        }
+        if transaction.commit().await.is_err() {
             return true;
         }
     }
@@ -560,7 +731,7 @@ pub(crate) async fn get_profile_network_proxy(
     let mut transaction = database.pool().begin().await?;
     let workspace_id = selected_workspace_id(&mut transaction, Some(expected_workspace_id)).await?;
     let proxy = sqlx::query_as::<_, AssignedNetworkProxy>(
-        "SELECT network_configs.protocol, network_configs.host, \
+        "SELECT network_configs.id, network_configs.protocol, network_configs.host, \
                 network_configs.port, network_configs.secret_ref, network_configs.revision \
          FROM profile_network_assignments \
          JOIN network_configs ON network_configs.id = profile_network_assignments.network_config_id \
@@ -614,7 +785,7 @@ pub(crate) async fn get_network_proxy_by_id(
     let mut transaction = database.pool().begin().await?;
     let workspace_id = selected_workspace_id(&mut transaction, Some(expected_workspace_id)).await?;
     let row = sqlx::query_as::<_, AssignedNetworkProxy>(
-        "SELECT protocol, host, port, secret_ref, revision FROM network_configs \
+        "SELECT id, protocol, host, port, secret_ref, revision FROM network_configs \
          WHERE id = ?1 AND workspace_id = ?2",
     )
     .bind(config_id)
@@ -638,6 +809,7 @@ struct ConfigRow {
     last_test_at: Option<String>,
     last_test_state: Option<String>,
     last_test_latency_ms: Option<i64>,
+    revision: i64,
 }
 
 async fn selected_workspace_id(
@@ -665,7 +837,7 @@ async fn config_row(
 ) -> Result<ConfigRow, NetworkConfigError> {
     sqlx::query_as::<_, ConfigRow>(
         "SELECT id, name, protocol, host, port, location, secret_ref, last_test_at, \
-                last_test_state, last_test_latency_ms \
+                last_test_state, last_test_latency_ms, revision \
          FROM network_configs WHERE workspace_id = ?1 AND id = ?2",
     )
     .bind(workspace_id)
@@ -869,9 +1041,10 @@ pub(crate) fn validate_network_config(
 mod tests {
     use super::{
         NetworkConfigError, NetworkProtocol, create_network_config, delete_network_config,
-        get_network_proxy_by_id, get_profile_network_proxy, list_network_configs,
-        persist_network_test, set_profile_network_config, update_network_config,
-        validate_network_config,
+        enqueue_secret_cleanup, get_network_proxy_by_id, get_profile_network_proxy,
+        list_network_configs, persist_network_test, reconcile_ambiguous_secret_commit,
+        reconcile_pending_secret_cleanup, reconcile_pending_secret_cleanup_with_hook,
+        set_profile_network_config, update_network_config, validate_network_config,
     };
     use crate::{
         database::Database,
@@ -1593,6 +1766,254 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_reconciliation_retains_a_secret_still_referenced_by_a_config() {
+        tauri::async_runtime::block_on(async {
+            let fixture = Fixture::new("cleanup-retains-referenced-secret").await;
+            let workspace = create_workspace(&fixture.database, "Network", "UTC", "en")
+                .await
+                .expect("create workspace");
+            let created = create_network_config(
+                &fixture.database,
+                &fixture.vault,
+                &workspace.id,
+                validate_network_config(
+                    "Office",
+                    "https",
+                    "proxy.example",
+                    443,
+                    None,
+                    Some("proxy-user"),
+                    Some("still-in-use-secret"),
+                )
+                .expect("validate proxy"),
+            )
+            .await
+            .expect("create proxy");
+            let reference: String =
+                sqlx::query_scalar("SELECT secret_ref FROM network_configs WHERE id = ?1")
+                    .bind(&created.id)
+                    .fetch_one(fixture.database.pool())
+                    .await
+                    .expect("read stored keychain reference");
+            enqueue_secret_cleanup(&fixture.database, &reference)
+                .await
+                .expect("simulate a stale cleanup intent");
+
+            let pending = reconcile_pending_secret_cleanup(&fixture.database, &fixture.vault).await;
+            let queued: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM network_secret_cleanup_queue WHERE secret_ref = ?1",
+            )
+            .bind(&reference)
+            .fetch_one(fixture.database.pool())
+            .await
+            .expect("inspect cleanup intent");
+
+            assert!(!pending);
+            assert_eq!(queued, 0, "referenced credentials are not cleanup work");
+            assert!(
+                fixture
+                    .vault
+                    .resolve_opaque_secret(&reference)
+                    .await
+                    .is_ok()
+            );
+        });
+    }
+
+    #[test]
+    fn failed_commit_visibility_check_queues_and_preserves_a_still_referenced_secret() {
+        tauri::async_runtime::block_on(async {
+            let fixture = Fixture::new("commit-visibility-error").await;
+            let workspace = create_workspace(&fixture.database, "Network", "UTC", "en")
+                .await
+                .expect("create workspace");
+            let created = create_network_config(
+                &fixture.database,
+                &fixture.vault,
+                &workspace.id,
+                validate_network_config(
+                    "Office",
+                    "https",
+                    "proxy.example",
+                    443,
+                    None,
+                    Some("proxy-user"),
+                    Some("uncertain-commit-secret"),
+                )
+                .expect("validate proxy"),
+            )
+            .await
+            .expect("create proxy");
+            let reference: String =
+                sqlx::query_scalar("SELECT secret_ref FROM network_configs WHERE id = ?1")
+                    .bind(&created.id)
+                    .fetch_one(fixture.database.pool())
+                    .await
+                    .expect("read stored keychain reference");
+
+            let reconciled = reconcile_ambiguous_secret_commit(
+                &fixture.database,
+                &fixture.vault,
+                Err(NetworkConfigError::Database),
+                Some(&reference),
+            )
+            .await;
+
+            assert!(matches!(reconciled, Err(NetworkConfigError::Database)));
+            assert!(
+                fixture
+                    .vault
+                    .resolve_opaque_secret(&reference)
+                    .await
+                    .is_ok()
+            );
+        });
+    }
+
+    #[test]
+    fn cleanup_queue_removal_serializes_with_concurrent_config_mutation() {
+        tauri::async_runtime::block_on(async {
+            let fixture = Fixture::new("cleanup-serialized-update").await;
+            let workspace = create_workspace(&fixture.database, "Network", "UTC", "en")
+                .await
+                .expect("create workspace");
+            let created = create_network_config(
+                &fixture.database,
+                &fixture.vault,
+                &workspace.id,
+                validate_network_config(
+                    "Office",
+                    "https",
+                    "proxy.example",
+                    443,
+                    None,
+                    Some("proxy-user"),
+                    Some("concurrent-secret"),
+                )
+                .expect("validate proxy"),
+            )
+            .await
+            .expect("create proxy");
+            let reference: String =
+                sqlx::query_scalar("SELECT secret_ref FROM network_configs WHERE id = ?1")
+                    .bind(&created.id)
+                    .fetch_one(fixture.database.pool())
+                    .await
+                    .expect("read stored keychain reference");
+            enqueue_secret_cleanup(&fixture.database, &reference)
+                .await
+                .expect("seed stale cleanup intent");
+
+            let reconcile_database = Database::open(fixture._directory.join("private.sqlite3"))
+                .await
+                .expect("open cleanup app-instance database");
+            let writer_database = Database::open(fixture._directory.join("private.sqlite3"))
+                .await
+                .expect("open concurrent config app-instance database");
+            let (checked_tx, checked_rx) = tokio::sync::oneshot::channel();
+            let (resume_tx, resume_rx) = tokio::sync::oneshot::channel();
+            let mut checked_tx = Some(checked_tx);
+            let mut resume_rx = Some(resume_rx);
+            let reconcile_vault = fixture.vault.clone();
+            let cleanup = tokio::spawn(async move {
+                reconcile_pending_secret_cleanup_with_hook(
+                    &reconcile_database,
+                    &reconcile_vault,
+                    move || {
+                        let checked = checked_tx.take();
+                        let resume = resume_rx.take();
+                        async move {
+                            if let Some(checked) = checked {
+                                let _ = checked.send(());
+                            }
+                            if let Some(resume) = resume {
+                                let _ = resume.await;
+                            }
+                        }
+                    },
+                )
+                .await
+            });
+            checked_rx
+                .await
+                .expect("cleanup finished its reference check");
+
+            let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+            let writer_reference = reference.clone();
+            let writer_config_id = created.id.clone();
+            let writer_workspace_id = workspace.id.clone();
+            let concurrent_write = tokio::spawn(async move {
+                let _ = started_tx.send(());
+                let mut transaction = writer_database
+                    .pool()
+                    .begin()
+                    .await
+                    .expect("begin concurrent config mutation");
+                sqlx::query(
+                    "INSERT INTO network_secret_cleanup_queue (secret_ref, queued_at) \
+                     VALUES (?1, strftime('%Y-%m-%dT%H:%M:%fZ','now')) \
+                     ON CONFLICT(secret_ref) DO NOTHING",
+                )
+                .bind(&writer_reference)
+                .execute(&mut *transaction)
+                .await
+                .expect("queue cleanup inside concurrent mutation");
+                sqlx::query(
+                    "UPDATE network_configs SET secret_ref = NULL, revision = revision + 1 \
+                     WHERE id = ?1 AND workspace_id = ?2",
+                )
+                .bind(&writer_config_id)
+                .bind(&writer_workspace_id)
+                .execute(&mut *transaction)
+                .await
+                .expect("remove credential reference in concurrent mutation");
+                transaction
+                    .commit()
+                    .await
+                    .expect("commit concurrent mutation");
+            });
+            started_rx.await.expect("concurrent mutation started");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            resume_tx.send(()).expect("release cleanup transaction");
+
+            let cleanup_pending = cleanup.await.expect("cleanup task completes");
+            assert!(!cleanup_pending);
+            concurrent_write
+                .await
+                .expect("serialized concurrent config mutation completes");
+            let current_reference: Option<String> =
+                sqlx::query_scalar("SELECT secret_ref FROM network_configs WHERE id = ?1")
+                    .bind(&created.id)
+                    .fetch_one(fixture.database.pool())
+                    .await
+                    .expect("read current proxy reference");
+            assert_eq!(current_reference, None);
+            let queued: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM network_secret_cleanup_queue WHERE secret_ref = ?1",
+            )
+            .bind(&reference)
+            .fetch_one(fixture.database.pool())
+            .await
+            .expect("inspect serialized cleanup intent");
+            let still_stored = fixture
+                .vault
+                .resolve_opaque_secret(&reference)
+                .await
+                .is_ok();
+            assert!(
+                !still_stored || queued == 1,
+                "an unreferenced Keychain item must be deleted or remain durably queued"
+            );
+
+            let _ = reconcile_pending_secret_cleanup(&fixture.database, &fixture.vault).await;
+            assert_eq!(
+                fixture.vault.resolve_opaque_secret(&reference).await,
+                Err(crate::secrets::SecretError::NoSavedKey)
+            );
+        });
+    }
+
+    #[test]
     fn ambiguous_keychain_write_is_queued_for_create_when_read_and_delete_are_unavailable() {
         tauri::async_runtime::block_on(async {
             let fixture = Fixture::new("create-ambiguous-keychain-write").await;
@@ -1751,6 +2172,164 @@ mod tests {
                     .await
                     .is_ok()
             );
+        });
+    }
+
+    #[test]
+    fn create_commit_failure_reconciles_the_new_keychain_reference() {
+        tauri::async_runtime::block_on(async {
+            let fixture = Fixture::new("create-commit-failure").await;
+            let workspace = create_workspace(&fixture.database, "Network", "UTC", "en")
+                .await
+                .expect("create workspace");
+            sqlx::query(
+                "CREATE TRIGGER force_network_config_create_commit_failure \
+                 AFTER INSERT ON network_configs BEGIN \
+                    INSERT INTO profile_network_assignments \
+                        (profile_id, workspace_id, network_config_id, assigned_at) \
+                    VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', NEW.workspace_id, NEW.id, \
+                        strftime('%Y-%m-%dT%H:%M:%fZ','now')); \
+                 END",
+            )
+            .execute(fixture.database.pool())
+            .await
+            .expect("create deferred-foreign-key commit failure fixture");
+            sqlx::query("PRAGMA defer_foreign_keys = ON")
+                .execute(fixture.database.pool())
+                .await
+                .expect("defer foreign-key checks to transaction commit");
+
+            let result = create_network_config(
+                &fixture.database,
+                &fixture.vault,
+                &workspace.id,
+                validate_network_config(
+                    "Office",
+                    "https",
+                    "proxy.example",
+                    443,
+                    None,
+                    Some("proxy-user"),
+                    Some("commit-failure-secret"),
+                )
+                .expect("validate authenticated proxy"),
+            )
+            .await;
+
+            assert!(matches!(result, Err(NetworkConfigError::Database)));
+            let configs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM network_configs")
+                .fetch_one(fixture.database.pool())
+                .await
+                .expect("count configs after failed commit");
+            assert_eq!(configs, 0);
+            let queued: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM network_secret_cleanup_queue")
+                    .fetch_one(fixture.database.pool())
+                    .await
+                    .expect("count cleanup references after failed commit");
+            assert_eq!(queued, 0);
+            assert!(
+                fixture
+                    .keychain
+                    .0
+                    .lock()
+                    .expect("memory keychain lock")
+                    .is_empty(),
+                "failed create must not leave an unreferenced credential"
+            );
+        });
+    }
+
+    #[test]
+    fn update_commit_failure_reconciles_the_replacement_keychain_reference() {
+        tauri::async_runtime::block_on(async {
+            let fixture = Fixture::new("update-commit-failure").await;
+            let workspace = create_workspace(&fixture.database, "Network", "UTC", "en")
+                .await
+                .expect("create workspace");
+            let created = create_network_config(
+                &fixture.database,
+                &fixture.vault,
+                &workspace.id,
+                validate_network_config(
+                    "Office",
+                    "https",
+                    "proxy.example",
+                    443,
+                    None,
+                    Some("proxy-user"),
+                    Some("original-secret"),
+                )
+                .expect("validate original proxy"),
+            )
+            .await
+            .expect("create original proxy");
+            let original_reference: String =
+                sqlx::query_scalar("SELECT secret_ref FROM network_configs WHERE id = ?1")
+                    .bind(&created.id)
+                    .fetch_one(fixture.database.pool())
+                    .await
+                    .expect("read original key reference");
+            sqlx::query(
+                "CREATE TRIGGER force_network_config_update_commit_failure \
+                 AFTER UPDATE ON network_configs BEGIN \
+                    INSERT INTO profile_network_assignments \
+                        (profile_id, workspace_id, network_config_id, assigned_at) \
+                    VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', NEW.workspace_id, NEW.id, \
+                        strftime('%Y-%m-%dT%H:%M:%fZ','now')); \
+                 END",
+            )
+            .execute(fixture.database.pool())
+            .await
+            .expect("create deferred-foreign-key commit failure fixture");
+            sqlx::query("PRAGMA defer_foreign_keys = ON")
+                .execute(fixture.database.pool())
+                .await
+                .expect("defer foreign-key checks to transaction commit");
+
+            let result = update_network_config(
+                &fixture.database,
+                &fixture.vault,
+                &workspace.id,
+                &created.id,
+                validate_network_config(
+                    "Office",
+                    "https",
+                    "proxy.example",
+                    443,
+                    None,
+                    Some("proxy-user"),
+                    Some("replacement-secret"),
+                )
+                .expect("validate replacement proxy"),
+                false,
+            )
+            .await;
+
+            assert!(matches!(result, Err(NetworkConfigError::Database)));
+            let current_reference: String =
+                sqlx::query_scalar("SELECT secret_ref FROM network_configs WHERE id = ?1")
+                    .bind(&created.id)
+                    .fetch_one(fixture.database.pool())
+                    .await
+                    .expect("read credential reference after failed update");
+            assert_eq!(current_reference, original_reference);
+            assert!(
+                fixture
+                    .vault
+                    .resolve_opaque_secret(&original_reference)
+                    .await
+                    .is_ok()
+            );
+            let queued: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM network_secret_cleanup_queue")
+                    .fetch_one(fixture.database.pool())
+                    .await
+                    .expect("count cleanup references after failed update");
+            assert_eq!(queued, 0);
+            let stored = fixture.keychain.0.lock().expect("memory keychain lock");
+            assert_eq!(stored.len(), 1, "only the original credential remains");
+            assert!(stored.contains_key(&original_reference));
         });
     }
 

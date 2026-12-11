@@ -140,7 +140,28 @@ struct BrowserRuntimeInner {
     paths: Option<RuntimePaths>,
     client: Mutex<Option<SidecarClient>>,
     relays: Mutex<HashMap<String, ProxyRelay>>,
+    proxy_routes: Mutex<HashMap<String, Option<(String, i64)>>>,
     launch_lock: Mutex<()>,
+}
+
+pub(crate) struct ProxyRoute {
+    relay: ProxyRelay,
+    config_id: String,
+    revision: i64,
+}
+
+impl ProxyRoute {
+    pub(crate) fn new(relay: ProxyRelay, config_id: String, revision: i64) -> Self {
+        Self {
+            relay,
+            config_id,
+            revision,
+        }
+    }
+
+    fn identity(&self) -> (String, i64) {
+        (self.config_id.clone(), self.revision)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -181,6 +202,7 @@ impl BrowserRuntime {
             paths,
             client: Mutex::new(None),
             relays: Mutex::new(HashMap::new()),
+            proxy_routes: Mutex::new(HashMap::new()),
             launch_lock: Mutex::new(()),
         }))
     }
@@ -207,7 +229,7 @@ impl BrowserRuntime {
         profile_root: &Path,
         profile_id: &str,
         storage_key: &str,
-        relay: Option<ProxyRelay>,
+        proxy_route: Option<ProxyRoute>,
         extension_hashes: &[String],
         extension_root: &Path,
     ) -> Result<BrowserStatus, BrowserError> {
@@ -218,17 +240,34 @@ impl BrowserRuntime {
             .launch_lock
             .lock()
             .map_err(|_| BrowserError::OperationFailed)?;
+        let proxy_route_identity = proxy_route.as_ref().map(ProxyRoute::identity);
         if self.get_profile_status(profile_id)? == BrowserStatus::Running {
-            return Ok(BrowserStatus::Running);
+            let unchanged_route = self
+                .0
+                .proxy_routes
+                .lock()
+                .map_err(|_| BrowserError::OperationFailed)?
+                .get(profile_id)
+                .is_some_and(|active| active == &proxy_route_identity);
+            if unchanged_route {
+                return Ok(BrowserStatus::Running);
+            }
+            self.close_profile(profile_id)?;
         }
         let root = profile_root
             .canonicalize()
             .map_err(|_| BrowserError::DirectoryUnavailable)?;
-        let proxy_server = relay.as_ref().map(ProxyRelay::server_url);
+        let proxy_server = proxy_route.as_ref().map(|route| route.relay.server_url());
         let mut params = json!({ "profileId": profile_id, "storageKey": storage_key });
         params["extensionHashes"] = json!(extension_hashes);
         if let Some(proxy_server) = &proxy_server {
             params["proxyServer"] = json!(proxy_server);
+            let (username, password) = proxy_route
+                .as_ref()
+                .map(|route| route.relay.relay_credentials())
+                .ok_or(BrowserError::OperationFailed)?;
+            params["proxyUsername"] = json!(username);
+            params["proxyPassword"] = json!(password);
         }
         let extension_root = resolve_extension_root(extension_root)?;
         let result = self.request(
@@ -245,11 +284,16 @@ impl BrowserRuntime {
                     .relays
                     .lock()
                     .map_err(|_| BrowserError::OperationFailed)?;
-                if let Some(relay) = relay {
-                    relays.insert(profile_id.to_owned(), relay);
+                if let Some(route) = proxy_route {
+                    relays.insert(profile_id.to_owned(), route.relay);
                 } else {
                     relays.remove(profile_id);
                 }
+                self.0
+                    .proxy_routes
+                    .lock()
+                    .map_err(|_| BrowserError::OperationFailed)?
+                    .insert(profile_id.to_owned(), proxy_route_identity);
                 Ok(BrowserStatus::Running)
             }
             Ok(status) => Ok(status),
@@ -272,6 +316,11 @@ impl BrowserRuntime {
                 .lock()
                 .map_err(|_| BrowserError::OperationFailed)?
                 .remove(profile_id);
+            self.0
+                .proxy_routes
+                .lock()
+                .map_err(|_| BrowserError::OperationFailed)?
+                .remove(profile_id);
         }
         Ok(status)
     }
@@ -291,6 +340,11 @@ impl BrowserRuntime {
         if status == BrowserStatus::Closed {
             self.0
                 .relays
+                .lock()
+                .map_err(|_| BrowserError::OperationFailed)?
+                .remove(profile_id);
+            self.0
+                .proxy_routes
                 .lock()
                 .map_err(|_| BrowserError::OperationFailed)?
                 .remove(profile_id);
@@ -1031,18 +1085,24 @@ done
         );
     }
 
-    fn assert_relay_accepts_socks_greeting(address: SocketAddr) {
+    fn assert_relay_requires_authentication(address: SocketAddr) {
         let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(1))
             .expect("connect to retained loopback relay");
         stream
             .set_read_timeout(Some(Duration::from_secs(1)))
             .expect("set relay probe timeout");
-        stream.write_all(&[5, 1, 0]).expect("send SOCKS greeting");
-        let mut method = [0; 2];
         stream
-            .read_exact(&mut method)
-            .expect("read SOCKS greeting response");
-        assert_eq!(method, [5, 0]);
+            .write_all(b"CONNECT target.test:443 HTTP/1.1\r\nHost: target.test:443\r\n\r\n")
+            .expect("send unauthenticated HTTP CONNECT");
+        let mut response = Vec::new();
+        stream
+            .read_to_end(&mut response)
+            .expect("read relay authentication challenge");
+        assert!(
+            String::from_utf8_lossy(&response).starts_with("HTTP/1.1 407"),
+            "expected relay auth challenge, got {:?}",
+            String::from_utf8_lossy(&response)
+        );
     }
 
     fn assert_relay_stopped(address: SocketAddr) {
@@ -1262,15 +1322,92 @@ done
                     &profile_root,
                     PROFILE_ID,
                     STORAGE_KEY,
-                    Some(relay),
+                    Some(super::ProxyRoute::new(relay, "proxy-a".to_owned(), 1)),
                     &[],
                     &temp.path().join("extensions"),
                 ),
                 Ok(BrowserStatus::Running)
             );
-            assert_relay_accepts_socks_greeting(address);
+            assert_relay_requires_authentication(address);
             assert_eq!(runtime.close_profile(PROFILE_ID), Ok(BrowserStatus::Closed));
             assert_relay_stopped(address);
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn launching_with_a_changed_proxy_replaces_the_active_relay() {
+        use std::os::unix::fs::PermissionsExt;
+
+        const PROFILE_ID: &str = "11111111-1111-4111-8111-111111111111";
+        const STORAGE_KEY: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        const FIXTURE: &str = r##"#!/bin/sh
+count=1
+while IFS= read -r line; do
+  state=closed
+  case "$count" in
+    1|4) state=running ;;
+    2) state=running ;;
+    3|5) state=closed ;;
+  esac
+  echo "{\"id\":$count,\"version\":1,\"result\":{\"state\":\"$state\"}}"
+  count=$((count + 1))
+done
+"##;
+        let temp = TempDirectory::new("proxy-route-replacement");
+        let (runtime, profile_root) = runtime_fixture(&temp, false);
+        let node = temp.path().join("runtime/node/bin/node");
+        fs::write(&node, FIXTURE).expect("write route replacement sidecar fixture");
+        fs::set_permissions(&node, fs::Permissions::from_mode(0o700))
+            .expect("make route replacement fixture executable");
+
+        tauri::async_runtime::block_on(async {
+            let relay_a = ProxyRelay::start(ProxyConfig::new(
+                ProxyProtocol::Http,
+                "127.0.0.1".to_owned(),
+                8080,
+                None,
+            ))
+            .await
+            .expect("start first relay");
+            let address_a = relay_a.local_addr();
+            assert_eq!(
+                runtime.launch_profile(
+                    &profile_root,
+                    PROFILE_ID,
+                    STORAGE_KEY,
+                    Some(super::ProxyRoute::new(relay_a, "proxy-a".to_owned(), 1)),
+                    &[],
+                    &temp.path().join("extensions"),
+                ),
+                Ok(BrowserStatus::Running)
+            );
+
+            let relay_b = ProxyRelay::start(ProxyConfig::new(
+                ProxyProtocol::Http,
+                "127.0.0.1".to_owned(),
+                8081,
+                None,
+            ))
+            .await
+            .expect("start replacement relay");
+            let address_b = relay_b.local_addr();
+            assert_eq!(
+                runtime.launch_profile(
+                    &profile_root,
+                    PROFILE_ID,
+                    STORAGE_KEY,
+                    Some(super::ProxyRoute::new(relay_b, "proxy-b".to_owned(), 1)),
+                    &[],
+                    &temp.path().join("extensions"),
+                ),
+                Ok(BrowserStatus::Running)
+            );
+
+            assert_relay_stopped(address_a);
+            assert_relay_requires_authentication(address_b);
+            assert_eq!(runtime.close_profile(PROFILE_ID), Ok(BrowserStatus::Closed));
+            assert_relay_stopped(address_b);
         });
     }
 
@@ -1296,7 +1433,7 @@ done
                     &profile_root,
                     PROFILE_ID,
                     STORAGE_KEY,
-                    Some(relay),
+                    Some(super::ProxyRoute::new(relay, "proxy-a".to_owned(), 1)),
                     &[],
                     &temp.path().join("extensions"),
                 ),
@@ -1328,13 +1465,13 @@ done
                     &profile_root,
                     PROFILE_ID,
                     STORAGE_KEY,
-                    Some(relay),
+                    Some(super::ProxyRoute::new(relay, "proxy-a".to_owned(), 1)),
                     &[],
                     &temp.path().join("extensions"),
                 ),
                 Ok(BrowserStatus::Running)
             );
-            assert_relay_accepts_socks_greeting(address);
+            assert_relay_requires_authentication(address);
             assert_eq!(
                 runtime.get_profile_status(PROFILE_ID),
                 Ok(BrowserStatus::Closed)

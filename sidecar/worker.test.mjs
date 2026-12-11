@@ -487,7 +487,9 @@ describe("browser sidecar protocol", () => {
       params: {
         profileId: profileA,
         storageKey: storageA,
-        proxyServer: "socks5://127.0.0.1:43127",
+        proxyServer: "http://127.0.0.1:43127",
+        proxyUsername: "11111111-1111-4111-8111-111111111111",
+        proxyPassword: "22222222-2222-4222-8222-222222222222",
         extensionHashes: [extensionHash],
       },
     });
@@ -499,7 +501,11 @@ describe("browser sidecar protocol", () => {
       `--disable-extensions-except=${canonicalExtensionPath}`,
       `--load-extension=${canonicalExtensionPath}`,
     ]);
-    assert.deepEqual(options.proxy, { server: "socks5://127.0.0.1:43127" });
+    assert.deepEqual(options.proxy, {
+      server: "http://127.0.0.1:43127",
+      username: "11111111-1111-4111-8111-111111111111",
+      password: "22222222-2222-4222-8222-222222222222",
+    });
     await isolatedWorker.closeAll();
   });
 
@@ -616,7 +622,7 @@ describe("browser sidecar protocol", () => {
     assert.equal(JSON.stringify(response).includes(root), false);
   });
 
-  it("passes a validated loopback proxy server to Playwright without proxy credentials", async () => {
+  it("passes a validated loopback proxy server with its per-launch relay credentials", async () => {
     let options;
     const context = { on() {}, async close() {} };
     const isolatedWorker = createBrowserWorker({
@@ -638,14 +644,100 @@ describe("browser sidecar protocol", () => {
       params: {
         profileId: profileA,
         storageKey: storageA,
-        proxyServer: "socks5://127.0.0.1:43127",
+        proxyServer: "http://127.0.0.1:43127",
+        proxyUsername: "11111111-1111-4111-8111-111111111111",
+        proxyPassword: "22222222-2222-4222-8222-222222222222",
       },
     });
 
     assert.equal(response.result.state, "running");
-    assert.deepEqual(options.proxy, { server: "socks5://127.0.0.1:43127" });
-    assert.equal("username" in options.proxy, false);
-    assert.equal("password" in options.proxy, false);
+    assert.deepEqual(options.proxy, {
+      server: "http://127.0.0.1:43127",
+      username: "11111111-1111-4111-8111-111111111111",
+      password: "22222222-2222-4222-8222-222222222222",
+    });
+    await isolatedWorker.closeAll();
+  });
+
+  it("uses HTTP proxy authentication in a real Chromium browser context", async () => {
+    const username = "11111111-1111-4111-8111-111111111111";
+    const password = "22222222-2222-4222-8222-222222222222";
+    const expectedAuthorization = `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`;
+    const seenAuthorization = [];
+    const proxy = createServer((request, response) => {
+      seenAuthorization.push(request.headers["proxy-authorization"] ?? null);
+      if (request.headers["proxy-authorization"] !== expectedAuthorization) {
+        response.writeHead(407, { "proxy-authenticate": 'Basic realm="fixture"' }).end();
+        return;
+      }
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      response.end("<!doctype html><title>Authenticated proxy fixture</title><main>Routed through proxy</main>");
+    });
+    proxy.listen(0, "127.0.0.1");
+    await once(proxy, "listening");
+    const proxyPort = proxy.address().port;
+    const isolatedWorker = createBrowserWorker({
+      chromium,
+      profileRoot: join(root, "authenticated-proxy-profile"),
+      headless: true,
+      channel: "chromium",
+      allowHttpHosts: ["example.com"],
+      navigationTimeoutMs: 1_500,
+      log: () => {},
+    });
+
+    try {
+      const launch = await isolatedWorker.handle({
+        id: 40,
+        version: PROTOCOL_VERSION,
+        method: "launch_profile",
+        params: {
+          profileId: profileA,
+          storageKey: storageA,
+          proxyServer: `http://127.0.0.1:${proxyPort}`,
+          proxyUsername: username,
+          proxyPassword: password,
+        },
+      });
+      assert.equal(launch.result.state, "running");
+      const navigation = await isolatedWorker.handle({
+        id: 41,
+        version: PROTOCOL_VERSION,
+        method: "navigate",
+        params: { profileId: profileA, url: "http://example.com/proxy-authenticated" },
+      });
+
+      assert.equal(navigation.result.title, "Authenticated proxy fixture", JSON.stringify(navigation));
+      assert.equal(navigation.result.httpStatus, 200);
+      assert.equal(seenAuthorization.includes(expectedAuthorization), true);
+      assert.equal(JSON.stringify(navigation).includes(password), false);
+    } finally {
+      await isolatedWorker.closeAll();
+      await new Promise((resolve, reject) => proxy.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
+  it("rejects a local proxy route without both relay credentials", async () => {
+    let launchCount = 0;
+    const isolatedWorker = createBrowserWorker({
+      chromium: {
+        launchPersistentContext: async () => {
+          launchCount += 1;
+          return { on() {}, async close() {} };
+        },
+      },
+      profileRoot: root,
+      headless: true,
+      channel: "chromium",
+      log: () => {},
+    });
+    const response = await isolatedWorker.handle({
+      id: 21, version: PROTOCOL_VERSION, method: "launch_profile",
+      params: { profileId: profileA, storageKey: storageA, proxyServer: "http://127.0.0.1:43127" },
+    });
+
+    assert.deepEqual(response.error, { code: "invalid_proxy_credentials" });
+    assert.equal(launchCount, 0);
     await isolatedWorker.closeAll();
   });
 
@@ -672,14 +764,14 @@ describe("browser sidecar protocol", () => {
       params: {
         profileId: profileB,
         storageKey: storageB,
-        proxyServer: "socks5://127.0.0.1:43127",
+        proxyServer: "http://127.0.0.1:43127",
         proxyUsername: "proxy-user",
         proxyPassword: "proxy-secret-canary",
       },
     });
 
     assert.deepEqual(remote.error, { code: "invalid_proxy_server" });
-    assert.deepEqual(credentials.error, { code: "invalid_request" });
+    assert.deepEqual(credentials.error, { code: "invalid_proxy_credentials" });
     assert.equal(launchCount, 0);
     assert.equal(JSON.stringify(remote).includes("proxy-secret-canary"), false);
     assert.equal(JSON.stringify(credentials).includes("proxy-secret-canary"), false);
