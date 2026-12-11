@@ -17,6 +17,7 @@ import AutomationPage from "@/features/automation/AutomationPage";
 import JobQueuePage from "@/features/jobs/JobQueuePage";
 import ActionApprovalsPage from "@/features/approvals/ActionApprovalsPage";
 import ActivityPage from "@/features/activity/ActivityPage";
+import WorkflowRecorderPage from "@/features/automation/WorkflowRecorderPage";
 import {
   resolveRoute,
   routePathFromLocation,
@@ -97,6 +98,12 @@ function RouteContent({ route, path }: { route: RouteDefinition | undefined; pat
 
   if (route.path === "/automation") {
     return <AutomationPage />;
+  }
+
+  if (route.path === "/automation/recorder/:id") {
+    const pathSegments = path.split("/").filter(Boolean);
+    const recordingId = pathSegments[pathSegments.length - 1] ?? "";
+    return <WorkflowRecorderPage recordingId={recordingId} />;
   }
 
   if (route.path === "/jobs") {

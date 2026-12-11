@@ -45,6 +45,16 @@ type WorkflowDraft = {
   createdAt: string;
 };
 
+type WorkflowRecordingDraft = {
+  id: string;
+  name: string;
+  state: "draft";
+  version: number;
+  stepCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
 const PLATFORMS = [
   ["facebook", "Facebook"],
   ["tiktok", "TikTok"],
@@ -214,6 +224,10 @@ export default function AutomationPage() {
   const [workspaceLoaded, setWorkspaceLoaded] = useState(false);
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [drafts, setDrafts] = useState<WorkflowDraft[]>([]);
+  const [recordings, setRecordings] = useState<WorkflowRecordingDraft[]>([]);
+  const [recordingName, setRecordingName] = useState("");
+  const [creatingRecording, setCreatingRecording] = useState(false);
+  const [recordingError, setRecordingError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [platform, setPlatform] = useState("");
   const [category, setCategory] = useState("");
@@ -245,6 +259,7 @@ export default function AutomationPage() {
     if (!workspace) {
       setTemplates([]);
       setDrafts([]);
+      setRecordings([]);
       setLoading(false);
       return;
     }
@@ -259,15 +274,18 @@ export default function AutomationPage() {
         category: category || null,
       }),
       invoke<WorkflowDraft[]>("list_workflow_drafts", { workspaceId: workspace.id }),
+      invoke<WorkflowRecordingDraft[]>("list_workflow_recordings", { workspaceId: workspace.id }),
     ])
-      .then(([items, savedDrafts]) => {
+      .then(([items, savedDrafts, savedRecordings]) => {
         if (!active) return;
         setTemplates(items);
         setDrafts(savedDrafts);
+        setRecordings(savedRecordings);
       })
       .catch((loadError: unknown) => {
         if (active) {
           setDrafts([]);
+          setRecordings([]);
           setError(errorMessage(loadError));
         }
       })
@@ -283,6 +301,7 @@ export default function AutomationPage() {
     setLoading(true);
     setError(null);
     setDrafts([]);
+    setRecordings([]);
     try {
       const selected = await invoke<WorkspaceSummary | null>("get_selected_workspace");
       setWorkspace(selected);
@@ -292,6 +311,26 @@ export default function AutomationPage() {
     } catch (loadError) {
       setError(errorMessage(loadError));
       setLoading(false);
+    }
+  }
+
+  async function createRecording(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = recordingName.trim();
+    if (!workspace || !name) return;
+    setCreatingRecording(true);
+    setRecordingError(null);
+    try {
+      const created = await invoke<WorkflowRecordingDraft>("create_workflow_recording", {
+        workspaceId: workspace.id,
+        name,
+      });
+      setRecordings((current) => [created, ...current.filter((item) => item.id !== created.id)]);
+      setRecordingName("");
+    } catch (createError) {
+      setRecordingError(errorMessage(createError));
+    } finally {
+      setCreatingRecording(false);
     }
   }
 
@@ -336,6 +375,56 @@ export default function AutomationPage() {
       </Alert>
 
       {workspace ? <SchedulerPanel workspace={workspace} /> : null}
+
+      {workspace ? (
+        <section aria-label="Local fixture recordings" className="space-y-3 rounded-xl border border-border bg-card p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold">Local fixture recordings</h2>
+              <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
+                Separate from the W001–W057 catalog. Record and replay only the embedded local sample fixture; these drafts cannot run on profiles or websites.
+              </p>
+            </div>
+            <Badge variant="secondary">Local only</Badge>
+          </div>
+          <form aria-label="Create a local fixture recording" className="flex flex-wrap items-end gap-3" onSubmit={(event) => void createRecording(event)}>
+            <div className="min-w-56 flex-1 space-y-1.5">
+              <label htmlFor="workflow-recording-name" className="text-sm font-medium">Recording name</label>
+              <Input
+                id="workflow-recording-name"
+                value={recordingName}
+                onChange={(event) => setRecordingName(event.target.value)}
+                maxLength={80}
+                required
+                autoComplete="off"
+                placeholder="Name this local fixture recording"
+                disabled={creatingRecording}
+              />
+            </div>
+            <Button type="submit" disabled={creatingRecording || !recordingName.trim()}>
+              {creatingRecording ? "Creating…" : "Create fixture recording"}
+            </Button>
+          </form>
+          {recordingError ? <p role="alert" className="text-sm text-destructive">{recordingError}</p> : null}
+          {recordings.length > 0 ? (
+            <ul className="space-y-2" aria-label="Saved local fixture recordings">
+              {recordings.map((recording) => (
+                <li key={recording.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+                  <div>
+                    <p className="font-medium">{recording.name}</p>
+                    <p className="text-xs text-muted-foreground">Version {recording.version} · {recording.stepCount} redacted steps · draft only</p>
+                  </div>
+                  <a className="text-sm text-primary underline-offset-4 hover:underline" href={`#/automation/recorder/${recording.id}`}>
+                    Open local recorder
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">No local fixture recordings saved in this workspace.</p>
+          )}
+        </section>
+      ) : null}
 
       {error ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-3" role="alert">

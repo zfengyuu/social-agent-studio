@@ -13,7 +13,8 @@ The application route registry follows the groups and feature ownership in the t
 | / | Dashboard | F04-12 |
 | /profiles | Accounts | F01-01 |
 | /profiles/:id | Profile details | F01-07 |
-| /automation | Workflow registry and local drafts; scheduling remains planned | F02-03 / F02-06 |
+| /automation | Workflow registry, catalog-only drafts, local fixture recordings and one-time scheduler | F02-03 / F02-06 / F02-08 |
+| /automation/recorder/:id | Local fixture recorder, redacted step review and deterministic fixture replay | F02-08 |
 | /jobs | User-initiated queue for read-only profile jobs | F02-04 |
 | /activity | Runs and logs | F02-07 |
 | /inbox | Inbox and CRM | F04-10 / F04-11 |
@@ -43,5 +44,7 @@ F02-04 Job queue accepts a profile and 1–20 supported HTTPS page URLs for sequ
 F02-05's `/approvals` screen displays the selected workspace's actor, target URL, allowlisted action, exact typed payload and expiration for each local approval request. Pending requests require an explicit approve or reject action; approvals can be consumed once by trusted future Rust adapters only while the same identity-target link and verified account remain ready. The UI must state that approval records permission for one exact action scope and does not send anything.
 
 F02-06 adds one-time schedules beside F02-03's catalog/drafts in `/automation`. The scheduler shows the selected workspace timezone, resolved local and UTC time, bounded profile-read URLs, due/dispatch state, allowlisted missed/failed reason and a cancel control while still scheduled. A schedule runs only with the app open and an active worker session and idle queue; it never starts a browser and never performs a social write. Missed work is visible and requires an explicit new schedule or user-run queue action.
+
+F02-08 adds a distinct local recorder-draft section in `/automation`; those drafts are separate from the 57 catalog templates. `/automation/recorder/:id` hosts the single embedded sample fixture, Start/Stop recording, a redacted ordered step review, Save version and Replay fixture controls. The password, one-time-code, email, file, hidden, autocomplete-sensitive and unregistered fields never enter the step list. Replay replaces safe text with a fixed sample and changes only local fixture state. The page has no profile, URL, browser, queue, approval or social-write controls.
 
 F02-07's `/activity` screen lists the selected workspace's redacted queue, run, step and direct user-action history, newest first, with profile/event/outcome filters and a filtered CSV download. Run detail distinguishes success, failure and `unknown_result`, shows durable timestamps/duration and bounded step metadata, and offers an explicit source-page button backed by Rust URL validation. Keep page content, screenshots, credentials, raw source URLs and unrestricted opener access out of this screen.

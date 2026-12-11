@@ -14,6 +14,7 @@ const expectedFeatureRoutes = [
   "/profiles",
   "/profiles/:id",
   "/automation",
+  "/automation/recorder/:id",
   "/jobs",
   "/activity",
   "/inbox",
@@ -100,9 +101,21 @@ describe("typed route registry", () => {
     const { routeRegistry } = await loadRegistry();
 
     expect(routeRegistry.find((route) => route.path === "/automation")).toMatchObject({
-      featureIds: ["F02-03", "F02-06"],
+      featureIds: ["F02-03", "F02-06", "F02-08"],
       implemented: true,
     });
+  });
+
+  it("resolves the hidden workspace-local workflow recorder route", async () => {
+    const { routeRegistry, resolveRoute } = await loadRegistry();
+
+    expect(routeRegistry.find((route) => route.path === "/automation/recorder/:id")).toMatchObject({
+      featureIds: ["F02-08"],
+      implemented: true,
+      navigation: false,
+    });
+    expect(resolveRoute("/automation/recorder/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")?.path)
+      .toBe("/automation/recorder/:id");
   });
 
   it("marks the local action approval ledger as implemented", async () => {

@@ -90,6 +90,21 @@ impl From<WorkflowError> for AppError {
                 "The selected workspace changed. Reload the workflow registry.",
                 true,
             ),
+            WorkflowError::InvalidRecording => Self::new(
+                "workflow_recording_invalid",
+                "The local fixture recording contains an unsupported step.",
+                false,
+            ),
+            WorkflowError::RecordingNotFound => Self::new(
+                "workflow_recording_unavailable",
+                "The local fixture recording is unavailable.",
+                false,
+            ),
+            WorkflowError::RecordingChanged => Self::new(
+                "workflow_recording_changed",
+                "This recording changed. Reload it before saving another version.",
+                true,
+            ),
         }
     }
 }

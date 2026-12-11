@@ -45,9 +45,17 @@ export const routeRegistry: readonly RouteDefinition[] = [
     path: "/automation",
     label: "Automation",
     group: "Operations",
-    featureIds: ["F02-03", "F02-06"],
+    featureIds: ["F02-03", "F02-06", "F02-08"],
     implemented: true,
     navigation: true,
+  },
+  {
+    path: "/automation/recorder/:id",
+    label: "Local workflow recorder",
+    group: "Operations",
+    featureIds: ["F02-08"],
+    implemented: true,
+    navigation: false,
   },
   {
     path: "/jobs",

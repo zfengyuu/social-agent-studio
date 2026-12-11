@@ -1,6 +1,9 @@
 const SAFE_ERROR_MESSAGES: Record<string, string> = {
   database_unavailable:
     "The local database is unavailable. Check app data access and retry.",
+  workflow_recording_invalid: "The local fixture recording contains an unsupported step.",
+  workflow_recording_unavailable: "The local fixture recording is unavailable.",
+  workflow_recording_changed: "This recording changed. Reload it before saving another version.",
   invalid_workspace_name: "Workspace name must be between 1 and 80 characters.",
   invalid_profile_name: "Profile name must be between 1 and 80 characters.",
   profile_not_found: "The requested profile is no longer available.",

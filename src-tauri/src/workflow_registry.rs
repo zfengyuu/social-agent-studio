@@ -18,6 +18,8 @@ const PLATFORMS: &[&str] = &[
     "google_flow",
 ];
 const CATEGORIES: &[&str] = &["publish", "engage", "browse", "inbox", "account", "media"];
+const RECORDING_FIXTURE_ID: &str = "local_sample_v1";
+const MAX_RECORDING_STEPS: usize = 50;
 
 #[derive(Debug)]
 pub(crate) enum WorkflowError {
@@ -31,6 +33,9 @@ pub(crate) enum WorkflowError {
     InvalidWorkspaceId,
     NoWorkspaceSelected,
     WorkspaceChanged,
+    InvalidRecording,
+    RecordingNotFound,
+    RecordingChanged,
 }
 
 impl fmt::Display for WorkflowError {
@@ -47,6 +52,11 @@ impl fmt::Display for WorkflowError {
             Self::NoWorkspaceSelected => "Select a workspace before saving a workflow draft.",
             Self::WorkspaceChanged => {
                 "The selected workspace changed. Reload the workflow registry."
+            }
+            Self::InvalidRecording => "The local fixture recording contains an unsupported step.",
+            Self::RecordingNotFound => "The local fixture recording is unavailable.",
+            Self::RecordingChanged => {
+                "This recording changed. Reload it before saving another version."
             }
         })
     }
@@ -117,6 +127,46 @@ pub(crate) struct WorkflowDraftSummary {
     pub state: String,
     pub version: i64,
     pub created_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct WorkflowRecordingStepInput {
+    pub action: String,
+    pub target_key: String,
+    pub option_key: Option<String>,
+}
+
+#[derive(Debug, Clone, FromRow, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkflowRecordingStep {
+    pub ordinal: i64,
+    pub action: String,
+    pub target_key: String,
+    pub option_key: Option<String>,
+}
+
+#[derive(Debug, FromRow, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkflowRecordingSummary {
+    pub id: String,
+    pub name: String,
+    pub state: String,
+    pub version: i64,
+    pub step_count: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkflowRecording {
+    pub id: String,
+    pub name: String,
+    pub state: String,
+    pub version: i64,
+    pub fixture_id: String,
+    pub steps: Vec<WorkflowRecordingStep>,
 }
 
 #[derive(Debug, FromRow)]
@@ -453,6 +503,267 @@ pub(crate) async fn list_drafts(
     Ok(drafts)
 }
 
+fn validate_recording_steps(steps: &[WorkflowRecordingStepInput]) -> Result<(), WorkflowError> {
+    if steps.is_empty() || steps.len() > MAX_RECORDING_STEPS {
+        return Err(WorkflowError::InvalidRecording);
+    }
+    for step in steps {
+        let valid = match (step.action.as_str(), step.target_key.as_str()) {
+            ("fill_redacted", "sample-title") => step.option_key.is_none(),
+            ("select_option", "sample-category") => {
+                matches!(step.option_key.as_deref(), Some("draft" | "review"))
+            }
+            ("click", "save-local-sample") => step.option_key.is_none(),
+            _ => false,
+        };
+        if !valid {
+            return Err(WorkflowError::InvalidRecording);
+        }
+    }
+    Ok(())
+}
+
+fn normalize_recording_workspace(workspace_id: &str) -> Result<String, WorkflowError> {
+    Uuid::parse_str(workspace_id)
+        .map(|id| id.hyphenated().to_string())
+        .map_err(|_| WorkflowError::InvalidWorkspaceId)
+}
+
+fn normalize_recording_id(recording_id: &str) -> Result<String, WorkflowError> {
+    Uuid::parse_str(recording_id)
+        .map(|id| id.hyphenated().to_string())
+        .map_err(|_| WorkflowError::RecordingNotFound)
+}
+
+async fn ensure_selected_recording_workspace(
+    transaction: &mut Transaction<'_, Sqlite>,
+    workspace_id: &str,
+) -> Result<(), WorkflowError> {
+    match selected_workspace_id(transaction).await? {
+        None => Err(WorkflowError::NoWorkspaceSelected),
+        Some(selected) if selected != workspace_id => Err(WorkflowError::WorkspaceChanged),
+        Some(_) => Ok(()),
+    }
+}
+
+pub(crate) async fn create_workflow_recording(
+    database: &Database,
+    workspace_id: &str,
+    name: &str,
+) -> Result<WorkflowRecordingSummary, WorkflowError> {
+    let workspace_id = normalize_recording_workspace(workspace_id)?;
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 80 {
+        return Err(WorkflowError::InvalidName);
+    }
+
+    let mut transaction = database.pool().begin().await?;
+    ensure_selected_recording_workspace(&mut transaction, &workspace_id).await?;
+    let id = Uuid::new_v4().to_string();
+    let created_at: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')")
+        .fetch_one(&mut *transaction)
+        .await?;
+    sqlx::query(
+        "INSERT INTO workflow_recordings (id, workspace_id, name, state, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, 'draft', ?4, ?4)",
+    )
+    .bind(&id)
+    .bind(&workspace_id)
+    .bind(name)
+    .bind(&created_at)
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query(
+        "INSERT INTO workflow_recording_versions (recording_id, version, fixture_id, sealed, created_at) \
+         VALUES (?1, 1, ?2, 1, ?3)",
+    )
+    .bind(&id)
+    .bind(RECORDING_FIXTURE_ID)
+    .bind(&created_at)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+
+    Ok(WorkflowRecordingSummary {
+        id,
+        name: name.to_owned(),
+        state: "draft".to_owned(),
+        version: 1,
+        step_count: 0,
+        created_at: created_at.clone(),
+        updated_at: created_at,
+    })
+}
+
+pub(crate) async fn list_workflow_recordings(
+    database: &Database,
+    workspace_id: &str,
+) -> Result<Vec<WorkflowRecordingSummary>, WorkflowError> {
+    let workspace_id = normalize_recording_workspace(workspace_id)?;
+    let mut transaction = database.pool().begin().await?;
+    ensure_selected_recording_workspace(&mut transaction, &workspace_id).await?;
+    let rows = sqlx::query_as::<_, WorkflowRecordingSummary>(
+        "SELECT recording.id, recording.name, recording.state, version.version, \
+                COUNT(step.ordinal) AS step_count, recording.created_at, recording.updated_at \
+         FROM workflow_recordings AS recording \
+         JOIN workflow_recording_versions AS version \
+           ON version.recording_id = recording.id \
+          AND version.version = (SELECT MAX(current.version) \
+                                 FROM workflow_recording_versions AS current \
+                                 WHERE current.recording_id = recording.id) \
+         LEFT JOIN workflow_steps AS step \
+           ON step.recording_id = version.recording_id AND step.version = version.version \
+         WHERE recording.workspace_id = ?1 \
+         GROUP BY recording.id, recording.workspace_id, recording.name, recording.state, \
+                  version.version, recording.created_at, recording.updated_at \
+         ORDER BY recording.updated_at DESC, recording.id",
+    )
+    .bind(&workspace_id)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(rows)
+}
+
+async fn load_workflow_recording_in_transaction(
+    transaction: &mut Transaction<'_, Sqlite>,
+    workspace_id: &str,
+    recording_id: &str,
+) -> Result<WorkflowRecording, WorkflowError> {
+    let Some((id, name, state, version, fixture_id)) = sqlx::query_as::<
+        _,
+        (String, String, String, i64, String),
+    >(
+        "SELECT recording.id, recording.name, recording.state, version.version, version.fixture_id \
+         FROM workflow_recordings AS recording \
+         JOIN workflow_recording_versions AS version \
+           ON version.recording_id = recording.id \
+          AND version.version = (SELECT MAX(current.version) \
+                                 FROM workflow_recording_versions AS current \
+                                 WHERE current.recording_id = recording.id) \
+         WHERE recording.workspace_id = ?1 AND recording.id = ?2",
+    )
+    .bind(workspace_id)
+    .bind(recording_id)
+    .fetch_optional(&mut **transaction)
+    .await?
+    else {
+        return Err(WorkflowError::RecordingNotFound);
+    };
+    let steps = sqlx::query_as::<_, WorkflowRecordingStep>(
+        "SELECT ordinal, action, target_key, option_key FROM workflow_steps \
+         WHERE recording_id = ?1 AND version = ?2 ORDER BY ordinal",
+    )
+    .bind(&id)
+    .bind(version)
+    .fetch_all(&mut **transaction)
+    .await?;
+    Ok(WorkflowRecording {
+        id,
+        name,
+        state,
+        version,
+        fixture_id,
+        steps,
+    })
+}
+
+pub(crate) async fn get_workflow_recording(
+    database: &Database,
+    workspace_id: &str,
+    recording_id: &str,
+) -> Result<WorkflowRecording, WorkflowError> {
+    let workspace_id = normalize_recording_workspace(workspace_id)?;
+    let recording_id = normalize_recording_id(recording_id)?;
+    let mut transaction = database.pool().begin().await?;
+    ensure_selected_recording_workspace(&mut transaction, &workspace_id).await?;
+    let recording =
+        load_workflow_recording_in_transaction(&mut transaction, &workspace_id, &recording_id)
+            .await?;
+    transaction.commit().await?;
+    Ok(recording)
+}
+
+pub(crate) async fn save_workflow_recording(
+    database: &Database,
+    workspace_id: &str,
+    recording_id: &str,
+    expected_version: i64,
+    steps: Vec<WorkflowRecordingStepInput>,
+) -> Result<WorkflowRecording, WorkflowError> {
+    validate_recording_steps(&steps)?;
+    let workspace_id = normalize_recording_workspace(workspace_id)?;
+    let recording_id = normalize_recording_id(recording_id)?;
+    if expected_version <= 0 {
+        return Err(WorkflowError::RecordingChanged);
+    }
+
+    let mut transaction = database.pool().begin().await?;
+    ensure_selected_recording_workspace(&mut transaction, &workspace_id).await?;
+    let current_version: Option<i64> = sqlx::query_scalar(
+        "SELECT MAX(version.version) FROM workflow_recordings AS recording \
+         JOIN workflow_recording_versions AS version ON version.recording_id = recording.id \
+         WHERE recording.id = ?1 AND recording.workspace_id = ?2 AND recording.state = 'draft'",
+    )
+    .bind(&recording_id)
+    .bind(&workspace_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    let current_version = current_version.ok_or(WorkflowError::RecordingNotFound)?;
+    if current_version != expected_version {
+        return Err(WorkflowError::RecordingChanged);
+    }
+    let next_version = current_version + 1;
+    let created_at: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')")
+        .fetch_one(&mut *transaction)
+        .await?;
+    sqlx::query(
+        "INSERT INTO workflow_recording_versions (recording_id, version, fixture_id, created_at) \
+         VALUES (?1, ?2, ?3, ?4)",
+    )
+    .bind(&recording_id)
+    .bind(next_version)
+    .bind(RECORDING_FIXTURE_ID)
+    .bind(&created_at)
+    .execute(&mut *transaction)
+    .await?;
+    for (ordinal, step) in steps.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO workflow_steps (recording_id, version, ordinal, action, target_key, option_key) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )
+        .bind(&recording_id)
+        .bind(next_version)
+        .bind(ordinal as i64)
+        .bind(&step.action)
+        .bind(&step.target_key)
+        .bind(&step.option_key)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    sqlx::query(
+        "UPDATE workflow_recording_versions SET sealed = 1 \
+         WHERE recording_id = ?1 AND version = ?2",
+    )
+    .bind(&recording_id)
+    .bind(next_version)
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query(
+        "UPDATE workflow_recordings SET updated_at = ?1 WHERE id = ?2 AND workspace_id = ?3",
+    )
+    .bind(&created_at)
+    .bind(&recording_id)
+    .bind(&workspace_id)
+    .execute(&mut *transaction)
+    .await?;
+    let saved =
+        load_workflow_recording_in_transaction(&mut transaction, &workspace_id, &recording_id)
+            .await?;
+    transaction.commit().await?;
+    Ok(saved)
+}
+
 async fn selected_workspace_id(
     transaction: &mut Transaction<'_, Sqlite>,
 ) -> Result<Option<String>, WorkflowError> {
@@ -497,8 +808,10 @@ async fn list_drafts_in_transaction(
 #[cfg(test)]
 mod tests {
     use super::{
-        WorkflowError, create_draft, list_drafts, list_drafts_in_transaction, list_templates,
-        selected_workspace_id, validate_inputs,
+        WorkflowError, WorkflowRecordingStepInput, create_draft, create_workflow_recording,
+        get_workflow_recording, list_drafts, list_drafts_in_transaction, list_templates,
+        list_workflow_recordings, save_workflow_recording, selected_workspace_id, validate_inputs,
+        validate_recording_steps,
     };
     use crate::{database::Database, workspace};
     use serde_json::json;
@@ -719,6 +1032,241 @@ mod tests {
             transaction.commit().await.expect("commit read snapshot");
             assert_eq!(drafts.len(), 1);
             assert_eq!(drafts[0].name, "First draft");
+        });
+    }
+
+    #[test]
+    fn local_fixture_recordings_are_separate_redacted_versioned_and_workspace_scoped() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let database = Database::open(temp.path().join("registry.sqlite3"))
+                .await
+                .expect("open database");
+            let workspace_id = create_selected_workspace(&database, "Recorder workspace").await;
+            let recording = create_workflow_recording(&database, &workspace_id, "Local test")
+                .await
+                .expect("create recorder draft");
+            assert_eq!(recording.version, 1);
+            assert_eq!(recording.step_count, 0);
+            let catalog_drafts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM workflows")
+                .fetch_one(database.pool())
+                .await
+                .expect("count catalog drafts");
+            assert_eq!(
+                catalog_drafts, 0,
+                "recorder drafts never attach to W templates"
+            );
+
+            let steps = vec![
+                WorkflowRecordingStepInput {
+                    action: "fill_redacted".to_owned(),
+                    target_key: "sample-title".to_owned(),
+                    option_key: None,
+                },
+                WorkflowRecordingStepInput {
+                    action: "select_option".to_owned(),
+                    target_key: "sample-category".to_owned(),
+                    option_key: Some("review".to_owned()),
+                },
+                WorkflowRecordingStepInput {
+                    action: "click".to_owned(),
+                    target_key: "save-local-sample".to_owned(),
+                    option_key: None,
+                },
+            ];
+            let saved = save_workflow_recording(
+                &database,
+                &workspace_id,
+                &recording.id,
+                recording.version,
+                steps.clone(),
+            )
+            .await
+            .expect("save redacted fixture steps");
+            assert_eq!(saved.version, 2);
+            assert_eq!(saved.fixture_id, "local_sample_v1");
+            assert_eq!(saved.steps.len(), 3);
+            assert_eq!(saved.steps[0].action, "fill_redacted");
+            assert_eq!(saved.steps[0].target_key, "sample-title");
+            assert_eq!(saved.steps[0].option_key, None);
+            assert_eq!(saved.steps[1].option_key.as_deref(), Some("review"));
+            assert!(
+                list_workflow_recordings(&database, &workspace_id)
+                    .await
+                    .expect("list local recorder drafts")
+                    .iter()
+                    .any(|item| item.id == recording.id
+                        && item.version == 2
+                        && item.step_count == 3)
+            );
+            assert_eq!(
+                get_workflow_recording(&database, &workspace_id, &recording.id)
+                    .await
+                    .expect("read recording detail")
+                    .steps,
+                saved.steps
+            );
+
+            let append_to_saved_version = sqlx::query(
+                "INSERT INTO workflow_steps (recording_id, version, ordinal, action, target_key, option_key) \
+                 VALUES (?1, 2, 3, 'click', 'save-local-sample', NULL)",
+            )
+            .bind(&recording.id)
+            .execute(database.pool())
+            .await;
+            let append_error = append_to_saved_version
+                .expect_err("saved recording versions reject additional steps");
+            assert!(
+                append_error
+                    .to_string()
+                    .contains("version is already sealed")
+            );
+
+            let immutable = sqlx::query(
+                "UPDATE workflow_steps SET target_key = 'password' \
+                 WHERE recording_id = ?1 AND version = 2 AND ordinal = 0",
+            )
+            .bind(&recording.id)
+            .execute(database.pool())
+            .await;
+            assert!(
+                immutable.is_err(),
+                "recorded steps cannot be edited in place"
+            );
+            let immutable_version = sqlx::query(
+                "UPDATE workflow_recording_versions SET created_at = '2026-12-10T00:00:00.000Z' \
+                 WHERE recording_id = ?1 AND version = 2",
+            )
+            .bind(&recording.id)
+            .execute(database.pool())
+            .await;
+            let immutable_version_error =
+                immutable_version.expect_err("recording versions cannot be edited in place");
+            assert!(
+                immutable_version_error
+                    .to_string()
+                    .contains("workflow recording versions are immutable except finalization")
+            );
+            let unseal_version = sqlx::query(
+                "UPDATE workflow_recording_versions SET sealed = 0 WHERE recording_id = ?1 AND version = 2",
+            )
+            .bind(&recording.id)
+            .execute(database.pool())
+            .await;
+            let unseal_error = unseal_version.expect_err("a sealed version cannot be reopened");
+            assert!(
+                unseal_error
+                    .to_string()
+                    .contains("workflow recording versions are immutable except finalization"),
+                "unsealing must fail at the immutable-version trigger: {unseal_error}"
+            );
+            assert!(
+                serde_json::from_value::<WorkflowRecordingStepInput>(json!({
+                    "action": "fill_redacted",
+                    "targetKey": "sample-title",
+                    "optionKey": null,
+                    "value": "must not cross IPC",
+                }))
+                .is_err()
+            );
+
+            assert!(matches!(
+                validate_recording_steps(&[]),
+                Err(WorkflowError::InvalidRecording)
+            ));
+            for invalid in [
+                WorkflowRecordingStepInput {
+                    action: "run_script".to_owned(),
+                    target_key: "sample-title".to_owned(),
+                    option_key: None,
+                },
+                WorkflowRecordingStepInput {
+                    action: "fill_redacted".to_owned(),
+                    target_key: "password".to_owned(),
+                    option_key: None,
+                },
+                WorkflowRecordingStepInput {
+                    action: "select_option".to_owned(),
+                    target_key: "sample-category".to_owned(),
+                    option_key: Some("https://example.test/write".to_owned()),
+                },
+            ] {
+                assert!(matches!(
+                    validate_recording_steps(&[invalid]),
+                    Err(WorkflowError::InvalidRecording)
+                ));
+            }
+            let over_limit = vec![steps[0].clone(); 51];
+            assert!(matches!(
+                validate_recording_steps(&over_limit),
+                Err(WorkflowError::InvalidRecording)
+            ));
+            assert!(matches!(
+                save_workflow_recording(&database, &workspace_id, &recording.id, 1, steps.clone())
+                    .await,
+                Err(WorkflowError::RecordingChanged)
+            ));
+
+            let skipped_version = sqlx::query(
+                "INSERT INTO workflow_recording_versions (recording_id, version, fixture_id, sealed, created_at) \
+                 VALUES (?1, 4, 'local_sample_v1', 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(&recording.id)
+            .execute(database.pool())
+            .await
+            .expect_err("recording versions cannot skip a number");
+            assert!(
+                skipped_version
+                    .to_string()
+                    .contains("workflow recording version must increase monotonically")
+            );
+            sqlx::query(
+                "INSERT INTO workflow_recording_versions (recording_id, version, fixture_id, sealed, created_at) \
+                 VALUES (?1, 3, 'local_sample_v1', 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(&recording.id)
+            .execute(database.pool())
+            .await
+            .expect("the next version may open while its save transaction is in progress");
+            let missing_option = sqlx::query(
+                "INSERT INTO workflow_steps (recording_id, version, ordinal, action, target_key, option_key) \
+                 VALUES (?1, 3, 0, 'select_option', 'sample-category', NULL)",
+            )
+            .bind(&recording.id)
+            .execute(database.pool())
+            .await
+            .expect_err("select options must be an explicit fixed key");
+            assert!(
+                missing_option
+                    .to_string()
+                    .contains("CHECK constraint failed")
+            );
+            let next_while_open = sqlx::query(
+                "INSERT INTO workflow_recording_versions (recording_id, version, fixture_id, sealed, created_at) \
+                 VALUES (?1, 4, 'local_sample_v1', 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(&recording.id)
+            .execute(database.pool())
+            .await
+            .expect_err("a version cannot advance while its predecessor remains open");
+            assert!(
+                next_while_open
+                    .to_string()
+                    .contains("workflow recording version must increase monotonically")
+            );
+
+            let other_workspace = create_selected_workspace(&database, "Other workspace").await;
+            workspace::select_workspace(&database, &other_workspace)
+                .await
+                .expect("select another workspace");
+            assert!(matches!(
+                get_workflow_recording(&database, &other_workspace, &recording.id).await,
+                Err(WorkflowError::RecordingNotFound)
+            ));
+            assert!(matches!(
+                list_workflow_recordings(&database, &workspace_id).await,
+                Err(WorkflowError::WorkspaceChanged)
+            ));
         });
     }
 }

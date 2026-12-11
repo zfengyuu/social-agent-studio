@@ -69,6 +69,17 @@ const drafts = [
     createdAt: "2026-12-11T00:00:00.000Z",
   },
 ];
+const recorderDrafts = [
+  {
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    name: "Local fixture recording",
+    state: "draft",
+    version: 2,
+    stepCount: 3,
+    createdAt: "2026-12-11T00:00:00.000Z",
+    updatedAt: "2026-12-11T00:01:00.000Z",
+  },
+];
 
 const allTemplates = referenceCatalog.map((entry) => ({
   ...entry,
@@ -82,6 +93,8 @@ function mockApi(options: {
   templates?: typeof templates;
   drafts?: typeof drafts;
   onCreate?: (args: unknown) => unknown;
+  recorderDrafts?: typeof recorderDrafts;
+  onRecordingCreated?: (args: unknown) => unknown;
 } = {}) {
   invokeMock.mockImplementation(async (command, rawArgs) => {
     const args = rawArgs as Record<string, unknown> | undefined;
@@ -100,10 +113,14 @@ function mockApi(options: {
       }) as never;
     }
     if (command === "list_workflow_drafts") return (options.drafts ?? drafts) as never;
+    if (command === "list_workflow_recordings") return (options.recorderDrafts ?? []) as never;
     if (command === "list_profiles") return [] as never;
     if (command === "list_schedules") return [] as never;
     if (command === "create_workflow_draft") {
       return (options.onCreate?.(rawArgs) ?? drafts[0]) as never;
+    }
+    if (command === "create_workflow_recording") {
+      return (options.onRecordingCreated?.(rawArgs) ?? recorderDrafts[0]) as never;
     }
     throw new Error(`Unexpected command: ${command}`);
   });
@@ -213,6 +230,32 @@ describe("AutomationPage", () => {
       .toBeInTheDocument();
     expect(invokeMock).not.toHaveBeenCalledWith("list_workflow_templates", expect.anything());
     expect(invokeMock).not.toHaveBeenCalledWith("list_workflow_drafts", expect.anything());
+    expect(invokeMock).not.toHaveBeenCalledWith("list_workflow_recordings", expect.anything());
+  });
+
+  it("creates separate local fixture drafts and links only to the recorder screen", async () => {
+    const created = { ...recorderDrafts[0], id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", name: "Fixture review" };
+    mockApi({
+      onRecordingCreated: (args) => {
+        expect(args).toEqual({ workspaceId: workspace.id, name: "Fixture review" });
+        return created;
+      },
+    });
+    render(<AutomationPage />);
+    const section = await screen.findByRole("region", { name: "Local fixture recordings" });
+    fireEvent.change(within(section).getByRole("textbox", { name: "Recording name" }), {
+      target: { value: "Fixture review" },
+    });
+    fireEvent.click(within(section).getByRole("button", { name: "Create fixture recording" }));
+
+    const link = await within(section).findByRole("link", { name: "Open local recorder" });
+    expect(link).toHaveAttribute("href", `#/automation/recorder/${created.id}`);
+    expect(within(section).getByText(/Version 2 · 3 redacted steps/)).toBeInTheDocument();
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("create_workflow_recording", {
+      workspaceId: workspace.id,
+      name: "Fixture review",
+    }));
+    expect(invokeMock).not.toHaveBeenCalledWith("create_workflow_draft", expect.anything());
   });
 
   it("refreshes the selected workspace before retrying a stale workspace draft query", async () => {
@@ -228,6 +271,7 @@ describe("AutomationPage", () => {
         if (draftRequests === 1) throw new Error("workspace_changed");
         return [] as never;
       }
+      if (command === "list_workflow_recordings") return [] as never;
       throw new Error(`Unexpected command: ${command} ${JSON.stringify(args)}`);
     });
     render(<AutomationPage />);
@@ -257,6 +301,7 @@ describe("AutomationPage", () => {
         if (args?.workspaceId === refreshedWorkspace.id) throw new Error("workspace_changed");
         return drafts as never;
       }
+      if (command === "list_workflow_recordings") return [] as never;
       throw new Error(`Unexpected command: ${command}`);
     });
     render(<AutomationPage />);
@@ -279,6 +324,7 @@ describe("AutomationPage", () => {
   it("reports an unavailable local registry without exposing the underlying error", async () => {
     invokeMock.mockImplementation(async (command) => {
       if (command === "get_selected_workspace") return workspace as never;
+      if (command === "list_workflow_recordings") return [] as never;
       throw new Error("/Users/private/workspace.sqlite3");
     });
     render(<AutomationPage />);

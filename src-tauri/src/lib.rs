@@ -166,6 +166,61 @@ async fn create_workflow_draft(
         .map_err(errors::AppError::from)
 }
 
+#[tauri::command(rename_all = "camelCase")]
+async fn create_workflow_recording(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    name: String,
+) -> Result<workflow_registry::WorkflowRecordingSummary, errors::AppError> {
+    let database = state.database().await?;
+    workflow_registry::create_workflow_recording(&database, &workspace_id, &name)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn list_workflow_recordings(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+) -> Result<Vec<workflow_registry::WorkflowRecordingSummary>, errors::AppError> {
+    let database = state.database().await?;
+    workflow_registry::list_workflow_recordings(&database, &workspace_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn get_workflow_recording(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    recording_id: String,
+) -> Result<workflow_registry::WorkflowRecording, errors::AppError> {
+    let database = state.database().await?;
+    workflow_registry::get_workflow_recording(&database, &workspace_id, &recording_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn save_workflow_recording(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    recording_id: String,
+    expected_version: i64,
+    steps: Vec<workflow_registry::WorkflowRecordingStepInput>,
+) -> Result<workflow_registry::WorkflowRecording, errors::AppError> {
+    let database = state.database().await?;
+    workflow_registry::save_workflow_recording(
+        &database,
+        &workspace_id,
+        &recording_id,
+        expected_version,
+        steps,
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
 #[tauri::command]
 async fn create_profile(
     state: tauri::State<'_, diagnostics::DatabaseState>,
@@ -1586,6 +1641,10 @@ pub fn run() {
             list_workflow_templates,
             list_workflow_drafts,
             create_workflow_draft,
+            create_workflow_recording,
+            list_workflow_recordings,
+            get_workflow_recording,
+            save_workflow_recording,
             create_profile,
             update_profile,
             archive_profile,
