@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ProfileSocialAccounts, type SocialAccount } from "@/features/profiles/ProfileSocialAccounts";
+import { ProfileEvidencePanel } from "@/features/profiles/ProfileEvidencePanel";
 import type {
   IdentityTarget,
   SocialIdentity,
@@ -250,6 +251,15 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
         targets={targets}
         readOnly={readOnly}
         onChange={async () => setReloadKey((key) => key + 1)}
+      />
+
+      <ProfileEvidencePanel
+        key={profile.id}
+        profileId={profile.id}
+        canCapture={
+          !readOnly && browser?.browserStatus === "running"
+          && browser.ownerLabel === "This app" && browser.controlMode === "worker"
+        }
       />
 
       <section aria-labelledby="incidents-heading" className="space-y-3 rounded-xl border border-border bg-card p-4">

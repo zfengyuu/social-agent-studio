@@ -235,21 +235,106 @@ describe("browser sidecar protocol", () => {
     assert.equal(navigation.result.completeness, "complete");
   });
 
-  it("keeps the supported-host guard active after navigation and blocks oversized documents", async () => {
+  it("captures a bounded current-viewport PNG with redacted source metadata and no file path", async () => {
     await worker.handle({
+      id: 70, version: PROTOCOL_VERSION, method: "launch_profile",
+      params: { profileId: profileA, storageKey: storageA },
+    });
+    await worker.handle({
+      id: 71, version: PROTOCOL_VERSION, method: "navigate",
+      params: {
+        profileId: profileA,
+        url: `${origin}?access_token=do-not-return&code=oauth-code&state=csrf-state&story_fbid=9#private`,
+      },
+    });
+    const captured = await worker.handle({
+      id: 72, version: PROTOCOL_VERSION, method: "capture",
+      params: { profileId: profileA },
+    });
+
+    assert.ok(captured.result, JSON.stringify(captured));
+    assert.equal(captured.result.mimeType, "image/png");
+    assert.equal(captured.result.sourceUrl, `${origin}?story_fbid=9`);
+    assert.equal(captured.result.title, "Local read fixture");
+    assert.equal(captured.result.httpStatus, 200);
+    assert.equal(captured.result.completeness, "complete");
+    const png = Buffer.from(captured.result.pngBase64, "base64");
+    assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    assert.ok(png.byteLength <= 8 * 1024 * 1024);
+    assert.equal(JSON.stringify(captured).includes("do-not-return"), false);
+    assert.equal(JSON.stringify(captured).includes("oauth-code"), false);
+    assert.equal(JSON.stringify(captured).includes("csrf-state"), false);
+    assert.equal(JSON.stringify(captured).includes("private"), false);
+    assert.equal(JSON.stringify(captured).includes(root), false);
+
+    const page = worker.contextForTest(profileA).pages()[0];
+    await page.setViewportSize({ width: 1_921, height: 1_080 });
+    const oversizedViewport = await worker.handle({
+      id: 78, version: PROTOCOL_VERSION, method: "capture",
+      params: { profileId: profileA },
+    });
+    assert.deepEqual(oversizedViewport.error, { code: "screenshot_viewport_unsupported" });
+  });
+
+  it("refuses screenshots for unsupported sources and screenshots above the byte limit", async () => {
+    await worker.handle({
+      id: 73, version: PROTOCOL_VERSION, method: "launch_profile",
+      params: { profileId: profileA, storageKey: storageA },
+    });
+    const unsupported = await worker.handle({
+      id: 74, version: PROTOCOL_VERSION, method: "navigate",
+      params: { profileId: profileA, url: `${origin}redirect` },
+    });
+    assert.equal(unsupported.result.completeness, "partial");
+    const blockedCapture = await worker.handle({
+      id: 75, version: PROTOCOL_VERSION, method: "capture",
+      params: { profileId: profileA },
+    });
+    assert.deepEqual(blockedCapture.error, { code: "unsupported_source" });
+
+    await worker.closeAll();
+    worker = createBrowserWorker({
+      chromium,
+      profileRoot: root,
+      headless: true,
+      channel: "chromium",
+      allowHttpHosts: ["127.0.0.1"],
+      navigationTimeoutMs: 2_000,
+      maxScreenshotBytes: 1,
+      log: () => {},
+    });
+    await worker.handle({
+      id: 76, version: PROTOCOL_VERSION, method: "launch_profile",
+      params: { profileId: profileA, storageKey: storageA },
+    });
+    await worker.handle({
+      id: 79, version: PROTOCOL_VERSION, method: "navigate",
+      params: { profileId: profileA, url: origin },
+    });
+    const limitedCapture = await worker.handle({
+      id: 77, version: PROTOCOL_VERSION, method: "capture",
+      params: { profileId: profileA },
+    });
+    assert.deepEqual(limitedCapture.error, { code: "screenshot_too_large" });
+  });
+
+  it("keeps the supported-host guard active after navigation and blocks oversized documents", async () => {
+    const launched = await worker.handle({
       id: 50, version: PROTOCOL_VERSION, method: "launch_profile",
       params: { profileId: profileA, storageKey: storageA },
     });
+    assert.ok(launched.result, JSON.stringify(launched));
     const redirected = await worker.handle({
       id: 51, version: PROTOCOL_VERSION, method: "navigate",
       params: { profileId: profileA, url: `${origin}script-redirect` },
     });
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.ok(redirected.result, JSON.stringify(redirected));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     const readAfterRedirect = await worker.handle({
       id: 52, version: PROTOCOL_VERSION, method: "read",
       params: { profileId: profileA },
     });
-    assert.ok(["", `${origin}script-redirect`].includes(redirected.result.sourceUrl));
+    assert.ok(["", `${origin}script-redirect`].includes(redirected.result.sourceUrl), JSON.stringify(redirected));
     assert.ok(["", `${origin}script-redirect`].includes(readAfterRedirect.result.sourceUrl));
     assert.ok(readAfterRedirect.result.visibleText === "" || readAfterRedirect.result.visibleText.includes("Safe fixture before redirect"));
     assert.ok(readAfterRedirect.result.warnings.includes("unsupported_source") || readAfterRedirect.result.warnings.includes("unsupported_redirect"));
@@ -259,7 +344,7 @@ describe("browser sidecar protocol", () => {
       id: 59, version: PROTOCOL_VERSION, method: "navigate",
       params: { profileId: profileA, url: `${origin}auto-post` },
     });
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(writeCount, 0);
 
     const oversized = await worker.handle({

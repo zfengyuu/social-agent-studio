@@ -18,8 +18,11 @@ const MAX_VISIBLE_TEXT = 80_000;
 const MAX_ARIA_SNAPSHOT = 20_000;
 const MAX_PAGE_TITLE = 512;
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
+const MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024;
+const MAX_SCREENSHOT_WIDTH = 1_920;
+const MAX_SCREENSHOT_HEIGHT = 1_080;
 const DEFAULT_NAVIGATION_TIMEOUT_MS = 15_000;
-const SENSITIVE_URL_PARAM = /(?:token|secret|password|credential|signature|auth|api[_-]?key|session)/i;
+const SENSITIVE_URL_PARAM = /(?:token|secret|password|credential|signature|auth|api[_-]?key|session|code|state)/i;
 
 function safeResponse(id, errorCode) {
   return { id, version: PROTOCOL_VERSION, error: { code: errorCode } };
@@ -170,6 +173,7 @@ export function createBrowserWorker({
   allowHttpHosts = [],
   navigationTimeoutMs = DEFAULT_NAVIGATION_TIMEOUT_MS,
   maxDocumentBytes = MAX_DOCUMENT_BYTES,
+  maxScreenshotBytes = MAX_SCREENSHOT_BYTES,
   log = (code) => process.stderr.write(`${JSON.stringify({ event: "browser_sidecar", code })}\n`),
 }) {
   const sessions = new Map();
@@ -546,6 +550,56 @@ export function createBrowserWorker({
     };
   }
 
+  async function capture(profileId) {
+    const page = await pageFor(profileId);
+    if (!page) return { error: { code: "profile_not_running" } };
+    const currentUrl = parseReadUrl(page.url(), allowedHttpHosts);
+    const metadata = pageMetadata(page);
+    if (!currentUrl || metadata.warnings.includes("unsupported_redirect")) {
+      return { error: { code: "unsupported_source" } };
+    }
+    const viewport = page.viewportSize();
+    if (!viewport || viewport.width < 1 || viewport.height < 1
+      || viewport.width > MAX_SCREENSHOT_WIDTH || viewport.height > MAX_SCREENSHOT_HEIGHT) {
+      return { error: { code: "screenshot_viewport_unsupported" } };
+    }
+
+    let png;
+    try {
+      png = await page.screenshot({
+        type: "png",
+        fullPage: false,
+        scale: "css",
+        animations: "disabled",
+        caret: "hide",
+        timeout: navigationTimeoutMs,
+      });
+    } catch {
+      return { error: { code: "screenshot_failed" } };
+    }
+    if (png.byteLength === 0 || png.byteLength > maxScreenshotBytes) {
+      return { error: { code: "screenshot_too_large" } };
+    }
+
+    const warnings = [...metadata.warnings];
+    try {
+      if (await page.locator("body").count() === 0) warnings.push("body_missing");
+    } catch {
+      warnings.push("body_unavailable");
+    }
+    const details = await pageDetails(page);
+    return {
+      result: {
+        ...details,
+        mimeType: "image/png",
+        pngBase64: png.toString("base64"),
+        httpStatus: metadata.httpStatus,
+        completeness: completeness(warnings),
+        warnings: [...new Set(warnings)],
+      },
+    };
+  }
+
   async function closeProfile(profileId) {
     const session = sessions.get(profileId);
     if (!session) return { state: "closed" };
@@ -591,6 +645,15 @@ export function createBrowserWorker({
             ? await read(params.profileId)
             : await snapshot(params.profileId);
           return { id, version: PROTOCOL_VERSION, ...result };
+        }
+        case "capture": {
+          if (Object.keys(params).some((key) => key !== "profileId")) {
+            return safeResponse(id, "invalid_request");
+          }
+          if (typeof params.profileId !== "string" || !UUID_PATTERN.test(params.profileId)) {
+            return safeResponse(id, "invalid_profile_reference");
+          }
+          return { id, version: PROTOCOL_VERSION, ...(await capture(params.profileId)) };
         }
         case "launch_profile": {
           const { profileId, storageKey } = params;

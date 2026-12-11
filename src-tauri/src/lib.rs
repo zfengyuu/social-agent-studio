@@ -2,6 +2,7 @@ mod browser;
 pub mod database;
 mod diagnostics;
 mod errors;
+mod evidence;
 mod extensions;
 mod network_configs;
 mod network_proxy;
@@ -837,6 +838,79 @@ async fn snapshot_profile_page(
         .map_err(errors::AppError::from)
 }
 
+fn evidence_app_data_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, errors::AppError> {
+    use tauri::Manager;
+
+    app.path()
+        .app_data_dir()
+        .map_err(|_| errors::AppError::from(evidence::EvidenceError::StorageUnavailable))
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn capture_profile_evidence(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    runtime: tauri::State<'_, browser::BrowserRuntime>,
+    leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
+    profile_id: String,
+) -> Result<evidence::EvidenceSummary, errors::AppError> {
+    let database = state.database().await?;
+    ensure_profile_browser_readable(&database, leases.inner(), &profile_id).await?;
+    let runtime = runtime.inner().clone();
+    let capture_profile_id = profile_id.clone();
+    let screenshot = tauri::async_runtime::spawn_blocking(move || {
+        runtime.capture_profile_screenshot(&capture_profile_id)
+    })
+    .await
+    .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
+    .map_err(errors::AppError::from)?;
+    let app_data_dir = evidence_app_data_dir(&app)?;
+    evidence::capture_profile_evidence(&database, &app_data_dir, &profile_id, screenshot)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn list_profile_evidence(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    profile_id: String,
+) -> Result<Vec<evidence::EvidenceSummary>, errors::AppError> {
+    let database = state.database().await?;
+    let app_data_dir = evidence_app_data_dir(&app)?;
+    evidence::list_profile_evidence(&database, &app_data_dir, &profile_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn get_profile_evidence_preview(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    profile_id: String,
+    evidence_id: String,
+) -> Result<String, errors::AppError> {
+    let database = state.database().await?;
+    let app_data_dir = evidence_app_data_dir(&app)?;
+    evidence::get_profile_evidence_data_uri(&database, &app_data_dir, &profile_id, &evidence_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn delete_profile_evidence(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    profile_id: String,
+    evidence_id: String,
+) -> Result<evidence::EvidenceDeleteResult, errors::AppError> {
+    let database = state.database().await?;
+    let app_data_dir = evidence_app_data_dir(&app)?;
+    evidence::delete_profile_evidence(&database, &app_data_dir, &profile_id, &evidence_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
 #[tauri::command(rename_all = "camelCase")]
 async fn launch_profile_browser(
     app: tauri::AppHandle,
@@ -1253,6 +1327,10 @@ pub fn run() {
             navigate_profile_page,
             read_profile_page,
             snapshot_profile_page,
+            capture_profile_evidence,
+            list_profile_evidence,
+            get_profile_evidence_preview,
+            delete_profile_evidence,
             launch_profile_browser,
             close_profile_browser,
             get_profile_browser_status,
@@ -1267,10 +1345,9 @@ pub fn run() {
         .setup(|app| {
             use tauri::Manager;
 
-            let database = app
-                .path()
-                .app_data_dir()
-                .ok()
+            let app_data_dir = app.path().app_data_dir().ok();
+            let database = app_data_dir
+                .as_ref()
                 .map(|data_directory| {
                     tauri::async_runtime::block_on(database::Database::open(
                         data_directory.join("social-agent-studio.sqlite3"),
@@ -1280,6 +1357,12 @@ pub fn run() {
             let lease_manager = profile_leases::ProfileLeaseManager::new();
             if let Some(database) = database.as_ref() {
                 let _ = tauri::async_runtime::block_on(lease_manager.reconcile_expired(database));
+                if let Some(data_directory) = app_data_dir.as_deref() {
+                    let _ = tauri::async_runtime::block_on(evidence::cleanup_expired_and_retry(
+                        database,
+                        data_directory,
+                    ));
+                }
             }
             app.manage(diagnostics::DatabaseState::new(database));
             app.manage(browser::BrowserRuntime::from_app(app.handle()));

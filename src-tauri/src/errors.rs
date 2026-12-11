@@ -646,9 +646,88 @@ impl From<BrowserError> for AppError {
                 "The browser could not launch. Check the local app and try again.",
                 true,
             ),
+            BrowserError::ScreenshotLimit => Self::new(
+                "evidence_capture_limit",
+                "The current browser viewport or screenshot exceeds the supported size.",
+                false,
+            ),
+            BrowserError::ScreenshotFailed => Self::new(
+                "evidence_capture_failed",
+                "The current browser page could not be captured.",
+                true,
+            ),
             BrowserError::OperationFailed => Self::new(
                 "browser_operation_failed",
                 "The browser action could not be completed.",
+                true,
+            ),
+        }
+    }
+}
+
+impl From<crate::evidence::EvidenceError> for AppError {
+    fn from(error: crate::evidence::EvidenceError) -> Self {
+        use crate::evidence::EvidenceError;
+
+        match error {
+            EvidenceError::InvalidProfileReference => Self::new(
+                "invalid_profile_reference",
+                "The requested profile reference is invalid.",
+                false,
+            ),
+            EvidenceError::InvalidEvidenceReference => Self::new(
+                "invalid_evidence_reference",
+                "The requested evidence reference is invalid.",
+                false,
+            ),
+            EvidenceError::UnsupportedSource => Self::new(
+                "browser_read_url_not_allowed",
+                "Capture requires a supported HTTPS page in the browser.",
+                false,
+            ),
+            EvidenceError::InvalidImage => Self::new(
+                "invalid_evidence_image",
+                "The browser screenshot is not a supported PNG image.",
+                false,
+            ),
+            EvidenceError::LimitReached => Self::new(
+                "evidence_limit_reached",
+                "This profile has reached its 25 active evidence captures.",
+                false,
+            ),
+            EvidenceError::NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before viewing evidence.",
+                false,
+            ),
+            EvidenceError::ProfileNotFound => Self::new(
+                "profile_not_found",
+                "The requested profile is not in the selected workspace.",
+                false,
+            ),
+            EvidenceError::ProfileArchived => Self::new(
+                "profile_archived",
+                "Archived profiles cannot capture new evidence.",
+                false,
+            ),
+            EvidenceError::EvidenceNotFound => Self::new(
+                "evidence_not_found",
+                "The requested evidence is no longer available.",
+                false,
+            ),
+            EvidenceError::FileUnavailable => Self::new(
+                "evidence_file_unavailable",
+                "The saved screenshot file is missing or unavailable.",
+                false,
+            ),
+            EvidenceError::CorruptFile => Self::new(
+                "evidence_file_corrupt",
+                "The saved screenshot failed its integrity check.",
+                false,
+            ),
+            EvidenceError::StorageUnavailable => Self::new(
+                "evidence_storage_unavailable",
+                "Local evidence storage is unavailable.",
                 true,
             ),
         }

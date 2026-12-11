@@ -3803,6 +3803,7 @@ dependencies = [
  "keyring",
  "libc",
  "native-tls",
+ "png",
  "rcgen",
  "serde",
  "serde_json",

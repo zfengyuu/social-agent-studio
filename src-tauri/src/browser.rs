@@ -45,6 +45,8 @@ pub(crate) enum BrowserError {
     Protocol,
     TimedOut,
     LaunchFailed,
+    ScreenshotLimit,
+    ScreenshotFailed,
     OperationFailed,
 }
 
@@ -116,6 +118,19 @@ pub(crate) struct BrowserSnapshotResult {
     pub completeness: BrowserPageCompleteness,
     pub warnings: Vec<BrowserPageWarning>,
     pub content_trust: BrowserContentTrust,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BrowserScreenshotResult {
+    pub source_url: String,
+    pub title: String,
+    pub captured_at: String,
+    pub http_status: Option<u16>,
+    pub completeness: BrowserPageCompleteness,
+    pub warnings: Vec<BrowserPageWarning>,
+    pub mime_type: String,
+    pub png_base64: String,
 }
 
 #[derive(Clone)]
@@ -307,6 +322,14 @@ impl BrowserRuntime {
     ) -> Result<BrowserSnapshotResult, BrowserError> {
         validate_uuid(profile_id)?;
         self.request_page_result("snapshot", json!({ "profileId": profile_id }))
+    }
+
+    pub(crate) fn capture_profile_screenshot(
+        &self,
+        profile_id: &str,
+    ) -> Result<BrowserScreenshotResult, BrowserError> {
+        validate_uuid(profile_id)?;
+        self.request_page_result("capture", json!({ "profileId": profile_id }))
     }
 
     fn request_page_result<T: for<'de> Deserialize<'de>>(
@@ -566,6 +589,11 @@ impl SidecarClient {
                 "invalid_profile_reference" => BrowserError::InvalidProfileReference,
                 "invalid_url" => BrowserError::InvalidUrl,
                 "profile_not_running" => BrowserError::ProfileNotRunning,
+                "unsupported_source" => BrowserError::InvalidUrl,
+                "screenshot_viewport_unsupported" | "screenshot_too_large" => {
+                    BrowserError::ScreenshotLimit
+                }
+                "screenshot_failed" => BrowserError::ScreenshotFailed,
                 "profile_identity_conflict" => BrowserError::OperationFailed,
                 _ => BrowserError::Protocol,
             });
@@ -936,7 +964,7 @@ done
 
     #[cfg(unix)]
     #[test]
-    fn browser_runtime_parses_typed_navigation_read_and_snapshot_results() {
+    fn browser_runtime_parses_typed_navigation_read_snapshot_and_screenshot_results() {
         use std::os::unix::fs::PermissionsExt;
 
         const PROFILE_ID: &str = "11111111-1111-4111-8111-111111111111";
@@ -949,7 +977,8 @@ while IFS= read -r line; do
     2) echo '{"id":2,"version":1,"result":{"requestedUrl":"https://www.facebook.com/groups/123","sourceUrl":"https://www.facebook.com/groups/123","title":"Fixture","capturedAt":"2026-12-11T00:00:00.000Z","httpStatus":200,"completeness":"complete","warnings":[],"contentTrust":"untrusted"}}' ;;
     3) echo '{"id":3,"version":1,"result":{"sourceUrl":"https://www.facebook.com/groups/123","title":"Fixture","capturedAt":"2026-12-11T00:00:01.000Z","httpStatus":200,"visibleText":"fixture text","completeness":"complete","warnings":[],"contentTrust":"untrusted"}}' ;;
     4) echo '{"id":4,"version":1,"result":{"sourceUrl":"https://www.facebook.com/groups/123","title":"Fixture","capturedAt":"2026-12-11T00:00:02.000Z","httpStatus":200,"ariaSnapshot":"- heading Fixture","completeness":"complete","warnings":[],"contentTrust":"untrusted"}}' ;;
-    5) echo '{"id":5,"version":1,"result":{"state":"closed"}}'; break ;;
+    5) echo '{"id":5,"version":1,"result":{"sourceUrl":"https://www.facebook.com/groups/123","title":"Fixture","capturedAt":"2026-12-11T00:00:03.000Z","httpStatus":200,"completeness":"complete","warnings":[],"mimeType":"image/png","pngBase64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhp8AAAAASUVORK5CYII="}}' ;;
+    6) echo '{"id":6,"version":1,"result":{"state":"closed"}}'; break ;;
   esac
   count=$((count + 1))
 done
@@ -981,6 +1010,9 @@ done
         let snapshot = runtime
             .snapshot_profile_page(PROFILE_ID)
             .expect("deserialize accessibility result");
+        let screenshot = runtime
+            .capture_profile_screenshot(PROFILE_ID)
+            .expect("deserialize screenshot result");
 
         assert_eq!(navigation.title, "Fixture");
         assert_eq!(
@@ -990,6 +1022,8 @@ done
         assert_eq!(read.visible_text, "fixture text");
         assert_eq!(read.content_trust, super::BrowserContentTrust::Untrusted);
         assert_eq!(snapshot.aria_snapshot, "- heading Fixture");
+        assert_eq!(screenshot.mime_type, "image/png");
+        assert!(screenshot.png_base64.starts_with("iVBORw0KGgo"));
         assert_eq!(
             serde_json::from_value::<super::BrowserPageWarning>(json!("response_too_large"))
                 .expect("deserialize oversized response warning"),

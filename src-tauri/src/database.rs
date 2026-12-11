@@ -157,7 +157,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let database = Database::open(&path).await.expect("open fresh database");
             let info = database.info().await.expect("read database info");
-            assert_eq!(info.schema_version, 12);
+            assert_eq!(info.schema_version, 13);
             assert_eq!(info.path, path.to_string_lossy());
             assert_eq!(info.journal_mode.to_ascii_lowercase(), "wal");
             assert_eq!(database.pool.options().get_max_connections(), 1);
@@ -177,6 +177,65 @@ mod tests {
                 .await
                 .expect("read foreign-key pragma");
             assert_eq!(foreign_keys, 1);
+        });
+    }
+
+    #[test]
+    fn fresh_database_creates_profile_owned_evidence_and_cleanup_queue() {
+        let temp = TempDirectory::new("profile-evidence");
+
+        tauri::async_runtime::block_on(async {
+            let database = Database::open(temp.path().join("workspace.sqlite3"))
+                .await
+                .expect("open fresh database");
+            let info = database.info().await.expect("read current schema version");
+            assert_eq!(info.schema_version, 13);
+
+            let tables: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM sqlite_master WHERE type = 'table' \
+                 AND name IN ('artifacts', 'artifact_cleanup_queue') ORDER BY name",
+            )
+            .fetch_all(database.pool())
+            .await
+            .expect("list evidence tables");
+            assert_eq!(tables, ["artifact_cleanup_queue", "artifacts"]);
+
+            let artifact_columns: Vec<String> = sqlx::query("PRAGMA table_info(artifacts)")
+                .fetch_all(database.pool())
+                .await
+                .expect("inspect artifact columns")
+                .into_iter()
+                .map(|row| row.get("name"))
+                .collect();
+            assert_eq!(
+                artifact_columns,
+                [
+                    "id",
+                    "workspace_id",
+                    "profile_id",
+                    "relative_path",
+                    "mime_type",
+                    "byte_size",
+                    "sha256",
+                    "source_url",
+                    "title",
+                    "http_status",
+                    "completeness",
+                    "captured_at",
+                    "expires_at"
+                ]
+            );
+
+            let foreign_key_columns: Vec<String> =
+                sqlx::query("PRAGMA foreign_key_list(artifacts)")
+                    .fetch_all(database.pool())
+                    .await
+                    .expect("inspect artifact foreign keys")
+                    .into_iter()
+                    .filter(|row| row.get::<String, _>("table") == "profiles")
+                    .map(|row| row.get("from"))
+                    .collect();
+            assert_eq!(foreign_key_columns, ["workspace_id", "profile_id"]);
         });
     }
 
@@ -209,7 +268,7 @@ mod tests {
                 .await
                 .expect("open fresh database");
             let info = database.info().await.expect("read current schema version");
-            assert_eq!(info.schema_version, 12);
+            assert_eq!(info.schema_version, 13);
 
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -247,7 +306,7 @@ mod tests {
                 .await
                 .expect("open fresh database");
             let info = database.info().await.expect("read current schema version");
-            assert_eq!(info.schema_version, 12);
+            assert_eq!(info.schema_version, 13);
 
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -351,7 +410,7 @@ mod tests {
                     .await
                     .expect("read upgraded schema version")
                     .schema_version,
-                12
+                13
             );
             let retained: (String, String, i64) =
                 sqlx::query_as("SELECT name, host, port FROM network_configs WHERE id = ?1")
@@ -453,7 +512,7 @@ mod tests {
                 .expect("upgrade version-nine DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                12
+                13
             );
             let retained: (String, String) =
                 sqlx::query_as("SELECT name, workspace_id FROM profiles WHERE id = ?1")
@@ -551,7 +610,7 @@ mod tests {
                 .expect("upgrade version-eight DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                12
+                13
             );
             let health_check: (String, String, String) = sqlx::query_as(
                 "SELECT health, checked_at, source FROM social_account_health_checks \
@@ -746,7 +805,7 @@ mod tests {
 
             let upgraded = Database::open(&path).await.expect("upgrade fixture");
             let info = upgraded.info().await.expect("read upgraded database info");
-            assert_eq!(info.schema_version, 12);
+            assert_eq!(info.schema_version, 13);
 
             let row = sqlx::query(
                 "SELECT value_json, created_at, updated_at \
@@ -801,7 +860,7 @@ mod tests {
                 .expect("upgrade version-three DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                12
+                13
             );
             let retained_name: String =
                 sqlx::query_scalar("SELECT name FROM workspaces WHERE id = ?1")
@@ -872,7 +931,7 @@ mod tests {
                 .expect("upgrade version-four DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                12
+                13
             );
             let retained_profile: (String, String) =
                 sqlx::query_as("SELECT name, storage_key FROM profiles WHERE id = ?1")

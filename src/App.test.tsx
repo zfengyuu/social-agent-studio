@@ -274,6 +274,7 @@ describe("application route shell", () => {
         case "list_social_accounts":
         case "list_social_identities":
         case "list_identity_targets":
+        case "list_profile_evidence":
           return [] as never;
         case "list_profile_incidents":
           return [
@@ -371,6 +372,7 @@ describe("application route shell", () => {
           "list_social_identities",
           "list_identity_targets",
           "list_profile_session_history",
+          "list_profile_evidence",
         ].includes(command)
       )
         return [] as never;
@@ -428,6 +430,7 @@ describe("application route shell", () => {
           "list_social_identities",
           "list_identity_targets",
           "list_profile_session_history",
+          "list_profile_evidence",
         ].includes(command)
       )
         return [] as never;
