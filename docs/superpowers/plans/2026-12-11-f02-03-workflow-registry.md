@@ -60,4 +60,4 @@
 - [x] UI red-green cycle complete (including stale selected-workspace Retry recovery).
 - [x] Full verification and native build complete.
 - [x] Independent review complete and findings resolved.
-- [ ] Feature evidence and generated roadmap updated; accepted commit synced to `main`.
+- [x] Feature evidence and generated roadmap updated; accepted commit `0548024` synced to `main`.
