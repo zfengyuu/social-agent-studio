@@ -1,7 +1,7 @@
 use crate::{
-    action_approvals::ActionApprovalError, activity::ActivityError, browser::BrowserError,
-    database::DatabaseError, extensions::ExtensionError, job_queue::JobQueueError,
-    network_configs::NetworkConfigError, organization::OrganizationError,
+    action_approvals::ActionApprovalError, activity::ActivityError, ai_provider::ProviderError,
+    browser::BrowserError, database::DatabaseError, extensions::ExtensionError,
+    job_queue::JobQueueError, network_configs::NetworkConfigError, organization::OrganizationError,
     profile_details::ProfileDetailError, profile_leases::ProfileLeaseError, profiles::ProfileError,
     schedules::ScheduleError, secrets::SecretError, social_accounts::SocialAccountError,
     social_identity_targets::SocialIdentityError, workflow_registry::WorkflowError,
@@ -1143,6 +1143,48 @@ impl From<SecretError> for AppError {
             SecretError::RemoveFailed => Self::new(
                 "provider_key_remove_failed",
                 "The provider key could not be removed from Keychain.",
+                true,
+            ),
+        }
+    }
+}
+
+impl From<ProviderError> for AppError {
+    fn from(error: ProviderError) -> Self {
+        match error {
+            ProviderError::Secret(secret_error) => Self::from(secret_error),
+            ProviderError::Database => Self::database_unavailable(),
+            ProviderError::InvalidWorkspaceId => Self::new(
+                "invalid_provider_workspace",
+                "The requested workspace reference is invalid.",
+                false,
+            ),
+            ProviderError::NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before configuring an AI provider.",
+                false,
+            ),
+            ProviderError::WorkspaceChanged => Self::new(
+                "workspace_changed",
+                "The selected workspace changed. Reload integrations and retry.",
+                true,
+            ),
+            ProviderError::InvalidProvider => Self::new(
+                "invalid_ai_provider",
+                "Choose a supported AI provider.",
+                false,
+            ),
+            ProviderError::InvalidModel => {
+                Self::new("invalid_ai_model", "Choose a supported AI model.", false)
+            }
+            ProviderError::NotConfigured => Self::new(
+                "ai_provider_not_configured",
+                "Save an AI provider and model before testing the connection.",
+                false,
+            ),
+            ProviderError::ClientUnavailable => Self::new(
+                "ai_provider_test_unavailable",
+                "The AI provider connection test could not be initialized.",
                 true,
             ),
         }

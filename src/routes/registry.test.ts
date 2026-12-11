@@ -88,6 +88,15 @@ describe("typed route registry", () => {
     });
   });
 
+  it("marks provider configuration as implemented on the integrations route", async () => {
+    const { routeRegistry } = await loadRegistry();
+
+    expect(routeRegistry.find((route) => route.path === "/integrations")).toMatchObject({
+      featureIds: ["F03-01", "F05-06"],
+      implemented: true,
+    });
+  });
+
   it("marks the read-only job queue as implemented", async () => {
     const { routeRegistry } = await loadRegistry();
 

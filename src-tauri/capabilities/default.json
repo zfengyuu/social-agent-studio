@@ -91,6 +91,11 @@
     "allow-get-ai-provider-key-status",
     "allow-save-ai-provider-key",
     "allow-remove-ai-provider-key",
+    "allow-list-ai-models",
+    "allow-get-ai-provider-configuration",
+    "allow-configure-ai-provider",
+    "allow-list-ai-provider-usage",
+    "allow-test-ai-provider",
     "allow-get-diagnostics",
     "allow-retry-database"
   ]

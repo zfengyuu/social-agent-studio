@@ -241,10 +241,12 @@ impl SecretVault {
     pub(crate) async fn resolve_ai_provider_key(
         &self,
         database: &Database,
+        expected_workspace_id: &str,
     ) -> Result<Zeroizing<Vec<u8>>, SecretError> {
-        let Some((_workspace_id, reference)) = selected_secret_reference(database).await? else {
+        let Some((workspace_id, reference)) = selected_secret_reference(database).await? else {
             return Err(SecretError::NoWorkspaceSelected);
         };
+        ensure_workspace_matches(expected_workspace_id, &workspace_id)?;
         let reference = reference.ok_or(SecretError::NoSavedKey)?;
         let backend = Arc::clone(&self.backend);
         tauri::async_runtime::spawn_blocking(move || backend.read(&reference))
@@ -636,7 +638,7 @@ mod tests {
             assert!(!reference_json.contains(CANARY));
 
             let resolved = vault
-                .resolve_ai_provider_key(&database)
+                .resolve_ai_provider_key(&database, &selected_workspace_id(&database).await)
                 .await
                 .expect("resolve internally");
             assert_eq!(resolved.as_slice(), CANARY.as_bytes());
@@ -743,7 +745,12 @@ mod tests {
                     .state,
                 SecretState::Missing
             );
-            assert!(vault.resolve_ai_provider_key(&database).await.is_err());
+            assert!(
+                vault
+                    .resolve_ai_provider_key(&database, &workspace_a.id)
+                    .await
+                    .is_err()
+            );
             crate::workspace::select_workspace(&database, &workspace_b.id)
                 .await
                 .expect("select B");
@@ -763,7 +770,7 @@ mod tests {
             );
             assert_eq!(
                 vault
-                    .resolve_ai_provider_key(&reopened)
+                    .resolve_ai_provider_key(&reopened, &workspace_b.id)
                     .await
                     .expect("B secret")
                     .as_slice(),

@@ -20,6 +20,7 @@ type SecretStatus = {
 
 type Props = {
   workspaceId: string | null;
+  onStatusChange?: (status: SecretState) => void;
 };
 
 const STATUS_LABELS: Record<SecretState, string> = {
@@ -42,7 +43,7 @@ function parseStatus(value: unknown): SecretStatus | null {
   return null;
 }
 
-export default function SecretSettingsPanel({ workspaceId }: Props) {
+export default function SecretSettingsPanel({ workspaceId, onStatusChange }: Props) {
   const [status, setStatus] = useState<SecretState | null>(null);
   const apiKeyInput = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(Boolean(workspaceId));
@@ -60,6 +61,7 @@ export default function SecretSettingsPanel({ workspaceId }: Props) {
 
     if (!workspaceId) {
       setLoading(false);
+      onStatusChange?.("missing");
       return () => {
         active = false;
       };
@@ -70,12 +72,15 @@ export default function SecretSettingsPanel({ workspaceId }: Props) {
       .then((response) => {
         if (!active) return;
         const parsed = parseStatus(response);
-        setStatus(parsed?.state ?? "unavailable");
+        const nextStatus = parsed?.state ?? "unavailable";
+        setStatus(nextStatus);
+        onStatusChange?.(nextStatus);
         if (!parsed) setError("Keychain status could not be confirmed.");
       })
       .catch(() => {
         if (active) {
           setStatus("unavailable");
+          onStatusChange?.("unavailable");
           setError("Keychain status could not be confirmed.");
         }
       })
@@ -86,7 +91,7 @@ export default function SecretSettingsPanel({ workspaceId }: Props) {
     return () => {
       active = false;
     };
-  }, [workspaceId]);
+  }, [workspaceId, onStatusChange]);
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -109,6 +114,7 @@ export default function SecretSettingsPanel({ workspaceId }: Props) {
         return;
       }
       setStatus(parsed.state);
+      onStatusChange?.(parsed.state);
       setNotice("Provider key saved in macOS Keychain.");
     } catch {
       setError("The key could not be saved. Check Keychain status and retry.");
@@ -131,6 +137,7 @@ export default function SecretSettingsPanel({ workspaceId }: Props) {
         return;
       }
       setStatus(parsed.state);
+      onStatusChange?.(parsed.state);
       setNotice("Provider key removed from macOS Keychain.");
     } catch {
       setError("Keychain removal could not be confirmed. Check status and retry.");

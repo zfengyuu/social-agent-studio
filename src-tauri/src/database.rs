@@ -163,7 +163,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let database = Database::open(&path).await.expect("open fresh database");
             let info = database.info().await.expect("read database info");
-            assert_eq!(info.schema_version, 19);
+            assert_eq!(info.schema_version, 20);
             assert_eq!(info.path, path.to_string_lossy());
             assert_eq!(info.journal_mode.to_ascii_lowercase(), "wal");
             assert_eq!(database.pool.options().get_max_connections(), 1);
@@ -195,7 +195,7 @@ mod tests {
                 .expect("open fresh database");
             let info = database.info().await.expect("read schema version");
             assert_eq!(
-                info.schema_version, 19,
+                info.schema_version, 20,
                 "schema includes scheduled reads, activity logs and local recordings"
             );
 
@@ -219,8 +219,8 @@ mod tests {
                 .expect("open fresh database");
             let info = database.info().await.expect("read schema version");
             assert_eq!(
-                info.schema_version, 19,
-                "migration 19 adds local workflow recordings"
+                info.schema_version, 20,
+                "migration 20 follows the local workflow recorder with AI provider storage"
             );
 
             let tables: Vec<String> = sqlx::query_scalar(
@@ -251,6 +251,95 @@ mod tests {
                         | "secret"
                 )));
             }
+        });
+    }
+
+    #[test]
+    fn fresh_database_creates_scoped_ai_provider_schema_and_curated_model() {
+        let temp = TempDirectory::new("ai-provider-schema");
+        tauri::async_runtime::block_on(async {
+            let database = Database::open(temp.path().join("workspace.sqlite3"))
+                .await
+                .expect("open fresh database");
+            let info = database.info().await.expect("read schema version");
+            assert_eq!(info.schema_version, 20);
+
+            let tables: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM sqlite_master WHERE type = 'table' \
+                 AND name IN ('ai_providers', 'ai_models', 'ai_usage') ORDER BY name",
+            )
+            .fetch_all(database.pool())
+            .await
+            .expect("list AI provider tables");
+            assert_eq!(tables, ["ai_models", "ai_providers", "ai_usage"]);
+
+            let model = sqlx::query_as::<_, (String, String, i64)>(
+                "SELECT provider_key, model_id, max_output_tokens FROM ai_models \
+                 WHERE model_id = 'gpt-5.4-mini'",
+            )
+            .fetch_one(database.pool())
+            .await
+            .expect("read curated model");
+            assert_eq!(model, ("openai".to_owned(), "gpt-5.4-mini".to_owned(), 16));
+
+            let provider_columns: Vec<String> =
+                sqlx::query_scalar("SELECT name FROM pragma_table_info('ai_providers')")
+                    .fetch_all(database.pool())
+                    .await
+                    .expect("read provider columns");
+            assert!(provider_columns.contains(&"workspace_id".to_owned()));
+            assert!(!provider_columns.contains(&"secret_ref".to_owned()));
+        });
+    }
+
+    #[test]
+    fn version_nineteen_upgrade_adds_ai_provider_schema_and_preserves_existing_workspace() {
+        let temp = TempDirectory::new("v19-ai-provider-upgrade");
+        let path = temp.path().join("workspace.sqlite3");
+        const WORKSPACE_ID: &str = "a5ca6f3a-32bc-4a93-9b88-1e5a53304431";
+        const CREATED_AT: &str = "2026-12-12T00:00:00.000Z";
+
+        tauri::async_runtime::block_on(async {
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(&path)
+                        .create_if_missing(true)
+                        .foreign_keys(true)
+                        .journal_mode(SqliteJournalMode::Wal),
+                )
+                .await
+                .expect("create v19 database");
+            MIGRATOR
+                .run_to(19, &pool)
+                .await
+                .expect("apply migrations through v19");
+            sqlx::query(
+                "INSERT INTO workspaces (id, name, timezone, created_at, updated_at) \
+                 VALUES (?1, 'Retained workspace', 'UTC', ?2, ?2)",
+            )
+            .bind(WORKSPACE_ID)
+            .bind(CREATED_AT)
+            .execute(&pool)
+            .await
+            .expect("insert v19 workspace");
+            pool.close().await;
+
+            let upgraded = Database::open(&path).await.expect("upgrade v19 to v20");
+            assert_eq!(upgraded.info().await.unwrap().schema_version, 20);
+            let model_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ai_models")
+                .fetch_one(upgraded.pool())
+                .await
+                .unwrap();
+            assert_eq!(model_count, 1);
+            let workspace_name: String =
+                sqlx::query_scalar("SELECT name FROM workspaces WHERE id = ?1")
+                    .bind(WORKSPACE_ID)
+                    .fetch_one(upgraded.pool())
+                    .await
+                    .expect("read retained v19 workspace");
+            assert_eq!(workspace_name, "Retained workspace");
         });
     }
 
@@ -288,14 +377,14 @@ mod tests {
             .expect("insert v18 workspace");
             pool.close().await;
 
-            let upgraded = Database::open(&path).await.expect("upgrade v18 to v19");
+            let upgraded = Database::open(&path).await.expect("upgrade v18 to v20");
             assert_eq!(
                 upgraded
                     .info()
                     .await
                     .expect("read upgraded schema")
                     .schema_version,
-                19
+                20
             );
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -465,7 +554,7 @@ mod tests {
                     .await
                     .expect("read upgraded version")
                     .schema_version,
-                19
+                20
             );
             let queue_rows: i64 = sqlx::query_scalar(
                 "SELECT (SELECT COUNT(*) FROM job_batches WHERE id = ?1) \
@@ -518,7 +607,7 @@ mod tests {
                 .expect("open fresh database");
             let info = database.info().await.expect("read schema version");
             assert_eq!(
-                info.schema_version, 19,
+                info.schema_version, 20,
                 "schema includes action approvals, scheduled reads and local recordings"
             );
             let tables: Vec<String> = sqlx::query_scalar(
@@ -586,7 +675,7 @@ mod tests {
                     .await
                     .expect("read schema version")
                     .schema_version,
-                19
+                20
             );
             let retained: String = sqlx::query_scalar("SELECT name FROM profiles WHERE id = ?1")
                 .bind(PROFILE_ID)
@@ -720,7 +809,7 @@ mod tests {
                     .await
                     .expect("read schema version")
                     .schema_version,
-                19
+                20
             );
             let retained: (String, String, String, String) = sqlx::query_as(
                 "SELECT profiles.name, social_identities.display_name, social_targets.canonical_url, \
@@ -847,7 +936,7 @@ mod tests {
                     .await
                     .expect("read schema version")
                     .schema_version,
-                19
+                20
             );
             let profile_name: String =
                 sqlx::query_scalar("SELECT name FROM profiles WHERE id = ?1 AND workspace_id = ?2")
@@ -879,7 +968,7 @@ mod tests {
                 .await
                 .expect("open fresh database");
             let info = database.info().await.expect("read current schema version");
-            assert_eq!(info.schema_version, 19);
+            assert_eq!(info.schema_version, 20);
 
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -1004,7 +1093,7 @@ mod tests {
                 .await
                 .expect("open fresh database");
             let info = database.info().await.expect("read current schema version");
-            assert_eq!(info.schema_version, 19);
+            assert_eq!(info.schema_version, 20);
 
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -1042,7 +1131,7 @@ mod tests {
                 .await
                 .expect("open fresh database");
             let info = database.info().await.expect("read current schema version");
-            assert_eq!(info.schema_version, 19);
+            assert_eq!(info.schema_version, 20);
 
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -1146,7 +1235,7 @@ mod tests {
                     .await
                     .expect("read upgraded schema version")
                     .schema_version,
-                19
+                20
             );
             let retained: (String, String, i64) =
                 sqlx::query_as("SELECT name, host, port FROM network_configs WHERE id = ?1")
@@ -1248,7 +1337,7 @@ mod tests {
                 .expect("upgrade version-nine DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                19
+                20
             );
             let retained: (String, String) =
                 sqlx::query_as("SELECT name, workspace_id FROM profiles WHERE id = ?1")
@@ -1346,7 +1435,7 @@ mod tests {
                 .expect("upgrade version-eight DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                19
+                20
             );
             let health_check: (String, String, String) = sqlx::query_as(
                 "SELECT health, checked_at, source FROM social_account_health_checks \
@@ -1541,7 +1630,7 @@ mod tests {
 
             let upgraded = Database::open(&path).await.expect("upgrade fixture");
             let info = upgraded.info().await.expect("read upgraded database info");
-            assert_eq!(info.schema_version, 19);
+            assert_eq!(info.schema_version, 20);
 
             let row = sqlx::query(
                 "SELECT value_json, created_at, updated_at \
@@ -1596,7 +1685,7 @@ mod tests {
                 .expect("upgrade version-three DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                19
+                20
             );
             let retained_name: String =
                 sqlx::query_scalar("SELECT name FROM workspaces WHERE id = ?1")
@@ -1667,7 +1756,7 @@ mod tests {
                 .expect("upgrade version-four DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                19
+                20
             );
             let retained_profile: (String, String) =
                 sqlx::query_as("SELECT name, storage_key FROM profiles WHERE id = ?1")

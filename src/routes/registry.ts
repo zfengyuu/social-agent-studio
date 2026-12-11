@@ -190,7 +190,7 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Integrations",
     group: "System",
     featureIds: ["F03-01", "F05-06"],
-    implemented: false,
+    implemented: true,
     navigation: true,
   },
   {

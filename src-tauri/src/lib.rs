@@ -1,5 +1,6 @@
 mod action_approvals;
 mod activity;
+mod ai_provider;
 mod browser;
 pub mod database;
 mod diagnostics;
@@ -1602,6 +1603,64 @@ async fn remove_ai_provider_key(
         .map_err(errors::AppError::from)
 }
 
+#[tauri::command(rename_all = "camelCase")]
+async fn list_ai_models(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+) -> Result<Vec<ai_provider::ProviderModel>, errors::AppError> {
+    let database = state.database().await?;
+    ai_provider::list_models(&database, &workspace_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn get_ai_provider_configuration(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+) -> Result<Option<ai_provider::ProviderConfiguration>, errors::AppError> {
+    let database = state.database().await?;
+    ai_provider::get_configuration(&database, &workspace_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn configure_ai_provider(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    provider_key: String,
+    model_id: String,
+) -> Result<ai_provider::ProviderConfiguration, errors::AppError> {
+    let database = state.database().await?;
+    ai_provider::configure_provider(&database, &workspace_id, &provider_key, &model_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn list_ai_provider_usage(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+) -> Result<Vec<ai_provider::ProviderUsage>, errors::AppError> {
+    let database = state.database().await?;
+    ai_provider::list_usage(&database, &workspace_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn test_ai_provider(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    vault: tauri::State<'_, secrets::SecretVault>,
+    workspace_id: String,
+) -> Result<ai_provider::ProviderTestResult, errors::AppError> {
+    let database = state.database().await?;
+    ai_provider::test_connection(&database, &vault, &workspace_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
 #[tauri::command]
 async fn get_diagnostics(
     state: tauri::State<'_, diagnostics::DatabaseState>,
@@ -1720,6 +1779,11 @@ pub fn run() {
             get_ai_provider_key_status,
             save_ai_provider_key,
             remove_ai_provider_key,
+            list_ai_models,
+            get_ai_provider_configuration,
+            configure_ai_provider,
+            list_ai_provider_usage,
+            test_ai_provider,
             get_diagnostics,
             retry_database
         ])

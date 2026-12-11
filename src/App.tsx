@@ -18,6 +18,7 @@ import JobQueuePage from "@/features/jobs/JobQueuePage";
 import ActionApprovalsPage from "@/features/approvals/ActionApprovalsPage";
 import ActivityPage from "@/features/activity/ActivityPage";
 import WorkflowRecorderPage from "@/features/automation/WorkflowRecorderPage";
+import IntegrationsPage from "@/features/integrations/IntegrationsPage";
 import {
   resolveRoute,
   routePathFromLocation,
@@ -116,6 +117,10 @@ function RouteContent({ route, path }: { route: RouteDefinition | undefined; pat
 
   if (route.path === "/activity") {
     return <ActivityPage />;
+  }
+
+  if (route.path === "/integrations") {
+    return <IntegrationsPage />;
   }
 
   return <RoutePlaceholder route={route} />;
