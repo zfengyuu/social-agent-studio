@@ -15,6 +15,7 @@ use std::{
 use tauri::Manager;
 #[cfg(not(debug_assertions))]
 use tauri::path::BaseDirectory;
+use url::Url;
 use uuid::Uuid;
 
 const PROTOCOL_VERSION: u32 = 1;
@@ -31,7 +32,12 @@ pub(crate) enum BrowserStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BrowserError {
     InvalidProfileReference,
+    InvalidUrl,
     ProfileArchived,
+    ProfileNotRunning,
+    ProfileBusy,
+    ProfileNotOwned,
+    WorkerInputBlocked,
     UnsafeDirectory,
     DirectoryUnavailable,
     RuntimeUnavailable,
@@ -40,6 +46,76 @@ pub(crate) enum BrowserError {
     TimedOut,
     LaunchFailed,
     OperationFailed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BrowserPageCompleteness {
+    Complete,
+    Partial,
+    Empty,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BrowserContentTrust {
+    Untrusted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BrowserPageWarning {
+    UnsupportedRedirect,
+    UnsupportedSource,
+    RedirectLimit,
+    NavigationTimeout,
+    NavigationFailed,
+    ResponseTooLarge,
+    HttpErrorStatus,
+    BodyMissing,
+    BodyUnavailable,
+    TextTruncated,
+    SnapshotUnavailable,
+    SnapshotTruncated,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BrowserNavigationResult {
+    pub requested_url: String,
+    pub source_url: String,
+    pub title: String,
+    pub captured_at: String,
+    pub http_status: Option<u16>,
+    pub completeness: BrowserPageCompleteness,
+    pub warnings: Vec<BrowserPageWarning>,
+    pub content_trust: BrowserContentTrust,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BrowserReadResult {
+    pub source_url: String,
+    pub title: String,
+    pub captured_at: String,
+    pub http_status: Option<u16>,
+    pub visible_text: String,
+    pub completeness: BrowserPageCompleteness,
+    pub warnings: Vec<BrowserPageWarning>,
+    pub content_trust: BrowserContentTrust,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BrowserSnapshotResult {
+    pub source_url: String,
+    pub title: String,
+    pub captured_at: String,
+    pub http_status: Option<u16>,
+    pub aria_snapshot: String,
+    pub completeness: BrowserPageCompleteness,
+    pub warnings: Vec<BrowserPageWarning>,
+    pub content_trust: BrowserContentTrust,
 }
 
 #[derive(Clone)]
@@ -74,13 +150,8 @@ struct SidecarClient {
 struct RpcResponse {
     id: Option<u64>,
     version: Option<u32>,
-    result: Option<RpcResult>,
+    result: Option<Value>,
     error: Option<RpcFailure>,
-}
-
-#[derive(Debug, Deserialize)]
-struct RpcResult {
-    state: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -212,6 +283,44 @@ impl BrowserRuntime {
         Ok(status)
     }
 
+    pub(crate) fn navigate_profile_page(
+        &self,
+        profile_id: &str,
+        url: &str,
+    ) -> Result<BrowserNavigationResult, BrowserError> {
+        validate_uuid(profile_id)?;
+        let url = validate_read_url(url)?.to_string();
+        self.request_page_result("navigate", json!({ "profileId": profile_id, "url": url }))
+    }
+
+    pub(crate) fn read_profile_page(
+        &self,
+        profile_id: &str,
+    ) -> Result<BrowserReadResult, BrowserError> {
+        validate_uuid(profile_id)?;
+        self.request_page_result("read", json!({ "profileId": profile_id }))
+    }
+
+    pub(crate) fn snapshot_profile_page(
+        &self,
+        profile_id: &str,
+    ) -> Result<BrowserSnapshotResult, BrowserError> {
+        validate_uuid(profile_id)?;
+        self.request_page_result("snapshot", json!({ "profileId": profile_id }))
+    }
+
+    fn request_page_result<T: for<'de> Deserialize<'de>>(
+        &self,
+        method: &str,
+        params: Value,
+    ) -> Result<T, BrowserError> {
+        let response = self.request_value(None, None, method, params, false)?;
+        let Some(response) = response else {
+            return Err(BrowserError::ProfileNotRunning);
+        };
+        serde_json::from_value(response).map_err(|_| BrowserError::Protocol)
+    }
+
     fn request(
         &self,
         profile_root: Option<&Path>,
@@ -220,13 +329,38 @@ impl BrowserRuntime {
         params: Value,
         start_if_missing: bool,
     ) -> Result<BrowserStatus, BrowserError> {
+        let response = self.request_value(
+            profile_root,
+            extension_root,
+            method,
+            params,
+            start_if_missing,
+        )?;
+        let Some(response) = response else {
+            return Ok(BrowserStatus::Closed);
+        };
+        match response.get("state").and_then(Value::as_str) {
+            Some("closed") => Ok(BrowserStatus::Closed),
+            Some("running") => Ok(BrowserStatus::Running),
+            _ => Err(BrowserError::Protocol),
+        }
+    }
+
+    fn request_value(
+        &self,
+        profile_root: Option<&Path>,
+        extension_root: Option<&Path>,
+        method: &str,
+        params: Value,
+        start_if_missing: bool,
+    ) -> Result<Option<Value>, BrowserError> {
         let mut guard = self
             .0
             .client
             .lock()
             .map_err(|_| BrowserError::OperationFailed)?;
         if guard.is_none() && !start_if_missing {
-            return Ok(BrowserStatus::Closed);
+            return Ok(None);
         }
         if guard.is_none() {
             let paths = self
@@ -249,7 +383,7 @@ impl BrowserRuntime {
         {
             return Err(BrowserError::DirectoryUnavailable);
         }
-        client.request(method, params)
+        client.request_value(method, params).map(Some)
     }
 }
 
@@ -362,6 +496,7 @@ impl SidecarClient {
         })
     }
 
+    #[cfg(test)]
     fn request(&mut self, method: &str, params: Value) -> Result<BrowserStatus, BrowserError> {
         self.request_with_timeout(method, params, REQUEST_TIMEOUT)
     }
@@ -372,6 +507,24 @@ impl SidecarClient {
         params: Value,
         timeout: Duration,
     ) -> Result<BrowserStatus, BrowserError> {
+        let result = self.request_value_with_timeout(method, params, timeout)?;
+        match result.get("state").and_then(Value::as_str) {
+            Some("closed") => Ok(BrowserStatus::Closed),
+            Some("running") => Ok(BrowserStatus::Running),
+            _ => Err(BrowserError::Protocol),
+        }
+    }
+
+    fn request_value(&mut self, method: &str, params: Value) -> Result<Value, BrowserError> {
+        self.request_value_with_timeout(method, params, REQUEST_TIMEOUT)
+    }
+
+    fn request_value_with_timeout(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, BrowserError> {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
         let request = json!({
@@ -411,19 +564,13 @@ impl SidecarClient {
                 "browser_launch_failed" => BrowserError::LaunchFailed,
                 "browser_operation_failed" => BrowserError::OperationFailed,
                 "invalid_profile_reference" => BrowserError::InvalidProfileReference,
+                "invalid_url" => BrowserError::InvalidUrl,
+                "profile_not_running" => BrowserError::ProfileNotRunning,
                 "profile_identity_conflict" => BrowserError::OperationFailed,
                 _ => BrowserError::Protocol,
             });
         }
-        match response
-            .result
-            .map(|result| result.state.as_str().to_owned())
-            .as_deref()
-        {
-            Some("closed") => Ok(BrowserStatus::Closed),
-            Some("running") => Ok(BrowserStatus::Running),
-            _ => Err(BrowserError::Protocol),
-        }
+        response.result.ok_or(BrowserError::Protocol)
     }
 
     fn shutdown(&mut self) {
@@ -466,6 +613,77 @@ fn read_responses(stdout: std::process::ChildStdout, sender: mpsc::Sender<Result
 
 fn discard_stderr(stderr: std::process::ChildStderr) {
     let _ = io::copy(&mut BufReader::new(stderr), &mut io::sink());
+}
+
+pub(crate) fn validate_read_access(
+    status: &crate::profile_leases::ProfileLeaseStatus,
+) -> Result<(), BrowserError> {
+    use crate::profile_leases::{BrowserSessionStatus, ControlMode};
+
+    if status.browser_status == BrowserSessionStatus::Busy {
+        return Err(BrowserError::ProfileBusy);
+    }
+    if status.browser_status != BrowserSessionStatus::Running {
+        return Err(BrowserError::ProfileNotRunning);
+    }
+    if status.owner_label.as_deref() != Some("This app") {
+        return Err(BrowserError::ProfileNotOwned);
+    }
+    if status.control_mode != Some(ControlMode::Worker) {
+        return Err(BrowserError::WorkerInputBlocked);
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_read_url(value: &str) -> Result<Url, BrowserError> {
+    const SUPPORTED_HOSTS: [&str; 14] = [
+        "facebook.com",
+        "fb.watch",
+        "instagram.com",
+        "tiktok.com",
+        "youtube.com",
+        "youtu.be",
+        "threads.net",
+        "x.com",
+        "twitter.com",
+        "reddit.com",
+        "redd.it",
+        "whatsapp.com",
+        "linkedin.com",
+        "wordpress.com",
+    ];
+
+    if value.len() > 2_048 || value.trim() != value || value.chars().any(char::is_control) {
+        return Err(BrowserError::InvalidUrl);
+    }
+    let parsed = Url::parse(value).map_err(|_| BrowserError::InvalidUrl)?;
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some_and(|port| port != 443)
+    {
+        return Err(BrowserError::InvalidUrl);
+    }
+    let Some(authority) = value
+        .split_once("://")
+        .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or_default())
+    else {
+        return Err(BrowserError::InvalidUrl);
+    };
+    if authority.contains('@') {
+        return Err(BrowserError::InvalidUrl);
+    }
+    let hostname = parsed
+        .host_str()
+        .ok_or(BrowserError::InvalidUrl)?
+        .to_ascii_lowercase();
+    if !SUPPORTED_HOSTS
+        .iter()
+        .any(|host| hostname == *host || hostname.ends_with(&format!(".{host}")))
+    {
+        return Err(BrowserError::InvalidUrl);
+    }
+    Ok(parsed)
 }
 
 fn validate_uuid(value: &str) -> Result<(), BrowserError> {
@@ -546,9 +764,11 @@ fn ensure_directory(path: &Path) -> Result<(), BrowserError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BrowserError, BrowserRuntime, BrowserStatus, RuntimePaths, SidecarClient, profile_directory,
+        BrowserError, BrowserRuntime, BrowserStatus, RuntimePaths, SidecarClient,
+        profile_directory, validate_read_access, validate_read_url,
     };
     use crate::network_proxy::{ProxyConfig, ProxyProtocol, ProxyRelay};
+    use crate::profile_leases::{BrowserSessionStatus, ControlMode, ProfileLeaseStatus};
     use serde_json::json;
     use std::{
         fs,
@@ -560,6 +780,86 @@ mod tests {
     };
 
     const STORAGE_KEY: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+    #[test]
+    fn browser_read_urls_require_supported_https_platform_origins_without_credentials() {
+        assert_eq!(
+            validate_read_url("https://www.facebook.com/groups/123")
+                .expect("supported platform host")
+                .as_str(),
+            "https://www.facebook.com/groups/123"
+        );
+        assert_eq!(
+            validate_read_url("https://reddit.com/r/studio")
+                .expect("supported platform host")
+                .as_str(),
+            "https://reddit.com/r/studio"
+        );
+        for value in [
+            "not a URL",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "http://facebook.com/",
+            "https://user:secret@facebook.com/",
+            "https://facebook.com.evil.invalid/",
+            "https://example.com/",
+            "https://127.0.0.1/",
+        ] {
+            assert!(
+                matches!(validate_read_url(value), Err(BrowserError::InvalidUrl)),
+                "unexpectedly accepted {value}"
+            );
+        }
+        assert!(matches!(
+            validate_read_url(&format!("https://facebook.com/{}", "x".repeat(2048))),
+            Err(BrowserError::InvalidUrl)
+        ));
+    }
+
+    #[test]
+    fn browser_read_tools_require_an_active_owned_running_worker_session() {
+        let owned_worker = ProfileLeaseStatus {
+            browser_status: BrowserSessionStatus::Running,
+            owner_label: Some("This app".to_owned()),
+            control_mode: Some(ControlMode::Worker),
+        };
+        assert_eq!(validate_read_access(&owned_worker), Ok(()));
+
+        let closed = ProfileLeaseStatus {
+            browser_status: BrowserSessionStatus::Closed,
+            owner_label: None,
+            control_mode: None,
+        };
+        assert_eq!(
+            validate_read_access(&closed),
+            Err(BrowserError::ProfileNotRunning)
+        );
+
+        let busy = ProfileLeaseStatus {
+            browser_status: BrowserSessionStatus::Busy,
+            owner_label: Some("Another app instance".to_owned()),
+            control_mode: Some(ControlMode::Worker),
+        };
+        assert_eq!(validate_read_access(&busy), Err(BrowserError::ProfileBusy));
+
+        for mode in [ControlMode::Paused, ControlMode::Manual] {
+            let status = ProfileLeaseStatus {
+                browser_status: BrowserSessionStatus::Running,
+                owner_label: Some("This app".to_owned()),
+                control_mode: Some(mode),
+            };
+            assert_eq!(
+                validate_read_access(&status),
+                Err(BrowserError::WorkerInputBlocked)
+            );
+        }
+
+        let runtime = BrowserRuntime::from_root(None);
+        assert_eq!(
+            runtime.read_profile_page("11111111-1111-4111-8111-111111111111"),
+            Err(BrowserError::ProfileNotRunning)
+        );
+    }
 
     struct TempDirectory(PathBuf);
 
@@ -610,7 +910,7 @@ mod tests {
         let fixture = if fail_launch {
             r##"#!/bin/sh
 while IFS= read -r line; do
-  printf '{"id":1,"version":1,"error":{"code":"browser_operation_failed"}}\n'
+  echo '{"id":1,"version":1,"error":{"code":"browser_operation_failed"}}'
   break
 done
 "##
@@ -620,7 +920,7 @@ count=1
 while IFS= read -r line; do
   state=closed
   if [ "$count" -eq 1 ]; then state=running; fi
-  printf '{"id":%s,"version":1,"result":{"state":"%s"}}\n' "$count" "$state"
+  echo "{\"id\":$count,\"version\":1,\"result\":{\"state\":\"$state\"}}"
   count=$((count + 1))
 done
 "##
@@ -632,6 +932,69 @@ done
         fs::write(root.join("sidecar/worker.mjs"), "fixture").expect("write worker placeholder");
         fs::write(sidecar_dir.join("index.mjs"), "fixture").expect("write Playwright placeholder");
         (BrowserRuntime::from_root(Some(&root)), profile_root)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn browser_runtime_parses_typed_navigation_read_and_snapshot_results() {
+        use std::os::unix::fs::PermissionsExt;
+
+        const PROFILE_ID: &str = "11111111-1111-4111-8111-111111111111";
+        const STORAGE_KEY: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        const FIXTURE: &str = r##"#!/bin/sh
+count=1
+while IFS= read -r line; do
+  case "$count" in
+    1) echo '{"id":1,"version":1,"result":{"state":"running"}}' ;;
+    2) echo '{"id":2,"version":1,"result":{"requestedUrl":"https://www.facebook.com/groups/123","sourceUrl":"https://www.facebook.com/groups/123","title":"Fixture","capturedAt":"2026-12-11T00:00:00.000Z","httpStatus":200,"completeness":"complete","warnings":[],"contentTrust":"untrusted"}}' ;;
+    3) echo '{"id":3,"version":1,"result":{"sourceUrl":"https://www.facebook.com/groups/123","title":"Fixture","capturedAt":"2026-12-11T00:00:01.000Z","httpStatus":200,"visibleText":"fixture text","completeness":"complete","warnings":[],"contentTrust":"untrusted"}}' ;;
+    4) echo '{"id":4,"version":1,"result":{"sourceUrl":"https://www.facebook.com/groups/123","title":"Fixture","capturedAt":"2026-12-11T00:00:02.000Z","httpStatus":200,"ariaSnapshot":"- heading Fixture","completeness":"complete","warnings":[],"contentTrust":"untrusted"}}' ;;
+    5) echo '{"id":5,"version":1,"result":{"state":"closed"}}'; break ;;
+  esac
+  count=$((count + 1))
+done
+"##;
+        let temp = TempDirectory::new("typed-read-tools");
+        let (runtime, profile_root) = runtime_fixture(&temp, false);
+        let node = temp.path().join("runtime/node/bin/node");
+        fs::write(&node, FIXTURE).expect("write typed sidecar response fixture");
+        fs::set_permissions(&node, fs::Permissions::from_mode(0o700))
+            .expect("make typed fixture executable");
+
+        assert_eq!(
+            runtime.launch_profile(
+                &profile_root,
+                PROFILE_ID,
+                STORAGE_KEY,
+                None,
+                &[],
+                &temp.path().join("extensions"),
+            ),
+            Ok(BrowserStatus::Running)
+        );
+        let navigation = runtime
+            .navigate_profile_page(PROFILE_ID, "https://www.facebook.com/groups/123")
+            .expect("deserialize navigation result");
+        let read = runtime
+            .read_profile_page(PROFILE_ID)
+            .expect("deserialize visible-text result");
+        let snapshot = runtime
+            .snapshot_profile_page(PROFILE_ID)
+            .expect("deserialize accessibility result");
+
+        assert_eq!(navigation.title, "Fixture");
+        assert_eq!(
+            navigation.completeness,
+            super::BrowserPageCompleteness::Complete
+        );
+        assert_eq!(read.visible_text, "fixture text");
+        assert_eq!(read.content_trust, super::BrowserContentTrust::Untrusted);
+        assert_eq!(snapshot.aria_snapshot, "- heading Fixture");
+        assert_eq!(
+            serde_json::from_value::<super::BrowserPageWarning>(json!("response_too_large"))
+                .expect("deserialize oversized response warning"),
+            super::BrowserPageWarning::ResponseTooLarge
+        );
     }
 
     fn assert_relay_accepts_socks_greeting(address: SocketAddr) {
@@ -734,9 +1097,9 @@ while IFS= read -r line; do
   state=closed
   if [ "$count" -eq 1 ]; then state=running; fi
   if [ "$count" -eq 2 ]; then
-    printf '{"id":%s,"version":1,"error":{"code":"browser_operation_failed"}}\n' "$count"
+    echo "{\"id\":$count,\"version\":1,\"error\":{\"code\":\"browser_operation_failed\"}}"
   else
-    printf '{"id":%s,"version":1,"result":{"state":"%s"}}\n' "$count" "$state"
+    echo "{\"id\":$count,\"version\":1,\"result\":{\"state\":\"$state\"}}"
   fi
   if [ "$count" -eq 3 ]; then break; fi
   count=$((count + 1))
@@ -799,7 +1162,7 @@ while IFS= read -r line; do
     state=running
     sleep 0.1
   fi
-  printf '{"id":%s,"version":1,"result":{"state":"%s"}}\n' "$count" "$state"
+  echo "{\"id\":$count,\"version\":1,\"result\":{\"state\":\"$state\"}}"
   if [ "$count" -eq 3 ]; then break; fi
   count=$((count + 1))
 done

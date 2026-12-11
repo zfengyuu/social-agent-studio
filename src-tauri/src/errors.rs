@@ -586,9 +586,34 @@ impl From<BrowserError> for AppError {
                 "The requested profile reference is invalid.",
                 false,
             ),
+            BrowserError::InvalidUrl => Self::new(
+                "browser_read_url_not_allowed",
+                "Use an HTTPS URL from a supported platform.",
+                false,
+            ),
             BrowserError::ProfileArchived => Self::new(
                 "profile_archived",
                 "Archived profiles cannot launch a browser.",
+                false,
+            ),
+            BrowserError::ProfileNotRunning => Self::new(
+                "browser_profile_not_running",
+                "Open the profile browser before using read tools.",
+                false,
+            ),
+            BrowserError::ProfileBusy => Self::new(
+                "browser_profile_busy",
+                "The profile is open in another app instance.",
+                false,
+            ),
+            BrowserError::ProfileNotOwned => Self::new(
+                "browser_profile_not_owned",
+                "This app instance does not own the browser session.",
+                false,
+            ),
+            BrowserError::WorkerInputBlocked => Self::new(
+                "browser_worker_input_blocked",
+                "Resume worker control before using browser read tools.",
                 false,
             ),
             BrowserError::UnsafeDirectory | BrowserError::DirectoryUnavailable => Self::new(
@@ -773,6 +798,28 @@ mod tests {
         assert_eq!(blocked_json["code"], "worker_input_blocked");
         assert!(!busy_json.to_string().contains("aaaaaaaa"));
         assert!(!busy_json.to_string().contains("owner_id"));
+    }
+
+    #[test]
+    fn browser_read_failures_use_safe_stable_errors() {
+        let invalid_url = AppError::from(BrowserError::InvalidUrl);
+        let not_running = AppError::from(BrowserError::ProfileNotRunning);
+        let busy = AppError::from(BrowserError::ProfileBusy);
+        let not_owned = AppError::from(BrowserError::ProfileNotOwned);
+        let paused = AppError::from(BrowserError::WorkerInputBlocked);
+        let invalid_json = serde_json::to_value(invalid_url).expect("invalid URL envelope");
+        let not_running_json = serde_json::to_value(not_running).expect("closed profile envelope");
+        let busy_json = serde_json::to_value(busy).expect("busy profile envelope");
+        let not_owned_json = serde_json::to_value(not_owned).expect("ownership envelope");
+        let paused_json = serde_json::to_value(paused).expect("control mode envelope");
+
+        assert_eq!(invalid_json["code"], "browser_read_url_not_allowed");
+        assert_eq!(not_running_json["code"], "browser_profile_not_running");
+        assert_eq!(busy_json["code"], "browser_profile_busy");
+        assert_eq!(not_owned_json["code"], "browser_profile_not_owned");
+        assert_eq!(paused_json["code"], "browser_worker_input_blocked");
+        assert!(!invalid_json.to_string().contains("secret"));
+        assert!(!not_owned_json.to_string().contains("owner_id"));
     }
 
     #[test]

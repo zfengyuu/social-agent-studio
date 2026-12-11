@@ -768,6 +768,75 @@ async fn test_network_config(
     })
 }
 
+async fn ensure_profile_browser_readable(
+    database: &database::Database,
+    leases: &profile_leases::ProfileLeaseManager,
+    profile_id: &str,
+) -> Result<(), errors::AppError> {
+    let profile = profiles::get_browser_profile(database, profile_id)
+        .await
+        .map_err(errors::AppError::from)?;
+    if profile.status != "active" {
+        return Err(errors::AppError::from(
+            browser::BrowserError::ProfileArchived,
+        ));
+    }
+    let lease = leases
+        .status(database, &profile.id)
+        .await
+        .map_err(errors::AppError::from)?;
+    browser::validate_read_access(&lease).map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn navigate_profile_page(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    runtime: tauri::State<'_, browser::BrowserRuntime>,
+    leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
+    profile_id: String,
+    url: String,
+) -> Result<browser::BrowserNavigationResult, errors::AppError> {
+    let database = state.database().await?;
+    ensure_profile_browser_readable(&database, leases.inner(), &profile_id).await?;
+    let runtime = runtime.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || runtime.navigate_profile_page(&profile_id, &url))
+        .await
+        .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn read_profile_page(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    runtime: tauri::State<'_, browser::BrowserRuntime>,
+    leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
+    profile_id: String,
+) -> Result<browser::BrowserReadResult, errors::AppError> {
+    let database = state.database().await?;
+    ensure_profile_browser_readable(&database, leases.inner(), &profile_id).await?;
+    let runtime = runtime.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || runtime.read_profile_page(&profile_id))
+        .await
+        .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn snapshot_profile_page(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    runtime: tauri::State<'_, browser::BrowserRuntime>,
+    leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
+    profile_id: String,
+) -> Result<browser::BrowserSnapshotResult, errors::AppError> {
+    let database = state.database().await?;
+    ensure_profile_browser_readable(&database, leases.inner(), &profile_id).await?;
+    let runtime = runtime.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || runtime.snapshot_profile_page(&profile_id))
+        .await
+        .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
+        .map_err(errors::AppError::from)
+}
+
 #[tauri::command(rename_all = "camelCase")]
 async fn launch_profile_browser(
     app: tauri::AppHandle,
@@ -1181,6 +1250,9 @@ pub fn run() {
             delete_network_config,
             set_profile_network_config,
             test_network_config,
+            navigate_profile_page,
+            read_profile_page,
+            snapshot_profile_page,
             launch_profile_browser,
             close_profile_browser,
             get_profile_browser_status,
