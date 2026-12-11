@@ -68,7 +68,7 @@
 - [x] Run focused and full Rust/frontend tests, Clippy `-D warnings`, rustfmt, frontend build, capability/permission checks, secret-marker scan, tracker and diff checks.
 - [x] Obtain independent backend/schema and UI review; resolve every finding and retest before `DONE`.
 - [x] Record failed checks with command, observed result, cause, remediation and retest in `docs/phases/P02/F02-06.md`.
-- [ ] Update roadmap and handoff, commit on `codex/F02-06-scheduler`, push the feature branch, and fast-forward to `main` before F02-07.
+- [x] Update roadmap and handoff, commit on `codex/F02-06-scheduler`, push the feature branch, and fast-forward to `main` before F02-07.
 
 ## Review Gate
 
