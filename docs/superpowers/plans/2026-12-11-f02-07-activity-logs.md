@@ -80,7 +80,7 @@ ADR-037 defines `step_runs` metadata as the durable run evidence for F02-07. The
 
 - [x] Run Rust/frontend suites (sidecar N/A: F02-07 does not change sidecar code), Clippy `-D warnings`, rustfmt, typecheck, frontend build, unsigned macOS 27.2 arm64 app build, capability checks, staged-diff credential-signature scan, `python3 scripts/track.py`, `git diff --check`, and E2E. Record exact outcomes and resolved failures in the feature document.
 - [x] Update schema/design/master docs, roadmap, handoff and plan; mark F02-07 `DONE` only after all acceptance and independent reviews pass.
-- [ ] Commit and push `codex/F02-07-activity-logs`, fast-forward GitHub `main`, verify both refs, then start F02-08.
+- [x] Commit `b17f7aa`, push `codex/F02-07-activity-logs`, fast-forward GitHub `main`, verify both refs equal `b17f7aa`, and start F02-08 from the latest `main`.
 
 ## Review Gate
 
