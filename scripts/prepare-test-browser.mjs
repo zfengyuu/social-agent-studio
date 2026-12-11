@@ -8,10 +8,11 @@ const projectRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const nodeVersion = "26.14.0";
 const playwrightVersion = "1.65.0";
 const expectedTriple = "aarch64-apple-darwin";
+const [hostNodeMajor, hostNodeMinor] = process.versions.node.split(".").map(Number);
 const triple = spawnSync("rustc", ["--print", "host-tuple"], { encoding: "utf8" });
 if (triple.status !== 0) throw new Error("Could not determine the Rust host target for test browser preparation.");
-if (process.version !== `v${nodeVersion}`) {
-  throw new Error(`Test browser preparation requires Node ${nodeVersion}; found ${process.version}.`);
+if (hostNodeMajor !== 26 || hostNodeMinor < 14) {
+  throw new Error(`Test browser preparation requires Node >=26.14.0 <27; found ${process.version}.`);
 }
 if (triple.stdout.trim() !== expectedTriple) {
   throw new Error(`Test browser preparation supports only ${expectedTriple}; found ${triple.stdout.trim()}.`);

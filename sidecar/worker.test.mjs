@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -15,6 +15,7 @@ const profileA = "11111111-1111-4111-8111-111111111111";
 const profileB = "22222222-2222-4222-8222-222222222222";
 const storageA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const storageB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const extensionHash = "0123456789abcdef".repeat(4);
 
 let root;
 let worker;
@@ -44,6 +45,141 @@ afterEach(async () => {
 after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
 
 describe("browser sidecar protocol", () => {
+  it("uses bundled Chromium with fixed extension flags for validated managed hashes", async () => {
+    const extensionRoot = join(root, "extensions");
+    const extensionPath = join(extensionRoot, extensionHash);
+    await mkdir(extensionPath, { recursive: true });
+    await writeFile(join(extensionPath, "manifest.json"), JSON.stringify({ manifest_version: 3, name: "Fixture", version: "1.0" }));
+    let options;
+    const isolatedWorker = createBrowserWorker({
+      chromium: {
+        launchPersistentContext: async (_directory, receivedOptions) => {
+          options = receivedOptions;
+          return { on() {}, async close() {} };
+        },
+      },
+      profileRoot: root,
+      extensionRoot,
+      headless: false,
+      channel: "chrome",
+      log: () => {},
+    });
+
+    const response = await isolatedWorker.handle({
+      id: 16,
+      version: PROTOCOL_VERSION,
+      method: "launch_profile",
+      params: {
+        profileId: profileA,
+        storageKey: storageA,
+        proxyServer: "socks5://127.0.0.1:43127",
+        extensionHashes: [extensionHash],
+      },
+    });
+
+    assert.equal(response.result.state, "running");
+    assert.equal("channel" in options, false);
+    const canonicalExtensionPath = await realpath(extensionPath);
+    assert.deepEqual(options.args, [
+      `--disable-extensions-except=${canonicalExtensionPath}`,
+      `--load-extension=${canonicalExtensionPath}`,
+    ]);
+    assert.deepEqual(options.proxy, { server: "socks5://127.0.0.1:43127" });
+    await isolatedWorker.closeAll();
+  });
+
+  it("keeps Chrome Stable for empty assignments and rejects arbitrary extension paths", async () => {
+    let options;
+    let launchCount = 0;
+    const isolatedWorker = createBrowserWorker({
+      chromium: {
+        launchPersistentContext: async (_directory, receivedOptions) => {
+          options = receivedOptions;
+          launchCount += 1;
+          return { on() {}, async close() {} };
+        },
+      },
+      profileRoot: root,
+      extensionRoot: join(root, "extensions"),
+      headless: false,
+      channel: "chrome",
+      log: () => {},
+    });
+    const empty = await isolatedWorker.handle({
+      id: 17, version: PROTOCOL_VERSION, method: "launch_profile",
+      params: { profileId: profileA, storageKey: storageA, extensionHashes: [] },
+    });
+    assert.equal(empty.result.state, "running");
+    assert.equal(options.channel, "chrome");
+    assert.equal("args" in options, false);
+
+    const invalid = await isolatedWorker.handle({
+      id: 18, version: PROTOCOL_VERSION, method: "launch_profile",
+      params: { profileId: profileB, storageKey: storageB, extensionHashes: ["../../outside"] },
+    });
+    assert.deepEqual(invalid.error, { code: "invalid_extension_reference" });
+    assert.equal(launchCount, 1);
+    await isolatedWorker.closeAll();
+  });
+
+  it("loads a local MV3 content script in real Playwright Chromium without network access", async () => {
+    const extensionRoot = join(root, "managed-extensions");
+    const extensionPath = join(extensionRoot, extensionHash);
+    await mkdir(extensionPath, { recursive: true });
+    await writeFile(join(extensionPath, "manifest.json"), JSON.stringify({
+      manifest_version: 3,
+      name: "Local extension smoke fixture",
+      version: "1.0.0",
+      content_scripts: [{ matches: ["http://127.0.0.1/*"], js: ["content.js"] }],
+    }));
+    await writeFile(join(extensionPath, "content.js"), "document.documentElement.dataset.sasExtension = 'loaded';");
+    const isolatedWorker = createBrowserWorker({
+      chromium,
+      profileRoot: root,
+      extensionRoot,
+      headless: false,
+      channel: "chrome",
+      log: () => {},
+    });
+
+    const response = await isolatedWorker.handle({
+      id: 19, version: PROTOCOL_VERSION, method: "launch_profile",
+      params: { profileId: profileA, storageKey: storageA, extensionHashes: [extensionHash] },
+    });
+    assert.equal(response.result.state, "running");
+    const page = isolatedWorker.contextForTest(profileA).pages()[0];
+    await page.goto(origin);
+    await page.waitForFunction(() => document.documentElement.dataset.sasExtension === "loaded", null, { timeout: 10_000 });
+    assert.equal(await page.locator("html").getAttribute("data-sas-extension"), "loaded");
+    await isolatedWorker.closeAll();
+  });
+
+  it("rejects a symlinked extension directory without exposing its resolved path", async () => {
+    const { symlink } = await import("node:fs/promises");
+    const extensionRoot = join(root, "managed-extensions");
+    const outside = join(root, "outside-extension");
+    await mkdir(outside, { recursive: true });
+    await writeFile(join(outside, "manifest.json"), JSON.stringify({ manifest_version: 3, name: "Outside", version: "1.0" }));
+    await mkdir(extensionRoot);
+    await symlink(outside, join(extensionRoot, extensionHash));
+    const isolatedWorker = createBrowserWorker({
+      chromium: { launchPersistentContext: async () => { throw new Error("must not launch"); } },
+      profileRoot: root,
+      extensionRoot,
+      headless: false,
+      channel: "chrome",
+      log: () => {},
+    });
+    const response = await isolatedWorker.handle({
+      id: 20, version: PROTOCOL_VERSION, method: "launch_profile",
+      params: { profileId: profileA, storageKey: storageA, extensionHashes: [extensionHash] },
+    });
+
+    assert.deepEqual(response.error, { code: "invalid_extension_path" });
+    assert.equal(JSON.stringify(response).includes(root), false);
+    await isolatedWorker.closeAll();
+  });
+
   it("rejects an unsupported protocol version and an unknown method safely", async () => {
     const versionError = await worker.handle({ id: 1, version: PROTOCOL_VERSION + 1, method: "status", params: {} });
     const methodError = await worker.handle({ id: 2, version: PROTOCOL_VERSION, method: "run_arbitrary_script", params: {} });

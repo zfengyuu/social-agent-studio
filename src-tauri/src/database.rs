@@ -297,6 +297,111 @@ mod tests {
     }
 
     #[test]
+    fn version_ten_upgrade_adds_extension_schema_and_preserves_proxy_configuration() {
+        let temp = TempDirectory::new("extensions-upgrade");
+        let path = temp.path().join("workspace.sqlite3");
+        let workspace_id = "54cc45d8-c3ee-4381-89bc-9ee10a6ab05f";
+        let config_id = "9e5d113d-2ac0-488b-89a0-3bcdb2c31421";
+        let created_at = "2026-12-09T10:00:00.000Z";
+
+        tauri::async_runtime::block_on(async {
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(&path)
+                        .create_if_missing(true)
+                        .foreign_keys(true)
+                        .journal_mode(SqliteJournalMode::Wal),
+                )
+                .await
+                .expect("create version-ten fixture database");
+            MIGRATOR
+                .run_to(10, &pool)
+                .await
+                .expect("apply version-ten schema");
+            sqlx::query(
+                "INSERT INTO workspaces (id, name, timezone, created_at, updated_at) \
+                 VALUES (?1, 'Retained workspace', 'UTC', ?2, ?2)",
+            )
+            .bind(workspace_id)
+            .bind(created_at)
+            .execute(&pool)
+            .await
+            .expect("insert retained workspace");
+            sqlx::query(
+                "INSERT INTO network_configs \
+                 (id, workspace_id, name, protocol, host, port, created_at, updated_at) \
+                 VALUES (?1, ?2, 'Retained proxy', 'https', 'proxy.example.test', 8443, ?3, ?3)",
+            )
+            .bind(config_id)
+            .bind(workspace_id)
+            .bind(created_at)
+            .execute(&pool)
+            .await
+            .expect("insert retained F01-08 proxy config");
+            pool.close().await;
+
+            let upgraded = Database::open(&path)
+                .await
+                .expect("upgrade version-ten database");
+            assert_eq!(
+                upgraded
+                    .info()
+                    .await
+                    .expect("read upgraded schema version")
+                    .schema_version,
+                12
+            );
+            let retained: (String, String, i64) =
+                sqlx::query_as("SELECT name, host, port FROM network_configs WHERE id = ?1")
+                    .bind(config_id)
+                    .fetch_one(upgraded.pool())
+                    .await
+                    .expect("read retained F01-08 proxy config");
+            assert_eq!(
+                retained,
+                ("Retained proxy".into(), "proxy.example.test".into(), 8443)
+            );
+
+            let extension_tables: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM sqlite_master WHERE type = 'table' \
+                 AND name IN ('extensions', 'profile_extensions') ORDER BY name",
+            )
+            .fetch_all(upgraded.pool())
+            .await
+            .expect("list F01-09 extension tables");
+            assert_eq!(extension_tables, ["extensions", "profile_extensions"]);
+
+            let extension_triggers: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM sqlite_master WHERE type = 'trigger' \
+                 AND name IN ('extensions_content_immutable', 'profile_extensions_insert_guard', \
+                              'profile_extensions_delete_guard', 'extensions_delete_guard') \
+                 ORDER BY name",
+            )
+            .fetch_all(upgraded.pool())
+            .await
+            .expect("list F01-09 extension triggers");
+            assert_eq!(
+                extension_triggers,
+                [
+                    "extensions_content_immutable",
+                    "extensions_delete_guard",
+                    "profile_extensions_delete_guard",
+                    "profile_extensions_insert_guard"
+                ]
+            );
+
+            let violations: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM pragma_foreign_key_check")
+                    .fetch_one(upgraded.pool())
+                    .await
+                    .expect("check upgraded foreign keys");
+            assert_eq!(violations, 0);
+        });
+    }
+
+    #[test]
     fn version_nine_upgrade_preserves_existing_profiles() {
         let temp = TempDirectory::new("network-config-upgrade");
         let path = temp.path().join("workspace.sqlite3");

@@ -1,5 +1,5 @@
 import { chmod, lstat, mkdir, realpath } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
@@ -7,6 +7,7 @@ import { chromium } from "playwright-core";
 export const PROTOCOL_VERSION = 1;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const EXTENSION_HASH_PATTERN = /^[0-9a-f]{64}$/;
 
 function safeResponse(id, errorCode) {
   return { id, version: PROTOCOL_VERSION, error: { code: errorCode } };
@@ -57,9 +58,44 @@ async function ensureProfileDirectory(profileRoot, storageKey) {
   return canonicalTarget;
 }
 
+async function managedExtensionDirectories(extensionRoot, extensionHashes) {
+  if (!Array.isArray(extensionHashes)
+    || extensionHashes.some((hash) => typeof hash !== "string" || !EXTENSION_HASH_PATTERN.test(hash))
+    || new Set(extensionHashes).size !== extensionHashes.length) {
+    throw new Error("invalid extension reference");
+  }
+  if (extensionHashes.length === 0) return [];
+  if (typeof extensionRoot !== "string" || extensionRoot.length === 0) {
+    throw new Error("extension storage unavailable");
+  }
+
+  const rootInfo = await lstat(extensionRoot);
+  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) throw new Error("invalid extension root");
+  const canonicalRoot = await realpath(extensionRoot);
+  if (canonicalRoot.includes(",")) throw new Error("unsupported extension path");
+  const directories = [];
+  for (const hash of extensionHashes) {
+    const directory = join(canonicalRoot, hash);
+    const info = await lstat(directory);
+    if (info.isSymbolicLink() || !info.isDirectory()) throw new Error("invalid extension directory");
+    const canonicalDirectory = await realpath(directory);
+    if (dirname(canonicalDirectory) !== canonicalRoot
+      || basename(canonicalDirectory) !== hash
+      || canonicalDirectory.includes(",")) {
+      throw new Error("extension directory escaped managed root");
+    }
+    const manifestPath = join(canonicalDirectory, "manifest.json");
+    const manifestInfo = await lstat(manifestPath);
+    if (manifestInfo.isSymbolicLink() || !manifestInfo.isFile()) throw new Error("invalid extension manifest path");
+    directories.push(canonicalDirectory);
+  }
+  return directories;
+}
+
 export function createBrowserWorker({
   chromium: browserType = chromium,
   profileRoot,
+  extensionRoot = process.env.SOCIAL_AGENT_EXTENSION_ROOT,
   headless = false,
   channel,
   log = (code) => process.stderr.write(`${JSON.stringify({ event: "browser_sidecar", code })}\n`),
@@ -92,7 +128,7 @@ export function createBrowserWorker({
       switch (request.method) {
         case "launch_profile": {
           const { profileId, storageKey } = params;
-          if (Object.keys(params).some((key) => !["profileId", "storageKey", "proxyServer"].includes(key))) {
+          if (Object.keys(params).some((key) => !["profileId", "storageKey", "proxyServer", "extensionHashes"].includes(key))) {
             return safeResponse(id, "invalid_request");
           }
           if (typeof profileId !== "string" || !UUID_PATTERN.test(profileId)
@@ -101,6 +137,18 @@ export function createBrowserWorker({
           }
           if (params.proxyServer !== undefined && !validLoopbackProxyServer(params.proxyServer)) {
             return safeResponse(id, "invalid_proxy_server");
+          }
+          const extensionHashes = params.extensionHashes ?? [];
+          if (!Array.isArray(extensionHashes)
+            || extensionHashes.some((hash) => typeof hash !== "string" || !EXTENSION_HASH_PATTERN.test(hash))
+            || new Set(extensionHashes).size !== extensionHashes.length) {
+            return safeResponse(id, "invalid_extension_reference");
+          }
+          let extensionDirectories;
+          try {
+            extensionDirectories = await managedExtensionDirectories(extensionRoot, extensionHashes);
+          } catch {
+            return safeResponse(id, "invalid_extension_path");
           }
           const existing = sessions.get(profileId);
           if (existing) {
@@ -113,7 +161,14 @@ export function createBrowserWorker({
           const context = await browserType.launchPersistentContext(userDataDir, {
             headless,
             acceptDownloads: false,
-            ...(channel ? { channel } : {}),
+            ...(extensionDirectories.length
+              ? {
+                  args: [
+                    `--disable-extensions-except=${extensionDirectories.join(",")}`,
+                    `--load-extension=${extensionDirectories.join(",")}`,
+                  ],
+                }
+              : channel ? { channel } : {}),
             ...(params.proxyServer ? { proxy: { server: params.proxyServer } } : {}),
           });
           const session = { storageKey, context };
@@ -165,8 +220,13 @@ export function createBrowserWorker({
   };
 }
 
-export async function startProtocol({ input = process.stdin, output = process.stdout, profileRoot = process.env.SOCIAL_AGENT_BROWSER_ROOT } = {}) {
-  const worker = createBrowserWorker({ profileRoot, headless: false, channel: "chrome" });
+export async function startProtocol({
+  input = process.stdin,
+  output = process.stdout,
+  profileRoot = process.env.SOCIAL_AGENT_BROWSER_ROOT,
+  extensionRoot = process.env.SOCIAL_AGENT_EXTENSION_ROOT,
+} = {}) {
+  const worker = createBrowserWorker({ profileRoot, extensionRoot, headless: false, channel: "chrome" });
   const lines = createInterface({ input, crlfDelay: Infinity });
   let shuttingDown = false;
 

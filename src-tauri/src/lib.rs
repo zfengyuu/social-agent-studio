@@ -2,6 +2,7 @@ mod browser;
 pub mod database;
 mod diagnostics;
 mod errors;
+mod extensions;
 mod network_configs;
 mod network_proxy;
 mod organization;
@@ -148,6 +149,144 @@ async fn archive_profile(
     profiles::archive_profile(&database, &profile_id)
         .await
         .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn list_extensions(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+) -> Result<Vec<extensions::ExtensionSummary>, errors::AppError> {
+    let database = state.database().await?;
+    extensions::list_extensions(&database, &workspace_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn import_extension(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+) -> Result<Option<extensions::ExtensionSummary>, errors::AppError> {
+    use tauri::Manager;
+
+    let database = state.database().await?;
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| errors::AppError::from(extensions::ExtensionError::StorageUnavailable))?;
+    let selected_path = tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+
+        let Some(file_path) = app.dialog().file().blocking_pick_folder() else {
+            return Ok(None);
+        };
+        file_path
+            .into_path()
+            .map(Some)
+            .map_err(|_| extensions::ExtensionError::UnsafeSource)
+    })
+    .await
+    .map_err(|_| errors::AppError::from(extensions::ExtensionError::StorageUnavailable))?
+    .map_err(errors::AppError::from)?;
+    let Some(source) = selected_path else {
+        return Ok(None);
+    };
+    let import_database = database.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        tauri::async_runtime::block_on(extensions::import_extension_from_path(
+            &import_database,
+            &app_data_dir,
+            &workspace_id,
+            &source,
+        ))
+    })
+    .await
+    .map_err(|_| errors::AppError::from(extensions::ExtensionError::StorageUnavailable))?
+    .map(Some)
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn approve_extension(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    extension_id: String,
+    content_hash: String,
+) -> Result<extensions::ExtensionSummary, errors::AppError> {
+    use tauri::Manager;
+
+    let database = state.database().await?;
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| errors::AppError::from(extensions::ExtensionError::StorageUnavailable))?;
+    extensions::approve_extension(
+        &database,
+        &app_data_dir,
+        &workspace_id,
+        &extension_id,
+        &content_hash,
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn remove_extension(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    extension_id: String,
+    content_hash: String,
+) -> Result<(), errors::AppError> {
+    use tauri::Manager;
+
+    let database = state.database().await?;
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| errors::AppError::from(extensions::ExtensionError::StorageUnavailable))?;
+    extensions::remove_extension(
+        &database,
+        &app_data_dir,
+        &workspace_id,
+        &extension_id,
+        &content_hash,
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn get_profile_extension_assignments(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    profile_id: String,
+) -> Result<Vec<String>, errors::AppError> {
+    let database = state.database().await?;
+    extensions::get_profile_extension_assignments(&database, &workspace_id, &profile_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn set_profile_extension_assignments(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    profile_id: String,
+    extension_ids: Vec<String>,
+) -> Result<Vec<String>, errors::AppError> {
+    let database = state.database().await?;
+    extensions::set_profile_extension_assignments(
+        &database,
+        &workspace_id,
+        &profile_id,
+        &extension_ids,
+    )
+    .await
+    .map_err(errors::AppError::from)
 }
 
 #[tauri::command]
@@ -654,6 +793,29 @@ async fn launch_profile_browser(
         .claim_open(&database, &profile.id)
         .await
         .map_err(errors::AppError::from)?;
+    let app_data_dir = match app.path().app_data_dir() {
+        Ok(path) => path,
+        Err(_) => {
+            let _ = lease_manager.stop(&database, &profile.id).await;
+            return Err(errors::AppError::from(
+                browser::BrowserError::DirectoryUnavailable,
+            ));
+        }
+    };
+    let extension_hashes = match extensions::extension_hashes_for_launch(
+        &database,
+        &profile.workspace_id,
+        &profile.id,
+        &app_data_dir,
+    )
+    .await
+    {
+        Ok(hashes) => hashes,
+        Err(error) => {
+            let _ = lease_manager.stop(&database, &profile.id).await;
+            return Err(errors::AppError::from(error));
+        }
+    };
     let assigned_proxy = match network_configs::get_profile_network_proxy(
         &database,
         &profile.workspace_id,
@@ -689,19 +851,10 @@ async fn launch_profile_browser(
         },
         None => None,
     };
-    let app_data_dir = app.path().app_data_dir();
-    let app_data_dir = match app_data_dir {
-        Ok(path) => path,
-        Err(_) => {
-            let _ = lease_manager.stop(&database, &profile.id).await;
-            return Err(errors::AppError::from(
-                browser::BrowserError::DirectoryUnavailable,
-            ));
-        }
-    };
     let runtime = runtime.inner().clone();
     let launch_runtime = runtime.clone();
     let launch_profile = profile.clone();
+    let extension_root = extensions::extension_store_root(&app_data_dir);
     let launch_join = tauri::async_runtime::spawn_blocking(move || {
         let profile_directory =
             browser::profile_directory(&app_data_dir, &launch_profile.storage_key)?;
@@ -713,6 +866,8 @@ async fn launch_profile_browser(
             &launch_profile.id,
             &launch_profile.storage_key,
             launch_relay,
+            &extension_hashes,
+            &extension_root,
         )
     })
     .await;
@@ -975,6 +1130,7 @@ async fn retry_database(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(secrets::SecretVault::from_system_keychain())
         .invoke_handler(tauri::generate_handler![
             get_database_info,
@@ -987,6 +1143,12 @@ pub fn run() {
             create_profile,
             update_profile,
             archive_profile,
+            list_extensions,
+            import_extension,
+            approve_extension,
+            remove_extension,
+            get_profile_extension_assignments,
+            set_profile_extension_assignments,
             list_folders,
             create_folder,
             rename_folder,

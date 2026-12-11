@@ -166,7 +166,7 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Extensions",
     group: "System",
     featureIds: ["F01-09"],
-    implemented: false,
+    implemented: true,
     navigation: true,
   },
   {
