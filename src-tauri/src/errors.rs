@@ -3,7 +3,8 @@ use crate::{
     network_configs::NetworkConfigError, organization::OrganizationError,
     profile_details::ProfileDetailError, profile_leases::ProfileLeaseError, profiles::ProfileError,
     secrets::SecretError, social_accounts::SocialAccountError,
-    social_identity_targets::SocialIdentityError, workspace::WorkspaceError,
+    social_identity_targets::SocialIdentityError, workflow_registry::WorkflowError,
+    workspace::WorkspaceError,
 };
 use serde::Serialize;
 
@@ -36,6 +37,59 @@ impl AppError {
 impl From<DatabaseError> for AppError {
     fn from(_error: DatabaseError) -> Self {
         Self::database_unavailable()
+    }
+}
+
+impl From<WorkflowError> for AppError {
+    fn from(error: WorkflowError) -> Self {
+        match error {
+            WorkflowError::Database => Self::database_unavailable(),
+            WorkflowError::InvalidSearch => Self::new(
+                "invalid_workflow_search",
+                "Search text must be 100 characters or fewer.",
+                false,
+            ),
+            WorkflowError::InvalidPlatform => Self::new(
+                "invalid_workflow_platform",
+                "Choose a supported workflow platform.",
+                false,
+            ),
+            WorkflowError::InvalidCategory => Self::new(
+                "invalid_workflow_category",
+                "Choose a supported workflow category.",
+                false,
+            ),
+            WorkflowError::InvalidTemplate => Self::new(
+                "workflow_template_unavailable",
+                "The workflow template is unavailable.",
+                false,
+            ),
+            WorkflowError::InvalidName => Self::new(
+                "invalid_workflow_name",
+                "Draft name must be between 1 and 80 characters.",
+                false,
+            ),
+            WorkflowError::InvalidInputs => Self::new(
+                "invalid_workflow_inputs",
+                "Draft inputs do not match the template input schema.",
+                false,
+            ),
+            WorkflowError::InvalidWorkspaceId => Self::new(
+                "invalid_workflow_workspace",
+                "The requested workspace reference is invalid.",
+                false,
+            ),
+            WorkflowError::NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before saving a workflow draft.",
+                false,
+            ),
+            WorkflowError::WorkspaceChanged => Self::new(
+                "workspace_changed",
+                "The selected workspace changed. Reload the workflow registry.",
+                true,
+            ),
+        }
     }
 }
 

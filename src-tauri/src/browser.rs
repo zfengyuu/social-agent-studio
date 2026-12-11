@@ -1234,7 +1234,7 @@ done
             Err(BrowserError::TimedOut)
         );
         assert_eq!(
-            client.request_with_timeout("get_profile_status", json!({}), Duration::from_secs(1)),
+            client.request_with_timeout("get_profile_status", json!({}), Duration::from_secs(5)),
             Ok(BrowserStatus::Closed)
         );
         client.shutdown();

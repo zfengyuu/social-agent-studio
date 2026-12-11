@@ -13,6 +13,7 @@ import ProfileDetailsPage from "@/features/profiles/ProfileDetailsPage";
 import DiagnosticsPage from "@/features/diagnostics/DiagnosticsPage";
 import ExtensionsPage from "@/features/extensions/ExtensionsPage";
 import NetworkSettingsPage from "@/features/network/NetworkSettingsPage";
+import AutomationPage from "@/features/automation/AutomationPage";
 import {
   resolveRoute,
   routePathFromLocation,
@@ -89,6 +90,10 @@ function RouteContent({ route, path }: { route: RouteDefinition | undefined; pat
 
   if (route.path === "/network") {
     return <NetworkSettingsPage />;
+  }
+
+  if (route.path === "/automation") {
+    return <AutomationPage />;
   }
 
   return <RoutePlaceholder route={route} />;

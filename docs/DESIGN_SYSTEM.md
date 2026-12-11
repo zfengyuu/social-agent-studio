@@ -13,7 +13,7 @@ The application route registry follows the groups and feature ownership in the t
 | / | Dashboard | F04-12 |
 | /profiles | Accounts | F01-01 |
 | /profiles/:id | Profile details | F01-07 |
-| /automation | Catalog and schedules | F02-03 / F02-06 |
+| /automation | Workflow registry and local drafts; scheduling remains planned | F02-03 / F02-06 |
 | /activity | Runs and logs | F02-07 |
 | /inbox | Inbox and CRM | F04-10 / F04-11 |
 | /approvals | Approvals | F04-06 |
@@ -34,3 +34,5 @@ The application route registry follows the groups and feature ownership in the t
 | /diagnostics | Local health and redacted diagnostics | F00-07 |
 
 Global search: Ctrl/Cmd+K opens a local route palette that searches registered navigation routes by label, group, path and feature ID. Implemented destinations navigate; planned destinations are disabled and labeled “Not implemented.” FTS and data search remain future work. Browser view is a separate controlled window or screenshot preview, not a live embedded browser promise. The System group includes local Diagnostics with a database health view and a user-initiated, allowlisted report; it omits paths, credentials and workspace content. Existing concept PNGs are illustrative; review actual UI against demo when implementing each feature.
+
+F02-03 Automation searches the local 57-entry reference catalog by title, platform and app-derived category. BLOCKED/DEFERRED status, declared dependencies and safeguard notes remain visible. Entries are catalog-only and cannot run; a local form can save a named workspace draft with the currently empty, strict input schema. No social actions or schedules are wired to this route.

@@ -13,6 +13,7 @@ mod profiles;
 mod secrets;
 mod social_accounts;
 mod social_identity_targets;
+mod workflow_registry;
 mod workspace;
 
 #[derive(serde::Deserialize)]
@@ -114,6 +115,49 @@ async fn list_profiles(
 ) -> Result<Vec<profiles::ProfileSummary>, errors::AppError> {
     let database = state.database().await?;
     profiles::list_profiles(&database, archived)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn list_workflow_templates(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    search: Option<String>,
+    platform: Option<String>,
+    category: Option<String>,
+) -> Result<Vec<workflow_registry::WorkflowTemplate>, errors::AppError> {
+    let database = state.database().await?;
+    workflow_registry::list_templates(
+        &database,
+        search.as_deref(),
+        platform.as_deref(),
+        category.as_deref(),
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn list_workflow_drafts(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+) -> Result<Vec<workflow_registry::WorkflowDraftSummary>, errors::AppError> {
+    let database = state.database().await?;
+    workflow_registry::list_drafts(&database, &workspace_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn create_workflow_draft(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    workspace_id: String,
+    template_key: String,
+    name: String,
+    inputs: serde_json::Value,
+) -> Result<workflow_registry::WorkflowDraftSummary, errors::AppError> {
+    let database = state.database().await?;
+    workflow_registry::create_draft(&database, &workspace_id, &template_key, &name, &inputs)
         .await
         .map_err(errors::AppError::from)
 }
@@ -1283,6 +1327,9 @@ pub fn run() {
             select_workspace,
             update_selected_workspace_settings,
             list_profiles,
+            list_workflow_templates,
+            list_workflow_drafts,
+            create_workflow_draft,
             create_profile,
             update_profile,
             archive_profile,

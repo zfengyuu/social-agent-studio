@@ -30,6 +30,7 @@ pub enum DatabaseError {
     Directory(io::Error),
     Connect(sqlx::Error),
     Migration(MigrateError),
+    WorkflowRegistrySeed,
     Diagnostics(sqlx::Error),
 }
 
@@ -39,6 +40,7 @@ impl fmt::Display for DatabaseError {
             Self::Directory(_) => "Unable to prepare the application database directory.",
             Self::Connect(_) => "Unable to connect to the application database.",
             Self::Migration(_) => "Unable to migrate the application database.",
+            Self::WorkflowRegistrySeed => "Unable to seed the workflow registry.",
             Self::Diagnostics(_) => "Unable to read application database diagnostics.",
         })
     }
@@ -50,6 +52,7 @@ impl Error for DatabaseError {
             Self::Directory(error) => Some(error),
             Self::Connect(error) | Self::Diagnostics(error) => Some(error),
             Self::Migration(error) => Some(error),
+            Self::WorkflowRegistrySeed => None,
         }
     }
 }
@@ -84,6 +87,9 @@ impl Database {
             .run(&pool)
             .await
             .map_err(DatabaseError::Migration)?;
+        crate::workflow_registry::seed_catalog(&pool)
+            .await
+            .map_err(|_| DatabaseError::WorkflowRegistrySeed)?;
 
         Ok(Self { pool, path })
     }
@@ -157,7 +163,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let database = Database::open(&path).await.expect("open fresh database");
             let info = database.info().await.expect("read database info");
-            assert_eq!(info.schema_version, 13);
+            assert_eq!(info.schema_version, 14);
             assert_eq!(info.path, path.to_string_lossy());
             assert_eq!(info.journal_mode.to_ascii_lowercase(), "wal");
             assert_eq!(database.pool.options().get_max_connections(), 1);
@@ -189,7 +195,7 @@ mod tests {
                 .await
                 .expect("open fresh database");
             let info = database.info().await.expect("read current schema version");
-            assert_eq!(info.schema_version, 13);
+            assert_eq!(info.schema_version, 14);
 
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -240,6 +246,52 @@ mod tests {
     }
 
     #[test]
+    fn fresh_database_seeds_all_workflow_references_with_source_statuses() {
+        let temp = TempDirectory::new("workflow-registry");
+
+        tauri::async_runtime::block_on(async {
+            let database = Database::open(temp.path().join("workspace.sqlite3"))
+                .await
+                .expect("open fresh database");
+            let statuses: Vec<(String, i64)> = sqlx::query_as(
+                "SELECT reference_status, COUNT(*) FROM workflow_templates \
+                 GROUP BY reference_status ORDER BY reference_status",
+            )
+            .fetch_all(database.pool())
+            .await
+            .expect("read seeded workflow reference statuses");
+            assert_eq!(
+                statuses,
+                [("BLOCKED".to_string(), 37), ("DEFERRED".to_string(), 20)]
+            );
+
+            let catalog_only: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM workflow_templates WHERE capability_status != 'catalog_only'",
+            )
+            .fetch_one(database.pool())
+            .await
+            .expect("read workflow capability states");
+            assert_eq!(catalog_only, 0);
+
+            for malformed in [
+                r#"{"type":"object","properties":{}}"#,
+                r#"{"type":"object","properties":{},"additionalProperties":null}"#,
+            ] {
+                let malformed_schema = sqlx::query(
+                    "UPDATE workflow_templates SET input_schema_json = ?1 WHERE template_key = 'W001'",
+                )
+                .bind(malformed)
+                .execute(database.pool())
+                .await;
+                assert!(
+                    malformed_schema.is_err(),
+                    "template schemas require an explicit additionalProperties policy"
+                );
+            }
+        });
+    }
+
+    #[test]
     fn fresh_database_creates_profile_lease_and_browser_session_tables() {
         let temp = TempDirectory::new("profile-leases");
 
@@ -268,7 +320,7 @@ mod tests {
                 .await
                 .expect("open fresh database");
             let info = database.info().await.expect("read current schema version");
-            assert_eq!(info.schema_version, 13);
+            assert_eq!(info.schema_version, 14);
 
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -306,7 +358,7 @@ mod tests {
                 .await
                 .expect("open fresh database");
             let info = database.info().await.expect("read current schema version");
-            assert_eq!(info.schema_version, 13);
+            assert_eq!(info.schema_version, 14);
 
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -410,7 +462,7 @@ mod tests {
                     .await
                     .expect("read upgraded schema version")
                     .schema_version,
-                13
+                14
             );
             let retained: (String, String, i64) =
                 sqlx::query_as("SELECT name, host, port FROM network_configs WHERE id = ?1")
@@ -512,7 +564,7 @@ mod tests {
                 .expect("upgrade version-nine DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                13
+                14
             );
             let retained: (String, String) =
                 sqlx::query_as("SELECT name, workspace_id FROM profiles WHERE id = ?1")
@@ -610,7 +662,7 @@ mod tests {
                 .expect("upgrade version-eight DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                13
+                14
             );
             let health_check: (String, String, String) = sqlx::query_as(
                 "SELECT health, checked_at, source FROM social_account_health_checks \
@@ -805,7 +857,7 @@ mod tests {
 
             let upgraded = Database::open(&path).await.expect("upgrade fixture");
             let info = upgraded.info().await.expect("read upgraded database info");
-            assert_eq!(info.schema_version, 13);
+            assert_eq!(info.schema_version, 14);
 
             let row = sqlx::query(
                 "SELECT value_json, created_at, updated_at \
@@ -860,7 +912,7 @@ mod tests {
                 .expect("upgrade version-three DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                13
+                14
             );
             let retained_name: String =
                 sqlx::query_scalar("SELECT name FROM workspaces WHERE id = ?1")
@@ -931,7 +983,7 @@ mod tests {
                 .expect("upgrade version-four DB");
             assert_eq!(
                 upgraded.info().await.expect("database info").schema_version,
-                13
+                14
             );
             let retained_profile: (String, String) =
                 sqlx::query_as("SELECT name, storage_key FROM profiles WHERE id = ?1")
