@@ -1,7 +1,8 @@
 use crate::{
     action_approvals::ActionApprovalError, activity::ActivityError, ai_provider::ProviderError,
     browser::BrowserError, database::DatabaseError, extensions::ExtensionError,
-    job_queue::JobQueueError, network_configs::NetworkConfigError, organization::OrganizationError,
+    facebook_targets::FacebookTargetError, job_queue::JobQueueError,
+    network_configs::NetworkConfigError, organization::OrganizationError,
     profile_details::ProfileDetailError, profile_leases::ProfileLeaseError, profiles::ProfileError,
     schedules::ScheduleError, secrets::SecretError, social_accounts::SocialAccountError,
     social_identity_targets::SocialIdentityError, workflow_registry::WorkflowError,
@@ -630,6 +631,16 @@ impl From<SocialIdentityError> for AppError {
                 "Confirm access for this identity and target before an action.",
                 false,
             ),
+            PageIdentityMismatch => Self::new(
+                "facebook_page_identity_mismatch",
+                "Enter the Facebook Page target ID that matches the selected Page identity.",
+                false,
+            ),
+            PageUrlNotConfirmed => Self::new(
+                "facebook_page_url_unconfirmed",
+                "Confirm that this Facebook Page URL belongs to the selected Page identity.",
+                false,
+            ),
             AccountNotActionReady => Self::new(
                 "identity_target_account_not_action_ready",
                 "The linked social account is not verified and ready.",
@@ -650,6 +661,86 @@ impl From<SocialIdentityError> for AppError {
                 "Social identity and target data is unavailable.",
                 true,
             ),
+        }
+    }
+}
+
+impl From<FacebookTargetError> for AppError {
+    fn from(error: FacebookTargetError) -> Self {
+        use FacebookTargetError::*;
+
+        match error {
+            InvalidIdentityReference => Self::new(
+                "facebook_identity_reference_invalid",
+                "The selected Facebook identity is invalid.",
+                false,
+            ),
+            IdentityNotFound => Self::new(
+                "facebook_identity_unavailable",
+                "The selected Facebook identity is unavailable in this workspace.",
+                false,
+            ),
+            WrongPageIdentity => Self::new(
+                "facebook_page_identity_mismatch",
+                "Enter the Page target ID that matches the selected Page identity.",
+                false,
+            ),
+            InvalidFacebookUrl => Self::new(
+                "facebook_target_url_invalid",
+                "Enter a valid HTTPS Facebook Page or group URL.",
+                false,
+            ),
+            InvalidExternalId => Self::new(
+                "facebook_target_id_invalid",
+                "Enter a valid Facebook target ID.",
+                false,
+            ),
+            InvalidTargetReference => Self::new(
+                "facebook_target_reference_invalid",
+                "The selected Facebook target reference is invalid.",
+                false,
+            ),
+            TargetNotFound => Self::new(
+                "facebook_target_unavailable",
+                "The selected Facebook target is unavailable in this workspace.",
+                false,
+            ),
+            TargetConflict => Self::new(
+                "facebook_target_conflict",
+                "That Facebook URL is already saved with different target details.",
+                false,
+            ),
+            DuplicateRelationship => Self::new(
+                "facebook_target_already_linked",
+                "That identity is already linked to this Facebook target.",
+                false,
+            ),
+            ConfirmationRequired => Self::new(
+                "facebook_manual_confirmation_required",
+                "Confirm that you checked this status manually in Facebook.",
+                false,
+            ),
+            InvalidMembershipResult => Self::new(
+                "facebook_membership_result_invalid",
+                "Choose joined or not a member for a manual group membership check.",
+                false,
+            ),
+            InvalidRelevanceNote => Self::new(
+                "facebook_group_note_invalid",
+                "The group relevance note must be 1 to 1000 characters.",
+                false,
+            ),
+            ProfileArchived => Self::new(
+                "facebook_profile_archived",
+                "Archived profiles cannot manage Facebook targets.",
+                false,
+            ),
+            NoWorkspaceSelected => Self::new(
+                "no_workspace_selected",
+                "Select a workspace before managing Facebook targets.",
+                false,
+            ),
+            Database => Self::database_unavailable(),
         }
     }
 }
@@ -1195,10 +1286,11 @@ impl From<ProviderError> for AppError {
 mod tests {
     use super::AppError;
     use crate::{
-        browser::BrowserError, organization::OrganizationError,
-        profile_details::ProfileDetailError, profile_leases::ProfileLeaseError,
-        profiles::ProfileError, secrets::SecretError, social_accounts::SocialAccountError,
-        social_identity_targets::SocialIdentityError, workspace::WorkspaceError,
+        browser::BrowserError, facebook_targets::FacebookTargetError,
+        organization::OrganizationError, profile_details::ProfileDetailError,
+        profile_leases::ProfileLeaseError, profiles::ProfileError, secrets::SecretError,
+        social_accounts::SocialAccountError, social_identity_targets::SocialIdentityError,
+        workspace::WorkspaceError,
     };
 
     #[test]
@@ -1329,15 +1421,25 @@ mod tests {
         let invalid_url = AppError::from(SocialIdentityError::InvalidTargetUrl);
         let mismatch = AppError::from(SocialIdentityError::PlatformMismatch);
         let permission = AppError::from(SocialIdentityError::PermissionNotConfirmed);
+        let page_mismatch = AppError::from(SocialIdentityError::PageIdentityMismatch);
+        let page_url_unconfirmed = AppError::from(SocialIdentityError::PageUrlNotConfirmed);
         let account = AppError::from(SocialIdentityError::AccountNotActionReady);
         let invalid_json = serde_json::to_value(invalid_url).expect("invalid URL envelope");
         let mismatch_json = serde_json::to_value(mismatch).expect("platform mismatch envelope");
         let permission_json = serde_json::to_value(permission).expect("permission envelope");
+        let page_mismatch_json =
+            serde_json::to_value(page_mismatch).expect("Page mismatch envelope");
+        let page_url_json = serde_json::to_value(page_url_unconfirmed).expect("Page URL envelope");
         let account_json = serde_json::to_value(account).expect("account readiness envelope");
 
         assert_eq!(invalid_json["code"], "invalid_social_target_url");
         assert_eq!(invalid_json["retryable"], false);
         assert_eq!(mismatch_json["code"], "social_identity_platform_mismatch");
+        assert_eq!(
+            page_mismatch_json["code"],
+            "facebook_page_identity_mismatch"
+        );
+        assert_eq!(page_url_json["code"], "facebook_page_url_unconfirmed");
         assert_eq!(
             permission_json["code"],
             "identity_target_permission_not_confirmed"
@@ -1350,6 +1452,16 @@ mod tests {
         assert!(!mismatch_json.to_string().contains("sqlite"));
         assert!(!permission_json.to_string().contains("cookie"));
         assert!(!account_json.to_string().contains("sqlite"));
+    }
+
+    #[test]
+    fn facebook_membership_result_failure_uses_a_stable_safe_code() {
+        let error = AppError::from(FacebookTargetError::InvalidMembershipResult);
+        let serialized = serde_json::to_value(error).expect("Facebook membership error envelope");
+
+        assert_eq!(serialized["code"], "facebook_membership_result_invalid");
+        assert_eq!(serialized["retryable"], false);
+        assert!(!serialized.to_string().contains("sqlite"));
     }
 
     #[test]

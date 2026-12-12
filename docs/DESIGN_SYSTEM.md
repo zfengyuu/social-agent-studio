@@ -21,7 +21,7 @@ The application route registry follows the groups and feature ownership in the t
 | /approvals | Exact action approvals; approving a record never executes it | F02-05 / F04-06 |
 | /content | Content library | F04-04 / F05-01 |
 | /posts | Published posts/calendar | F04-09 |
-| /targets | Group/Page registry | F04-01 |
+| /targets | Workspace-scoped Facebook Page/group allowlist, manual access review and group membership notes | F04-01 |
 | /analysis | Sources and analysis | F04-03 |
 | /agent | Chat and tools | F03-06 |
 | /office | Agent roles | F06-02 |
@@ -41,7 +41,9 @@ F02-03 Automation searches the local 57-entry reference catalog by title, platfo
 
 F02-04 Job queue accepts a profile and 1–20 supported HTTPS page URLs for sequential reads. It requires a profile browser session that the user has already opened in this app with worker control enabled; the queue never opens a browser. The page displays queue state and pause/resume/cancel controls. Returned page text and accessibility snapshots are transient and visibly labeled `Untrusted page content`; clearing or leaving the page discards them. There is no publish/write action, workflow-template execution, or schedule in this screen. The 57 reference templates and their drafts remain catalog-only.
 
-F02-05's `/approvals` screen displays the selected workspace's actor, target URL, allowlisted action, exact typed payload and expiration for each local approval request. Pending requests require an explicit approve or reject action; approvals can be consumed once by trusted future Rust adapters only while the same identity-target link and verified account remain ready. The UI must state that approval records permission for one exact action scope and does not send anything.
+F02-05's `/approvals` screen displays the selected workspace's actor, target URL, allowlisted action, exact typed payload and expiration for each local approval request. Pending requests require an explicit approve or reject action; approvals can be consumed once by trusted future Rust adapters only while the same identity-target link and verified account remain ready. Facebook Page approvals additionally require an exact Page-ID match and the manual Page URL attestation. The UI must state that approval records permission for one exact action scope and does not send anything.
+
+F04-01 `/targets` stores Facebook Pages and groups in the selected workspace. The form accepts Facebook HTTPS URLs but never opens them. Page IDs must match the selected Page identity and the user explicitly confirms the URL-to-ID relationship; the UI states this is not verified by Meta. The screen separately labels identity-target confirmation, manually recorded access/posting state and group membership with their source/timestamp. Group membership starts pending; a manual check must choose joined or not-member, and Save stays disabled without a result. Read/post readiness is a local checklist only; it does not probe Meta and cannot authorize an external write. Keep repeated target controls uniquely named by URL and render saved URLs/notes as text rather than navigable links.
 
 F02-06 adds one-time schedules beside F02-03's catalog/drafts in `/automation`. The scheduler shows the selected workspace timezone, resolved local and UTC time, bounded profile-read URLs, due/dispatch state, allowlisted missed/failed reason and a cancel control while still scheduled. A schedule runs only with the app open and an active worker session and idle queue; it never starts a browser and never performs a social write. Missed work is visible and requires an explicit new schedule or user-run queue action.
 
