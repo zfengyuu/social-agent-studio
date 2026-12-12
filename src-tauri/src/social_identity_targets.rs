@@ -89,6 +89,8 @@ pub(crate) enum SocialIdentityError {
     DuplicateRelationship,
     IdentityTargetNotFound,
     PermissionNotConfirmed,
+    PageIdentityMismatch,
+    PageUrlNotConfirmed,
     AccountNotActionReady,
     PlatformMismatch,
     NoWorkspaceSelected,
@@ -114,6 +116,12 @@ impl fmt::Display for SocialIdentityError {
                 "The requested identity and target link is unavailable."
             }
             Self::PermissionNotConfirmed => "This identity-target link needs user confirmation.",
+            Self::PageIdentityMismatch => {
+                "Enter the Facebook Page target ID that matches the selected Page identity."
+            }
+            Self::PageUrlNotConfirmed => {
+                "Confirm that this Facebook Page URL belongs to the selected Page identity."
+            }
             Self::AccountNotActionReady => "The linked social account is not verified and ready.",
             Self::PlatformMismatch => "The identity and target must use the same platform.",
             Self::NoWorkspaceSelected => {
@@ -271,23 +279,41 @@ pub(crate) async fn create_identity_target(
 
     let mut transaction = database.pool().begin().await?;
     let workspace_id = selected_workspace_id(&mut transaction).await?;
-    let (platform, profile_status) = sqlx::query_as::<_, (String, String)>(
-        "SELECT social_accounts.platform, profiles.status FROM social_identities \
+    let (platform, profile_status, identity_kind, identity_external_id) =
+        sqlx::query_as::<_, (String, String, String, String)>(
+            "SELECT social_accounts.platform, profiles.status, social_identities.kind, \
+                social_identities.external_id FROM social_identities \
          JOIN social_accounts ON social_accounts.id = social_identities.account_id \
          JOIN profiles ON profiles.id = social_accounts.profile_id \
          WHERE social_identities.id = ?1 AND social_identities.workspace_id = ?2 \
              AND profiles.workspace_id = ?2",
-    )
-    .bind(&identity_id)
-    .bind(&workspace_id)
-    .fetch_optional(&mut *transaction)
-    .await?
-    .ok_or(SocialIdentityError::IdentityTargetNotFound)?;
+        )
+        .bind(&identity_id)
+        .bind(&workspace_id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(SocialIdentityError::IdentityTargetNotFound)?;
     if profile_status == "archived" {
         return Err(SocialIdentityError::ProfileArchived);
     }
     if profile_status != "active" {
         return Err(SocialIdentityError::Database);
+    }
+    let canonical_url = if platform == "facebook"
+        && matches!(kind, SocialTargetKind::Page | SocialTargetKind::Group)
+    {
+        crate::facebook_targets::canonical_facebook_url(&canonical_url)
+            .map_err(|_| SocialIdentityError::InvalidTargetUrl)?
+    } else {
+        canonical_url
+    };
+    if platform == "facebook"
+        && kind == SocialTargetKind::Page
+        && external_id
+            .as_ref()
+            .is_some_and(|target_id| identity_kind != "page" || target_id != &identity_external_id)
+    {
+        return Err(SocialIdentityError::PageIdentityMismatch);
     }
 
     let target_id = match sqlx::query_scalar::<_, String>(
@@ -342,6 +368,21 @@ pub(crate) async fn create_identity_target(
         }
     };
 
+    if platform == "facebook" && kind == SocialTargetKind::Page {
+        let target_external_id = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT external_id FROM social_targets WHERE id = ?1 AND workspace_id = ?2",
+        )
+        .bind(&target_id)
+        .bind(&workspace_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+        if identity_kind != "page"
+            || target_external_id.as_deref() != Some(identity_external_id.as_str())
+        {
+            return Err(SocialIdentityError::PageIdentityMismatch);
+        }
+    }
+
     let mapping_id = Uuid::new_v4().to_string();
     let row = sqlx::query_as::<_, IdentityTargetRow>(
         "INSERT INTO identity_targets \
@@ -379,19 +420,59 @@ pub(crate) async fn set_identity_target_permission(
     let mapping_id = validate_uuid(mapping_id, SocialIdentityError::InvalidTargetReference)?;
     let mut transaction = database.pool().begin().await?;
     let workspace_id = selected_workspace_id(&mut transaction).await?;
-    let profile_status = sqlx::query_scalar::<_, String>(
-        "SELECT profiles.status FROM identity_targets \
-         JOIN social_identities ON social_identities.id = identity_targets.identity_id \
-         JOIN social_accounts ON social_accounts.id = social_identities.account_id \
-         JOIN profiles ON profiles.id = social_accounts.profile_id \
-         WHERE identity_targets.id = ?1 AND identity_targets.workspace_id = ?2 \
-             AND social_identities.workspace_id = ?2 AND profiles.workspace_id = ?2",
+    let (
+        account_platform,
+        identity_kind,
+        identity_external_id,
+        target_kind,
+        target_external_id,
+        target_url,
+        profile_status,
+    ) = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+            String,
+            String,
+        ),
+    >(
+        "SELECT social_accounts.platform, social_identities.kind, social_identities.external_id, \
+                    social_targets.kind, social_targets.external_id, social_targets.canonical_url, \
+                    profiles.status FROM identity_targets \
+             JOIN social_identities ON social_identities.id = identity_targets.identity_id \
+             JOIN social_accounts ON social_accounts.id = social_identities.account_id \
+             JOIN social_targets ON social_targets.id = identity_targets.target_id \
+             JOIN profiles ON profiles.id = social_accounts.profile_id \
+             WHERE identity_targets.id = ?1 AND identity_targets.workspace_id = ?2 \
+                 AND social_identities.workspace_id = ?2 AND profiles.workspace_id = ?2",
     )
     .bind(&mapping_id)
     .bind(&workspace_id)
     .fetch_optional(&mut *transaction)
     .await?
     .ok_or(SocialIdentityError::IdentityTargetNotFound)?;
+    if permission_state == IdentityTargetPermissionState::UserConfirmed
+        && account_platform == "facebook"
+        && matches!(target_kind.as_str(), "page" | "group")
+    {
+        let canonical = crate::facebook_targets::canonical_facebook_url(&target_url)
+            .map_err(|_| SocialIdentityError::InvalidTargetUrl)?;
+        if canonical != target_url {
+            return Err(SocialIdentityError::InvalidTargetUrl);
+        }
+    }
+    if permission_state == IdentityTargetPermissionState::UserConfirmed
+        && account_platform == "facebook"
+        && target_kind == "page"
+        && (identity_kind != "page"
+            || target_external_id.as_deref() != Some(identity_external_id.as_str()))
+    {
+        return Err(SocialIdentityError::PageIdentityMismatch);
+    }
     match (permission_state, profile_status.as_str()) {
         (IdentityTargetPermissionState::UserConfirmed, "archived") => {
             return Err(SocialIdentityError::ProfileArchived);
@@ -485,16 +566,28 @@ pub(crate) async fn assert_identity_target_action_ready(
             Option<String>,
             String,
             Option<String>,
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            String,
         ),
     >(
         "SELECT social_accounts.platform, social_targets.platform, profiles.status, \
                 social_accounts.health, social_accounts.verified_at, \
-                identity_targets.permissions_json, identity_targets.verified_at \
+                identity_targets.permissions_json, identity_targets.verified_at, \
+                social_identities.kind, social_identities.external_id, social_targets.kind, \
+                social_targets.external_id, facebook_page_url_confirmations.confirmed_at, \
+                social_targets.canonical_url \
          FROM identity_targets \
          JOIN social_identities ON social_identities.id = identity_targets.identity_id \
          JOIN social_targets ON social_targets.id = identity_targets.target_id \
          JOIN social_accounts ON social_accounts.id = social_identities.account_id \
          JOIN profiles ON profiles.id = social_accounts.profile_id \
+         LEFT JOIN facebook_page_url_confirmations \
+             ON facebook_page_url_confirmations.identity_target_id = identity_targets.id \
+             AND facebook_page_url_confirmations.workspace_id = identity_targets.workspace_id \
          WHERE identity_targets.identity_id = ?1 AND identity_targets.target_id = ?2 \
              AND identity_targets.workspace_id = ?3 AND social_identities.workspace_id = ?3 \
              AND social_targets.workspace_id = ?3 AND profiles.workspace_id = ?3",
@@ -506,23 +599,54 @@ pub(crate) async fn assert_identity_target_action_ready(
     .await?;
     transaction.commit().await?;
     match row {
-        Some((identity_platform, target_platform, _, _, _, _, _))
+        Some((identity_platform, target_platform, _, _, _, _, _, _, _, _, _, _, _))
             if identity_platform != target_platform =>
         {
             Err(SocialIdentityError::PlatformMismatch)
         }
-        Some((_, _, status, _, _, _, _)) if status == "archived" => {
+        Some((_, _, status, _, _, _, _, _, _, _, _, _, _)) if status == "archived" => {
             Err(SocialIdentityError::ProfileArchived)
         }
-        Some((_, _, status, health, account_verified_at, permissions, permission_confirmed_at))
-            if status == "active" =>
-        {
+        Some((
+            account_platform,
+            _,
+            status,
+            health,
+            account_verified_at,
+            permissions,
+            permission_confirmed_at,
+            identity_kind,
+            identity_external_id,
+            target_kind,
+            target_external_id,
+            page_url_confirmed_at,
+            target_url,
+        )) if status == "active" => {
             if health != "verified" || account_verified_at.is_none() {
                 return Err(SocialIdentityError::AccountNotActionReady);
             }
             let (permission_state, _, _) =
                 permission_fields(&permissions, permission_confirmed_at)?;
             if permission_state == IdentityTargetPermissionState::UserConfirmed {
+                if account_platform == "facebook"
+                    && matches!(target_kind.as_str(), "page" | "group")
+                {
+                    let canonical = crate::facebook_targets::canonical_facebook_url(&target_url)
+                        .map_err(|_| SocialIdentityError::InvalidTargetUrl)?;
+                    if canonical != target_url {
+                        return Err(SocialIdentityError::InvalidTargetUrl);
+                    }
+                }
+                if account_platform == "facebook" && target_kind == "page" {
+                    if identity_kind != "page"
+                        || target_external_id.as_deref() != Some(identity_external_id.as_str())
+                    {
+                        return Err(SocialIdentityError::PageIdentityMismatch);
+                    }
+                    if page_url_confirmed_at.is_none() {
+                        return Err(SocialIdentityError::PageUrlNotConfirmed);
+                    }
+                }
                 Ok(())
             } else {
                 Err(SocialIdentityError::PermissionNotConfirmed)
@@ -698,6 +822,7 @@ mod tests {
     };
     use crate::{
         database::Database,
+        facebook_targets::confirm_facebook_page_url,
         profiles::{archive_profile, create_profile},
         social_accounts::{SocialAccountHealth, create_social_account, set_social_account_health},
         workspace::{create_workspace, select_workspace},
@@ -793,7 +918,7 @@ mod tests {
                 &database,
                 &page_one.id,
                 SocialTargetKind::Group,
-                "https://example.test/groups/one?access_token=private#posts",
+                "https://www.facebook.com/groups/one?access_token=private#posts",
                 None,
             )
             .await
@@ -802,7 +927,7 @@ mod tests {
                 &database,
                 &page_two.id,
                 SocialTargetKind::Group,
-                "https://example.test/groups/one",
+                "https://www.facebook.com/groups/one",
                 None,
             )
             .await
@@ -825,7 +950,7 @@ mod tests {
 
             assert_eq!(
                 first_target.canonical_url,
-                "https://example.test/groups/one"
+                "https://www.facebook.com/groups/one"
             );
             assert_eq!(first_target.target_id, second_mapping.target_id);
             assert_ne!(first_target.id, second_mapping.id);
@@ -842,11 +967,412 @@ mod tests {
                     &database,
                     &page_one.id,
                     SocialTargetKind::Page,
-                    "https://example.test/groups/one",
+                    "https://www.facebook.com/groups/one",
                     None,
                 )
                 .await,
                 Err(SocialIdentityError::TargetConflict)
+            );
+        });
+    }
+
+    #[test]
+    fn facebook_page_identity_cannot_link_to_a_different_page_id() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let (database, account_id) = fixture(&temp).await;
+            let identity = create_social_identity(
+                &database,
+                &account_id,
+                SocialIdentityKind::Page,
+                "page-001",
+                "Studio Page",
+            )
+            .await
+            .unwrap();
+
+            let result = create_identity_target(
+                &database,
+                &identity.id,
+                SocialTargetKind::Page,
+                "https://facebook.com/another-page",
+                Some("page-999"),
+            )
+            .await;
+
+            assert!(result.is_err(), "a mismatched Page ID must not be linked");
+            let count: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM social_targets WHERE canonical_url = 'https://facebook.com/another-page'",
+            )
+            .fetch_one(database.pool())
+            .await
+            .unwrap();
+            assert_eq!(
+                count, 0,
+                "failed link creation must roll back its target row"
+            );
+        });
+    }
+
+    #[test]
+    fn facebook_page_identity_requires_a_target_id_when_creating_a_link() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let (database, account_id) = fixture(&temp).await;
+            let identity = create_social_identity(
+                &database,
+                &account_id,
+                SocialIdentityKind::Page,
+                "page-001",
+                "Studio Page",
+            )
+            .await
+            .unwrap();
+
+            let result = create_identity_target(
+                &database,
+                &identity.id,
+                SocialTargetKind::Page,
+                "https://facebook.com/studio",
+                None,
+            )
+            .await;
+
+            assert!(
+                result.is_err(),
+                "a Facebook Page link needs its exact Page ID"
+            );
+        });
+    }
+
+    #[test]
+    fn sqlite_rejects_mismatched_facebook_page_identity_target_rows() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let (database, account_id) = fixture(&temp).await;
+            let identity = create_social_identity(
+                &database,
+                &account_id,
+                SocialIdentityKind::Page,
+                "page-001",
+                "Studio Page",
+            )
+            .await
+            .unwrap();
+            let workspace_id: String = sqlx::query_scalar(
+                "SELECT json_extract(value_json, '$') FROM app_metadata \
+                 WHERE key = 'selected_workspace_id'",
+            )
+            .fetch_one(database.pool())
+            .await
+            .unwrap();
+            let target_id = uuid::Uuid::new_v4().to_string();
+            sqlx::query(
+                "INSERT INTO social_targets \
+                     (id, workspace_id, platform, kind, canonical_url, external_id, created_at, updated_at) \
+                 VALUES (?1, ?2, 'facebook', 'page', 'https://facebook.com/another-page', 'page-999', \
+                         strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(&target_id)
+            .bind(&workspace_id)
+            .execute(database.pool())
+            .await
+            .unwrap();
+
+            let mapping = sqlx::query(
+                "INSERT INTO identity_targets \
+                     (id, workspace_id, identity_id, target_id, permissions_json, verified_at, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, '{\"state\":\"user_confirmed\",\"source\":\"user_confirmation\"}', \
+                         strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), \
+                         strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(&workspace_id)
+            .bind(&identity.id)
+            .bind(&target_id)
+            .execute(database.pool())
+            .await;
+
+            assert!(
+                mapping.is_err(),
+                "SQLite must enforce the Page identity invariant"
+            );
+
+            let incomplete_target_id = uuid::Uuid::new_v4().to_string();
+            sqlx::query(
+                "INSERT INTO social_targets \
+                     (id, workspace_id, platform, kind, canonical_url, external_id, created_at, updated_at) \
+                 VALUES (?1, ?2, 'facebook', 'page', 'https://facebook.com/no-page-id', NULL, \
+                         strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(&incomplete_target_id)
+            .bind(&workspace_id)
+            .execute(database.pool())
+            .await
+            .unwrap();
+            let incomplete_mapping = sqlx::query(
+                "INSERT INTO identity_targets \
+                     (id, workspace_id, identity_id, target_id, permissions_json, verified_at, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, '{\"state\":\"user_confirmed\",\"source\":\"user_confirmation\"}', \
+                         strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), \
+                         strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(&workspace_id)
+            .bind(&identity.id)
+            .bind(&incomplete_target_id)
+            .execute(database.pool())
+            .await;
+            assert!(
+                incomplete_mapping.is_err(),
+                "SQLite must reject Facebook Page links without an ID"
+            );
+        });
+    }
+
+    #[test]
+    fn a_legacy_mismatched_page_target_cannot_be_user_confirmed() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let (database, account_id) = fixture(&temp).await;
+            let identity = create_social_identity(
+                &database,
+                &account_id,
+                SocialIdentityKind::Page,
+                "page-001",
+                "Studio Page",
+            )
+            .await
+            .unwrap();
+            let target = create_identity_target(
+                &database,
+                &identity.id,
+                SocialTargetKind::Page,
+                "https://facebook.com/studio",
+                Some("page-001"),
+            )
+            .await
+            .unwrap();
+            set_identity_target_permission(
+                &database,
+                &target.id,
+                IdentityTargetPermissionState::UserConfirmed,
+            )
+            .await
+            .unwrap();
+            sqlx::query("DROP TRIGGER IF EXISTS social_targets_facebook_page_update")
+                .execute(database.pool())
+                .await
+                .unwrap();
+            sqlx::query("UPDATE social_targets SET external_id = 'page-999' WHERE id = ?1")
+                .bind(&target.target_id)
+                .execute(database.pool())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                set_identity_target_permission(
+                    &database,
+                    &target.id,
+                    IdentityTargetPermissionState::UserConfirmed,
+                )
+                .await,
+                Err(SocialIdentityError::PageIdentityMismatch)
+            );
+            let revoked = set_identity_target_permission(
+                &database,
+                &target.id,
+                IdentityTargetPermissionState::NeedsConfirmation,
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                revoked.permission_state,
+                IdentityTargetPermissionState::NeedsConfirmation
+            );
+            assert_eq!(revoked.permission_confirmed_at, None);
+        });
+    }
+
+    #[test]
+    fn legacy_incomplete_facebook_page_link_cannot_be_user_confirmed() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let (database, account_id) = fixture(&temp).await;
+            let identity = create_social_identity(
+                &database,
+                &account_id,
+                SocialIdentityKind::Page,
+                "page-001",
+                "Studio Page",
+            )
+            .await
+            .unwrap();
+            sqlx::query("DROP TRIGGER IF EXISTS identity_targets_facebook_page_insert")
+                .execute(database.pool())
+                .await
+                .unwrap();
+            let workspace_id: String = sqlx::query_scalar(
+                "SELECT json_extract(value_json, '$') FROM app_metadata \
+                 WHERE key = 'selected_workspace_id'",
+            )
+            .fetch_one(database.pool())
+            .await
+            .unwrap();
+            let target_id = uuid::Uuid::new_v4().to_string();
+            sqlx::query(
+                "INSERT INTO social_targets \
+                     (id, workspace_id, platform, kind, canonical_url, external_id, created_at, updated_at) \
+                 VALUES (?1, ?2, 'facebook', 'page', 'https://facebook.com/incomplete', NULL, \
+                         strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(&target_id)
+            .bind(&workspace_id)
+            .execute(database.pool())
+            .await
+            .unwrap();
+            let mapping_id = uuid::Uuid::new_v4().to_string();
+            sqlx::query(
+                "INSERT INTO identity_targets \
+                     (id, workspace_id, identity_id, target_id, permissions_json, verified_at, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, '{\"state\":\"user_confirmed\",\"source\":\"user_confirmation\"}', \
+                         strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), \
+                         strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(&mapping_id)
+            .bind(&workspace_id)
+            .bind(&identity.id)
+            .bind(&target_id)
+            .execute(database.pool())
+            .await
+            .unwrap();
+
+            assert_eq!(
+                set_identity_target_permission(
+                    &database,
+                    &mapping_id,
+                    IdentityTargetPermissionState::UserConfirmed,
+                )
+                .await,
+                Err(SocialIdentityError::PageIdentityMismatch)
+            );
+            let revoked = set_identity_target_permission(
+                &database,
+                &mapping_id,
+                IdentityTargetPermissionState::NeedsConfirmation,
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                revoked.permission_state,
+                IdentityTargetPermissionState::NeedsConfirmation
+            );
+            assert_eq!(revoked.permission_confirmed_at, None);
+        });
+    }
+
+    #[test]
+    fn legacy_off_host_facebook_group_cannot_be_action_ready() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let (database, account_id) = fixture(&temp).await;
+            let identity = create_social_identity(
+                &database,
+                &account_id,
+                SocialIdentityKind::Personal,
+                "person-1",
+                "Studio",
+            )
+            .await
+            .unwrap();
+            let workspace_id: String = sqlx::query_scalar(
+                "SELECT json_extract(value_json, '$') FROM app_metadata \
+                 WHERE key = 'selected_workspace_id'",
+            )
+            .fetch_one(database.pool())
+            .await
+            .unwrap();
+            sqlx::query("DROP TRIGGER social_targets_facebook_url_insert")
+                .execute(database.pool())
+                .await
+                .unwrap();
+            sqlx::query("DROP TRIGGER identity_targets_facebook_url_insert")
+                .execute(database.pool())
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO social_targets \
+                     (id, workspace_id, platform, kind, canonical_url, external_id, created_at, updated_at) \
+                 VALUES ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', ?1, 'facebook', 'group', \
+                     'https://example.test/groups/legacy', 'group-legacy', \
+                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(&workspace_id)
+            .execute(database.pool())
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO identity_targets \
+                     (id, workspace_id, identity_id, target_id, permissions_json, verified_at, created_at, updated_at) \
+                 VALUES ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', ?1, ?2, \
+                     'cccccccc-cccc-4ccc-8ccc-cccccccccccc', \
+                     '{\"state\":\"user_confirmed\",\"source\":\"user_confirmation\"}', \
+                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), \
+                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(&workspace_id)
+            .bind(&identity.id)
+            .execute(database.pool())
+            .await
+            .unwrap();
+
+            assert_eq!(
+                assert_identity_target_action_ready(
+                    &database,
+                    &identity.id,
+                    "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                )
+                .await,
+                Err(SocialIdentityError::InvalidTargetUrl)
+            );
+        });
+    }
+
+    #[test]
+    fn facebook_page_action_readiness_requires_manual_url_attestation() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let (database, account_id) = fixture(&temp).await;
+            let identity = create_social_identity(
+                &database,
+                &account_id,
+                SocialIdentityKind::Page,
+                "page-001",
+                "Studio Page",
+            )
+            .await
+            .unwrap();
+            let target = create_identity_target(
+                &database,
+                &identity.id,
+                SocialTargetKind::Page,
+                "https://facebook.com/studio",
+                Some("page-001"),
+            )
+            .await
+            .unwrap();
+            set_identity_target_permission(
+                &database,
+                &target.id,
+                IdentityTargetPermissionState::UserConfirmed,
+            )
+            .await
+            .unwrap();
+
+            assert_eq!(
+                assert_identity_target_action_ready(&database, &identity.id, &target.target_id)
+                    .await,
+                Err(SocialIdentityError::PageUrlNotConfirmed)
             );
         });
     }
@@ -880,9 +1406,9 @@ mod tests {
             let target = create_identity_target(
                 &database,
                 &identity.id,
-                SocialTargetKind::Page,
-                "https://example.test/page/1",
-                Some("page-1"),
+                SocialTargetKind::Group,
+                "https://www.facebook.com/groups/1",
+                None,
             )
             .await
             .unwrap();
@@ -890,9 +1416,9 @@ mod tests {
                 create_identity_target(
                     &database,
                     &identity.id,
-                    SocialTargetKind::Page,
-                    "https://example.test/page/1?ref=copy",
-                    Some("page-1"),
+                    SocialTargetKind::Group,
+                    "https://www.facebook.com/groups/1?ref=copy",
+                    None,
                 )
                 .await,
                 Err(SocialIdentityError::DuplicateRelationship)
@@ -927,11 +1453,14 @@ mod tests {
                 &database,
                 &identity.id,
                 SocialTargetKind::Page,
-                "https://example.test/page/one",
-                None,
+                "https://facebook.com/page-one",
+                Some("page-one"),
             )
             .await
             .unwrap();
+            confirm_facebook_page_url(&database, &target.id, true)
+                .await
+                .unwrap();
 
             let result =
                 assert_identity_target_action_ready(&database, &identity.id, &target.target_id)
@@ -944,7 +1473,7 @@ mod tests {
     }
 
     #[test]
-    fn a_user_can_confirm_and_revoke_access_for_one_identity_target() {
+    fn a_user_can_confirm_and_url_changes_revoke_readiness() {
         let temp = TempDirectory::new();
         tauri::async_runtime::block_on(async {
             let (database, account_id) = fixture(&temp).await;
@@ -961,11 +1490,14 @@ mod tests {
                 &database,
                 &identity.id,
                 SocialTargetKind::Page,
-                "https://example.test/page/one",
-                None,
+                "https://facebook.com/page-one",
+                Some("page-one"),
             )
             .await
             .unwrap();
+            confirm_facebook_page_url(&database, &target.id, true)
+                .await
+                .unwrap();
             assert_eq!(
                 target.permission_state,
                 IdentityTargetPermissionState::NeedsConfirmation
@@ -997,6 +1529,20 @@ mod tests {
             assert_identity_target_action_ready(&database, &identity.id, &target.target_id)
                 .await
                 .unwrap();
+
+            sqlx::query(
+                "UPDATE social_targets SET canonical_url = 'https://facebook.com/studio-updated' \
+                 WHERE id = ?1",
+            )
+            .bind(&target.target_id)
+            .execute(database.pool())
+            .await
+            .unwrap();
+            assert_eq!(
+                assert_identity_target_action_ready(&database, &identity.id, &target.target_id)
+                    .await,
+                Err(SocialIdentityError::PageUrlNotConfirmed)
+            );
 
             let revoked = set_identity_target_permission(
                 &database,
@@ -1037,8 +1583,8 @@ mod tests {
                 &database,
                 &identity.id,
                 SocialTargetKind::Page,
-                "https://example.test/page/one",
-                None,
+                "https://www.facebook.com/page-one",
+                Some("page-one"),
             )
             .await
             .unwrap();
@@ -1082,8 +1628,8 @@ mod tests {
                 &database,
                 &identity.id,
                 SocialTargetKind::Page,
-                "https://example.test/page/one",
-                None,
+                "https://www.facebook.com/page-one",
+                Some("page-one"),
             )
             .await
             .unwrap();
@@ -1115,8 +1661,8 @@ mod tests {
             let target = create_identity_target(
                 &database,
                 &identity.id,
-                SocialTargetKind::Page,
-                "https://example.test/page/1",
+                SocialTargetKind::Group,
+                "https://www.facebook.com/groups/1",
                 None,
             )
             .await
@@ -1163,6 +1709,137 @@ mod tests {
                     .await,
                 Err(SocialIdentityError::IdentityTargetNotFound)
             );
+        });
+    }
+
+    #[test]
+    fn facebook_group_identity_target_rejects_non_facebook_urls() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let (database, account_id) = fixture(&temp).await;
+            let identity = create_social_identity(
+                &database,
+                &account_id,
+                SocialIdentityKind::Personal,
+                "person-1",
+                "Studio",
+            )
+            .await
+            .unwrap();
+
+            assert_eq!(
+                create_identity_target(
+                    &database,
+                    &identity.id,
+                    SocialTargetKind::Group,
+                    "https://example.test/groups/not-facebook",
+                    Some("group-1"),
+                )
+                .await,
+                Err(SocialIdentityError::InvalidTargetUrl)
+            );
+        });
+    }
+
+    #[test]
+    fn sqlite_rejects_non_facebook_group_target_urls_on_insert_and_update() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let (database, account_id) = fixture(&temp).await;
+            let identity = create_social_identity(
+                &database,
+                &account_id,
+                SocialIdentityKind::Personal,
+                "person-1",
+                "Studio",
+            )
+            .await
+            .unwrap();
+            let workspace_id: String = sqlx::query_scalar(
+                "SELECT json_extract(value_json, '$') FROM app_metadata \
+                 WHERE key = 'selected_workspace_id'",
+            )
+            .fetch_one(database.pool())
+            .await
+            .unwrap();
+            assert!(sqlx::query(
+                "INSERT INTO social_targets \
+                     (id, workspace_id, platform, kind, canonical_url, external_id, created_at, updated_at) \
+                 VALUES ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', ?1, 'facebook', 'group', \
+                     'https://example.test/groups/legacy', 'group-legacy', \
+                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(&workspace_id)
+            .execute(database.pool())
+            .await
+            .is_err());
+
+            sqlx::query(
+                "INSERT INTO social_targets \
+                     (id, workspace_id, platform, kind, canonical_url, external_id, created_at, updated_at) \
+                 VALUES ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', ?1, 'facebook', 'group', \
+                     'https://www.facebook.com/groups/unlinked', 'group-unlinked', \
+                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(&workspace_id)
+            .execute(database.pool())
+            .await
+            .unwrap();
+            assert!(sqlx::query(
+                "UPDATE social_targets SET canonical_url = 'https://example.test/groups/unlinked' \
+                 WHERE id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'",
+            )
+            .execute(database.pool())
+            .await
+            .is_err());
+
+            sqlx::query("DROP TRIGGER social_targets_facebook_url_insert")
+                .execute(database.pool())
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO social_targets \
+                     (id, workspace_id, platform, kind, canonical_url, external_id, created_at, updated_at) \
+                 VALUES ('ffffffff-ffff-4fff-8fff-ffffffffffff', ?1, 'facebook', 'group', \
+                     'https://example.test/groups/legacy', 'group-legacy', \
+                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(&workspace_id)
+            .execute(database.pool())
+            .await
+            .unwrap();
+            assert!(
+                sqlx::query(
+                    "INSERT INTO identity_targets \
+                     (id, workspace_id, identity_id, target_id, created_at, updated_at) \
+                 VALUES ('abababab-abab-4bab-8bab-abababababab', ?1, ?2, \
+                     'ffffffff-ffff-4fff-8fff-ffffffffffff', \
+                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+                )
+                .bind(&workspace_id)
+                .bind(&identity.id)
+                .execute(database.pool())
+                .await
+                .is_err()
+            );
+
+            let target = create_identity_target(
+                &database,
+                &identity.id,
+                SocialTargetKind::Group,
+                "https://www.facebook.com/groups/group-1",
+                Some("group-1"),
+            )
+            .await
+            .unwrap();
+            assert!(sqlx::query(
+                "UPDATE social_targets SET canonical_url = 'https://example.test/groups/legacy' \
+                 WHERE id = ?1",
+            )
+            .bind(target.target_id)
+            .execute(database.pool())
+            .await
+            .is_err());
         });
     }
 
@@ -1263,8 +1940,8 @@ mod tests {
                 &database,
                 &identity.id,
                 SocialTargetKind::Page,
-                "https://example.test/page/1",
-                None,
+                "https://www.facebook.com/page-1",
+                Some("page-1"),
             )
             .await
             .unwrap();
@@ -1297,8 +1974,8 @@ mod tests {
                     &database,
                     &identity.id,
                     SocialTargetKind::Page,
-                    "https://example.test/page/1",
-                    None,
+                    "https://www.facebook.com/page-1",
+                    Some("page-1"),
                 )
                 .await,
                 Err(SocialIdentityError::ProfileArchived)

@@ -509,16 +509,28 @@ async fn ensure_action_ready(
             String,
             String,
             String,
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            String,
         ),
     >(
         "SELECT identity_targets.id, profiles.status, social_accounts.verified_at, \
                 identity_targets.permissions_json, identity_targets.verified_at, \
-                social_accounts.health, social_accounts.platform, social_targets.platform \
+                social_accounts.health, social_accounts.platform, social_targets.platform, \
+                social_identities.kind, social_identities.external_id, social_targets.kind, \
+                social_targets.external_id, facebook_page_url_confirmations.confirmed_at, \
+                social_targets.canonical_url \
          FROM identity_targets \
          JOIN social_identities ON social_identities.id = identity_targets.identity_id \
          JOIN social_targets ON social_targets.id = identity_targets.target_id \
          JOIN social_accounts ON social_accounts.id = social_identities.account_id \
          JOIN profiles ON profiles.id = social_accounts.profile_id \
+         LEFT JOIN facebook_page_url_confirmations \
+             ON facebook_page_url_confirmations.identity_target_id = identity_targets.id \
+             AND facebook_page_url_confirmations.workspace_id = identity_targets.workspace_id \
          WHERE identity_targets.identity_id = ?1 AND identity_targets.target_id = ?2 \
              AND identity_targets.workspace_id = ?3 AND social_identities.workspace_id = ?3 \
              AND social_targets.workspace_id = ?3 AND profiles.workspace_id = ?3",
@@ -538,6 +550,12 @@ async fn ensure_action_ready(
         health,
         account_platform,
         target_platform,
+        identity_kind,
+        identity_external_id,
+        target_kind,
+        target_external_id,
+        page_url_confirmed_at,
+        target_url,
     ) = row;
     let permission: Value =
         serde_json::from_str(&permissions).map_err(|_| ActionApprovalError::ActionNotReady)?;
@@ -548,6 +566,21 @@ async fn ensure_action_ready(
         || account_platform != target_platform
         || permission.get("state").and_then(Value::as_str) != Some("user_confirmed")
         || permission.get("source").and_then(Value::as_str) != Some("user_confirmation")
+    {
+        return Err(ActionApprovalError::ActionNotReady);
+    }
+    if account_platform == "facebook"
+        && matches!(target_kind.as_str(), "page" | "group")
+        && !crate::facebook_targets::canonical_facebook_url(&target_url)
+            .is_ok_and(|canonical| canonical == target_url)
+    {
+        return Err(ActionApprovalError::ActionNotReady);
+    }
+    if account_platform == "facebook"
+        && target_kind == "page"
+        && (identity_kind != "page"
+            || target_external_id.as_deref() != Some(identity_external_id.as_str())
+            || page_url_confirmed_at.is_none())
     {
         return Err(ActionApprovalError::ActionNotReady);
     }
@@ -627,6 +660,7 @@ mod tests {
     };
     use crate::{
         database::Database,
+        facebook_targets::confirm_facebook_page_url,
         profiles::create_profile,
         social_accounts::{SocialAccountHealth, create_social_account, set_social_account_health},
         social_identity_targets::{
@@ -711,7 +745,7 @@ mod tests {
             &identity.id,
             SocialTargetKind::Page,
             "https://facebook.com/studio",
-            Some("target-001"),
+            Some("page-001"),
         )
         .await
         .expect("create target");
@@ -722,6 +756,9 @@ mod tests {
         )
         .await
         .expect("confirm identity-target link");
+        confirm_facebook_page_url(&database, &confirmed.id, true)
+            .await
+            .expect("confirm the Facebook Page URL to its ID");
         Fixture {
             database,
             identity_id: identity.id,
@@ -833,6 +870,147 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn mismatched_facebook_page_id_cannot_create_action_approval() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let fixture = fixture(&temp).await;
+            sqlx::query("DROP TRIGGER IF EXISTS social_targets_facebook_page_update")
+                .execute(fixture.database.pool())
+                .await
+                .expect("simulate a pre-guard legacy Page row");
+            sqlx::query("UPDATE social_targets SET external_id = 'page-999' WHERE id = ?1")
+                .bind(&fixture.target_id)
+                .execute(fixture.database.pool())
+                .await
+                .expect("create mismatched legacy Page row");
+
+            let result = create_action_approval(
+                &fixture.database,
+                &fixture.identity_id,
+                &fixture.target_id,
+                ActionKind::PublishPost,
+                &publish_payload(),
+                900,
+            )
+            .await;
+
+            assert!(matches!(result, Err(ActionApprovalError::ActionNotReady)));
+        });
+    }
+
+    #[test]
+    fn facebook_page_approval_requires_manual_url_attestation() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let fixture = fixture(&temp).await;
+            sqlx::query(
+                "DELETE FROM facebook_page_url_confirmations WHERE identity_target_id = ?1",
+            )
+            .bind(&fixture.mapping_id)
+            .execute(fixture.database.pool())
+            .await
+            .unwrap();
+
+            let result = create_action_approval(
+                &fixture.database,
+                &fixture.identity_id,
+                &fixture.target_id,
+                ActionKind::PublishPost,
+                &publish_payload(),
+                900,
+            )
+            .await;
+
+            assert!(matches!(result, Err(ActionApprovalError::ActionNotReady)));
+        });
+    }
+
+    #[test]
+    fn facebook_page_url_change_requires_a_fresh_manual_attestation_for_approval() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let fixture = fixture(&temp).await;
+            sqlx::query(
+                "UPDATE social_targets SET canonical_url = 'https://facebook.com/studio-updated' \
+                 WHERE id = ?1",
+            )
+            .bind(&fixture.target_id)
+            .execute(fixture.database.pool())
+            .await
+            .unwrap();
+
+            let result = create_action_approval(
+                &fixture.database,
+                &fixture.identity_id,
+                &fixture.target_id,
+                ActionKind::PublishPost,
+                &publish_payload(),
+                900,
+            )
+            .await;
+
+            assert!(matches!(result, Err(ActionApprovalError::ActionNotReady)));
+        });
+    }
+
+    #[test]
+    fn legacy_off_host_facebook_group_cannot_receive_action_approval() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let fixture = fixture(&temp).await;
+            let identity = create_social_identity(
+                &fixture.database,
+                &fixture.account_id,
+                SocialIdentityKind::Personal,
+                "person-legacy",
+                "Studio Profile",
+            )
+            .await
+            .unwrap();
+            let target = create_identity_target(
+                &fixture.database,
+                &identity.id,
+                SocialTargetKind::Group,
+                "https://www.facebook.com/groups/group-legacy",
+                Some("group-legacy"),
+            )
+            .await
+            .unwrap();
+            set_identity_target_permission(
+                &fixture.database,
+                &target.id,
+                IdentityTargetPermissionState::UserConfirmed,
+            )
+            .await
+            .unwrap();
+            sqlx::query("DROP TRIGGER social_targets_facebook_url_update")
+                .execute(fixture.database.pool())
+                .await
+                .unwrap();
+            sqlx::query(
+                "UPDATE social_targets SET canonical_url = 'https://example.test/groups/group-legacy' \
+                 WHERE id = ?1",
+            )
+            .bind(&target.target_id)
+            .execute(fixture.database.pool())
+            .await
+            .unwrap();
+
+            let result = create_action_approval(
+                &fixture.database,
+                &identity.id,
+                &target.target_id,
+                ActionKind::PublishPost,
+                &publish_payload(),
+                900,
+            )
+            .await;
+
+            assert!(matches!(result, Err(ActionApprovalError::ActionNotReady)));
+        });
     }
 
     #[test]

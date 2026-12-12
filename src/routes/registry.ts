@@ -110,7 +110,7 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Targets",
     group: "Social",
     featureIds: ["F04-01"],
-    implemented: false,
+    implemented: true,
     navigation: true,
   },
   {

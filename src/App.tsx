@@ -19,6 +19,7 @@ import ActionApprovalsPage from "@/features/approvals/ActionApprovalsPage";
 import ActivityPage from "@/features/activity/ActivityPage";
 import WorkflowRecorderPage from "@/features/automation/WorkflowRecorderPage";
 import IntegrationsPage from "@/features/integrations/IntegrationsPage";
+import TargetsPage from "@/features/targets/TargetsPage";
 import {
   resolveRoute,
   routePathFromLocation,
@@ -121,6 +122,10 @@ function RouteContent({ route, path }: { route: RouteDefinition | undefined; pat
 
   if (route.path === "/integrations") {
     return <IntegrationsPage />;
+  }
+
+  if (route.path === "/targets") {
+    return <TargetsPage />;
   }
 
   return <RoutePlaceholder route={route} />;

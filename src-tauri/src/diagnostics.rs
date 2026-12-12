@@ -215,7 +215,7 @@ mod tests {
             assert!(matches!(
                 AppDiagnostics::collect(&state).await.database,
                 DatabaseHealth::Available {
-                    schema_version: 20,
+                    schema_version: 21,
                     ..
                 }
             ));

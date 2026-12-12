@@ -17,6 +17,7 @@
     "test:e2e:activity": "node scripts/e2e-activity.mjs",
     "test:e2e:workflow-recorder": "node scripts/e2e-workflow-recorder.mjs",
     "test:e2e:integrations": "node scripts/e2e-integrations.mjs",
+    "test:e2e:targets": "npm run build && node scripts/e2e-targets.mjs",
     "test:chrome": "node scripts/smoke-installed-chrome.mjs",
     "prepare:sidecar": "node scripts/prepare-browser-runtime.mjs",
     "prepare:test-browser": "node scripts/prepare-test-browser.mjs",

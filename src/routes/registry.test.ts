@@ -144,4 +144,13 @@ describe("typed route registry", () => {
       implemented: true,
     });
   });
+
+  it("marks the local Facebook target registry as implemented", async () => {
+    const { routeRegistry } = await loadRegistry();
+
+    expect(routeRegistry.find((route) => route.path === "/targets")).toMatchObject({
+      featureIds: ["F04-01"],
+      implemented: true,
+    });
+  });
 });

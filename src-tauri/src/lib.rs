@@ -7,6 +7,7 @@ mod diagnostics;
 mod errors;
 mod evidence;
 mod extensions;
+mod facebook_targets;
 mod job_queue;
 mod network_configs;
 mod network_proxy;
@@ -706,6 +707,80 @@ async fn set_identity_target_permission(
     .map_err(errors::AppError::from)
 }
 
+#[tauri::command]
+async fn list_facebook_targets(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+) -> Result<Vec<facebook_targets::FacebookTargetSummary>, errors::AppError> {
+    let database = state.database().await?;
+    facebook_targets::list_facebook_targets(&database)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn create_facebook_target(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    identity_id: String,
+    kind: facebook_targets::FacebookTargetKind,
+    target_url: String,
+    external_id: Option<String>,
+    confirm_page_url: bool,
+    relevance_note: Option<String>,
+) -> Result<facebook_targets::FacebookTargetSummary, errors::AppError> {
+    let database = state.database().await?;
+    facebook_targets::create_facebook_target(
+        &database,
+        &identity_id,
+        kind,
+        &target_url,
+        external_id.as_deref(),
+        confirm_page_url,
+        relevance_note.as_deref(),
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn record_facebook_target_review(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    mapping_id: String,
+    access_state: facebook_targets::FacebookAccessState,
+    posting_permission: facebook_targets::FacebookPostingPermission,
+    confirm_manual_check: bool,
+) -> Result<facebook_targets::FacebookTargetSummary, errors::AppError> {
+    let database = state.database().await?;
+    facebook_targets::record_facebook_target_review(
+        &database,
+        &mapping_id,
+        access_state,
+        posting_permission,
+        confirm_manual_check,
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn record_facebook_group_membership(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    mapping_id: String,
+    membership_state: facebook_targets::FacebookGroupMembershipState,
+    relevance_note: Option<String>,
+    confirm_manual_check: bool,
+) -> Result<facebook_targets::FacebookTargetSummary, errors::AppError> {
+    let database = state.database().await?;
+    facebook_targets::record_facebook_group_membership(
+        &database,
+        &mapping_id,
+        membership_state,
+        relevance_note.as_deref(),
+        confirm_manual_check,
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
 #[tauri::command(rename_all = "camelCase")]
 async fn create_action_approval(
     state: tauri::State<'_, diagnostics::DatabaseState>,
@@ -735,6 +810,18 @@ async fn list_action_approvals(
 ) -> Result<Vec<action_approvals::ActionApprovalSummary>, errors::AppError> {
     let database = state.database().await?;
     action_approvals::list_action_approvals(&database, &workspace_id)
+        .await
+        .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn confirm_facebook_page_url(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    mapping_id: String,
+    confirm_manual_check: bool,
+) -> Result<facebook_targets::FacebookTargetSummary, errors::AppError> {
+    let database = state.database().await?;
+    facebook_targets::confirm_facebook_page_url(&database, &mapping_id, confirm_manual_check)
         .await
         .map_err(errors::AppError::from)
 }
@@ -1741,6 +1828,11 @@ pub fn run() {
             create_identity_target,
             remove_identity_target,
             set_identity_target_permission,
+            list_facebook_targets,
+            create_facebook_target,
+            confirm_facebook_page_url,
+            record_facebook_target_review,
+            record_facebook_group_membership,
             create_action_approval,
             list_action_approvals,
             approve_action_approval,

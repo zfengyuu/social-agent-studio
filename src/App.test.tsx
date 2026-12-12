@@ -217,6 +217,22 @@ describe("application route shell", () => {
     expect(screen.queryByText("Not implemented")).not.toBeInTheDocument();
   });
 
+  it("opens the workspace-scoped Facebook target registry", async () => {
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "get_selected_workspace") return { id: "workspace-a" } as never;
+      if (command === "list_social_identities") return [] as never;
+      if (command === "list_facebook_targets") return [] as never;
+      return undefined as never;
+    });
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("link", { name: "Targets" }));
+
+    expect(await screen.findByRole("heading", { name: "Facebook targets" })).toBeInTheDocument();
+    expect(await screen.findByText("No Facebook Pages or groups are in this workspace yet.")).toBeInTheDocument();
+    expect(screen.queryByText("Not implemented")).not.toBeInTheDocument();
+  });
+
   it("opens the implemented Extension library route", async () => {
     invokeMock.mockImplementation(async (command) => {
       if (command === "get_selected_workspace")
