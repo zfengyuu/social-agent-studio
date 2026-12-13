@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { appErrorMessage } from "@/lib/app-errors";
+import { appErrorKey } from "@/lib/app-errors";
+import { uiLocaleFromLanguage } from "@/i18n/locale";
+import { formatDateTime } from "@/lib/locale-format";
 
 type EvidenceSummary = {
   id: string;
@@ -18,13 +21,6 @@ type EvidenceSummary = {
 
 type EvidenceDeleteResult = { cleanupPending: boolean };
 
-function dateLabel(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
-}
-
 export function ProfileEvidencePanel({
   profileId,
   canCapture,
@@ -32,6 +28,9 @@ export function ProfileEvidencePanel({
   profileId: string;
   canCapture: boolean;
 }) {
+  const { t, i18n } = useTranslation("profiles");
+  const { t: errorsT } = useTranslation("errors");
+  const locale = uiLocaleFromLanguage(i18n.language);
   const [items, setItems] = useState<EvidenceSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -60,7 +59,7 @@ export function ProfileEvidencePanel({
       setItems(evidence);
     } catch (error) {
       if (activeProfileId.current === requestedProfileId) {
-        setLoadError(appErrorMessage(error, "Saved screenshots are unavailable."));
+        setLoadError(appErrorKey(error, "evidence.loadFailed"));
       }
     } finally {
       if (activeProfileId.current === requestedProfileId) setLoading(false);
@@ -96,7 +95,7 @@ export function ProfileEvidencePanel({
       }
     } catch (error) {
       if (activeProfileId.current === requestedProfileId) {
-        setActionError(appErrorMessage(error, "The current browser page could not be saved."));
+        setActionError(appErrorKey(error, "evidence.captureFailed"));
       }
     } finally {
       if (activeProfileId.current === requestedProfileId) setCapturing(false);
@@ -145,7 +144,7 @@ export function ProfileEvidencePanel({
       setCleanupPending(result.cleanupPending);
     } catch (error) {
       if (activeProfileId.current === requestedProfileId) {
-        setActionError(appErrorMessage(error, "The screenshot could not be deleted."));
+        setActionError(appErrorKey(error, "evidence.deleteFailed"));
       }
     } finally {
       if (activeProfileId.current === requestedProfileId) setDeletingId(null);
@@ -156,14 +155,14 @@ export function ProfileEvidencePanel({
     <section aria-labelledby="evidence-heading" className="space-y-4 rounded-xl border border-border bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="evidence-heading" className="text-lg font-semibold">Evidence and screenshots</h2>
+          <h2 id="evidence-heading" className="text-lg font-semibold">{t("evidence.title")}</h2>
           <p className="text-sm text-muted-foreground">
-            Private viewport captures stay on this device and expire after 30 days.
+            {t("evidence.description")}
           </p>
         </div>
         {canCapture && !privacyWarningOpen && (
           <Button type="button" variant="outline" onClick={() => setPrivacyWarningOpen(true)} disabled={capturing}>
-            Capture screenshot
+            {t("evidence.capture")}
           </Button>
         )}
       </div>
@@ -171,15 +170,14 @@ export function ProfileEvidencePanel({
       {privacyWarningOpen && (
         <div role="alert" className="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
           <p>
-            This screenshot may contain names, messages, or other personal data. It will be stored locally on this device
-            and is not automatically redacted. Review the current page before saving.
+            {t("evidence.privacyWarning")}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={() => void capture()} disabled={capturing}>
-              {capturing ? "Capturing…" : "Capture and save locally"}
+              {capturing ? t("evidence.capturing") : t("evidence.captureSave")}
             </Button>
             <Button type="button" variant="outline" onClick={() => setPrivacyWarningOpen(false)} disabled={capturing}>
-              Cancel
+              {t("evidence.cancel")}
             </Button>
           </div>
         </div>
@@ -187,33 +185,33 @@ export function ProfileEvidencePanel({
 
       {!canCapture && (
         <p className="text-sm text-muted-foreground">
-          Open this profile browser in worker mode to capture the current page.
+          {t("evidence.workerModeRequired")}
         </p>
       )}
-      {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
+      {actionError && <p role="alert" className="text-sm text-destructive">{errorsT(actionError)}</p>}
       {cleanupPending && (
         <p role="status" className="text-sm text-muted-foreground">
-          The screenshot was removed. File cleanup is pending and will be retried automatically.
+          {t("evidence.cleanupPending")}
         </p>
       )}
       {loadError && (
         <div className="space-y-2">
-          <p role="alert" className="text-sm text-destructive">{loadError}</p>
-          <Button type="button" size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          <p role="alert" className="text-sm text-destructive">{errorsT(loadError)}</p>
+          <Button type="button" size="sm" variant="outline" onClick={() => void load()}>{t("evidence.retry")}</Button>
         </div>
       )}
       {loading ? (
-        <p role="status" className="text-sm text-muted-foreground">Loading saved screenshots…</p>
+        <p role="status" className="text-sm text-muted-foreground">{t("evidence.loading")}</p>
       ) : items.length === 0 && !loadError ? (
-        <p className="text-sm text-muted-foreground">No screenshots saved for this profile.</p>
+        <p className="text-sm text-muted-foreground">{t("evidence.empty")}</p>
       ) : (
         <ul className="space-y-3">
           {items.map((item) => (
             <li key={item.id}>
-              <article aria-label={item.title || "Saved screenshot"} className="space-y-3 rounded-lg border border-border/70 p-3">
+              <article aria-label={item.title || t("evidence.savedScreenshot")} className="space-y-3 rounded-lg border border-border/70 p-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
-                    <h3 className="font-medium">{item.title || "Untitled page"}</h3>
+                    <h3 className="font-medium">{item.title || t("evidence.untitledPage")}</h3>
                     <a
                       className="block max-w-full truncate text-sm text-primary underline-offset-4 hover:underline"
                       href={item.sourceUrl}
@@ -223,9 +221,9 @@ export function ProfileEvidencePanel({
                       {item.sourceUrl}
                     </a>
                     <p className="text-xs text-muted-foreground">
-                      Captured <time dateTime={item.capturedAt}>{dateLabel(item.capturedAt)}</time>
-                      {item.httpStatus ? ` · HTTP ${item.httpStatus}` : " · HTTP status unavailable"}
-                      {` · ${item.completeness} capture`}
+                      {t("evidence.captured", { date: formatDateTime(item.capturedAt, locale) })}
+                      {item.httpStatus ? ` · HTTP ${item.httpStatus}` : ` · ${t("evidence.httpUnavailable")}`}
+                      {` · ${t(`evidence.completeness.${item.completeness}`)} ${t("evidence.captureLabel")}`}
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-wrap gap-2">
@@ -238,10 +236,10 @@ export function ProfileEvidencePanel({
                           ? (setPreviewId(null), setPreviewData(null))
                           : void showPreview(item)}
                       >
-                        {previewId === item.id ? "Hide screenshot" : "Show screenshot"}
+                        {previewId === item.id ? t("evidence.hideScreenshot") : t("evidence.showScreenshot")}
                       </Button>
                     ) : (
-                      <span className="self-center text-xs text-muted-foreground">Screenshot unavailable</span>
+                      <span className="self-center text-xs text-muted-foreground">{t("evidence.unavailable")}</span>
                     )}
                     <Button
                       type="button"
@@ -250,7 +248,7 @@ export function ProfileEvidencePanel({
                       onClick={() => setDeleteId(item.id)}
                       disabled={Boolean(deletingId)}
                     >
-                      Delete screenshot
+                      {t("evidence.deleteScreenshot")}
                     </Button>
                   </div>
                 </div>
@@ -259,17 +257,17 @@ export function ProfileEvidencePanel({
                   <img
                     className="max-h-[32rem] w-full rounded-md border border-border object-contain"
                     src={previewData}
-                    alt={`Screenshot of ${item.title || "saved page"}`}
+                    alt={t("evidence.screenshotAlt", { title: item.title || t("evidence.savedPage") })}
                   />
                 )}
                 {previewId === item.id && previewErrorId === item.id && (
                   <p role="status" className="text-sm text-destructive">
-                    This screenshot is missing or failed its integrity check. Delete it to remove its metadata.
+                    {t("evidence.integrityFailed")}
                   </p>
                 )}
                 {deleteId === item.id && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/50 p-2">
-                    <p className="text-sm">Delete this locally stored screenshot?</p>
+                    <p className="text-sm">{t("evidence.confirmDelete")}</p>
                     <div className="flex gap-2">
                       <Button
                         type="button"
@@ -278,10 +276,10 @@ export function ProfileEvidencePanel({
                         onClick={() => void deleteEvidence(item)}
                         disabled={deletingId === item.id}
                       >
-                        {deletingId === item.id ? "Deleting…" : "Confirm delete"}
+                        {deletingId === item.id ? t("evidence.deleting") : t("evidence.confirmDeleteButton")}
                       </Button>
                       <Button type="button" size="sm" variant="outline" onClick={() => setDeleteId(null)} disabled={Boolean(deletingId)}>
-                        Cancel
+                        {t("evidence.cancel")}
                       </Button>
                     </div>
                   </div>

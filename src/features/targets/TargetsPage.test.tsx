@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TargetsPage from "./TargetsPage";
+import { renderWithLocale } from "@/test/i18n-test-utils";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -132,6 +133,29 @@ describe("TargetsPage", () => {
     expect(invokeMock.mock.calls.some(([command]) => String(command).includes("publish") || String(command).includes("fetch"))).toBe(false);
   });
 
+  it("localizes manual target safeguards and keeps Facebook URLs as data", async () => {
+    const existing = target({
+      kind: "page", canonicalUrl: "https://www.facebook.com/studio-page", externalId: "page-001",
+      identityId: pageIdentity.id, identityName: pageIdentity.displayName,
+      pageUrlConfirmedAt: null, accessState: "public",
+      postingPermission: "unknown", reviewSource: "user_confirmation", reviewedAt: "2026-12-12T12:00:00.000Z",
+    });
+    setup({ identities: [pageIdentity], targets: [existing] });
+    await renderWithLocale(<TargetsPage />, "vi");
+
+    expect(await screen.findByRole("heading", { name: "Đối tượng Facebook" })).toBeInTheDocument();
+    expect(screen.getByText(/chưa được Meta xác minh/i)).toBeInTheDocument();
+    expect(await screen.findByText(existing.canonicalUrl)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Studio Page/ })).toBeInTheDocument();
+    expect(screen.getByText("1 đối tượng")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", {
+      name: `Trạng thái truy cập của Studio Page tại ${existing.canonicalUrl}`,
+    })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Tôi đã tự xác nhận URL này thuộc ID Trang/)).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /Xác nhận URL Trang cho/ })).toBeDisabled();
+    expect(invokeMock).not.toHaveBeenCalledWith(expect.stringContaining("read_facebook"), expect.anything());
+  });
+
   it("exposes the reader only for a matching, locally read-ready Page target", async () => {
     const pageTarget = target({
       identityId: pageIdentity.id,
@@ -159,7 +183,7 @@ describe("TargetsPage", () => {
     await screen.findByRole("heading", { name: "Facebook targets" });
 
     fireEvent.change(screen.getByLabelText("Target type"), { target: { value: "group" } });
-    await screen.findByRole("option", { name: "Studio Profile · personal" });
+    await screen.findByRole("option", { name: "Studio Profile · Personal" });
     fireEvent.change(screen.getByLabelText("Facebook identity"), { target: { value: personalIdentity.id } });
     fireEvent.change(screen.getByLabelText("Facebook URL"), {
       target: { value: "https://www.facebook.com/groups/group-001" },
@@ -193,7 +217,7 @@ describe("TargetsPage", () => {
   it("blocks a Page ID mismatch and records explicit URL-to-Page confirmation", async () => {
     setup();
     render(<TargetsPage />);
-    await screen.findByRole("option", { name: "Studio Page · page" });
+    await screen.findByRole("option", { name: "Studio Page · Page" });
 
     fireEvent.change(screen.getByLabelText("Facebook URL"), {
       target: { value: "https://www.facebook.com/page-001" },

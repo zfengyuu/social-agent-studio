@@ -8,7 +8,9 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import i18n from "@/i18n";
 import ProfilesPage from "./ProfilesPage";
+import { renderWithLocale } from "@/test/i18n-test-utils";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -159,6 +161,42 @@ describe("ProfilesPage", () => {
     expect(invokeMock).toHaveBeenCalledWith("list_profiles", {
       archived: false,
     });
+  });
+
+  it("localizes profile controls while preserving user and platform values", async () => {
+    mockApi({
+      profiles: [profileA],
+      socialAccounts: [{
+        id: "account-1", profileId: profileA.id, platform: "facebook", externalId: "page-314",
+        health: "verified", verifiedAt: "2026-12-01T00:00:00.000Z", checkedAt: "2026-12-01T00:00:00.000Z",
+      }],
+      socialIdentities: [{
+        id: "identity-1", accountId: "account-1", platform: "facebook", kind: "page",
+        externalId: "page-314", displayName: "Studio Page",
+      }],
+      identityTargets: [{
+        id: "link-1", identityId: "identity-1", targetId: "target-1", platform: "facebook",
+        kind: "page", canonicalUrl: "https://www.facebook.com/studio-page", externalId: "page-314",
+        permissionState: "user_confirmed", permissionSource: "user_confirmation",
+        permissionConfirmedAt: "2026-12-01T00:00:00.000Z",
+      }],
+    });
+    await renderWithLocale(<ProfilesPage />, "vi");
+
+    expect(await screen.findByRole("heading", { name: "Tài khoản" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Thêm hồ sơ" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hồ sơ đang hoạt động" })).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Tìm hồ sơ" })).toHaveAttribute("placeholder", "Tìm theo tên");
+    expect(screen.getByText("Market team")).toBeInTheDocument();
+    expect(screen.getByText("facebook · page-314")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Tài khoản mạng xã hội" })).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { name: "facebook · tài khoản page-314" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Danh tính và đối tượng" })).toBeInTheDocument();
+    expect(screen.getByText("Studio Page · page-314")).toBeInTheDocument();
+    expect(screen.getByText("https://www.facebook.com/studio-page")).toBeInTheDocument();
+    expect(screen.getByText("Người dùng xác nhận · nền tảng chưa xác minh")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Thu hồi xác nhận quyền truy cập của Studio Page" })).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith(expect.stringContaining("update"), expect.anything());
   });
 
   it("creates a profile without sending workspace or storage identifiers", async () => {
@@ -1240,5 +1278,47 @@ describe("ProfilesPage", () => {
       await screen.findByRole("article", { name: "Market team" }),
     ).toBeInTheDocument();
     expect(invokeMock).toHaveBeenCalledWith("remove_tag", { tagId: tag.id });
+  });
+
+  it("retranslates identity refresh failures when the UI locale changes", async () => {
+    const account: TestSocialAccount = {
+      id: "6a83bb78-8146-47e8-8b92-9a312784b682",
+      profileId: profileA.id,
+      platform: "facebook",
+      externalId: "page-314",
+      health: "verified",
+      verifiedAt: "2026-12-01T00:00:00.000Z",
+      checkedAt: "2026-12-01T00:00:00.000Z",
+    };
+    let identityListCalls = 0;
+    mockApi({
+      profiles: [profileA],
+      socialAccounts: [account],
+      operations: {
+        list_social_identities: () => {
+          identityListCalls += 1;
+          if (identityListCalls > 1) throw { code: "organization_data_unavailable" };
+          return [];
+        },
+        create_social_identity: () => ({
+          id: "identity-1",
+          accountId: account.id,
+          platform: "facebook",
+          kind: "page",
+          externalId: "page-314",
+          displayName: "Studio Page",
+        }),
+      },
+    });
+    await renderWithLocale(<ProfilesPage />, "vi");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Thêm danh tính cho page-314" }));
+    fireEvent.change(screen.getByLabelText("Tên hiển thị"), { target: { value: "Studio Page" } });
+    fireEvent.change(screen.getByLabelText("ID hoặc tên danh tính"), { target: { value: "page-314" } });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu danh tính" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Đã lưu Danh tính nhưng không thể làm mới danh sách.");
+    await i18n.changeLanguage("en");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Identity was saved, but its list could not be refreshed.");
   });
 });

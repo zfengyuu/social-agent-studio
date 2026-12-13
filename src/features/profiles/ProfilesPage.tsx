@@ -5,6 +5,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,7 +40,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { appErrorMessage } from "@/lib/app-errors";
+import { appErrorKey } from "@/lib/app-errors";
+import { uiLocaleFromLanguage } from "@/i18n/locale";
+import { formatDate } from "@/lib/locale-format";
 import { routeHref } from "@/routes/registry";
 
 type ProfileSummary = {
@@ -102,13 +105,6 @@ function readViewPreference(): ViewMode {
   }
 }
 
-function safeErrorMessage(
-  error: unknown,
-  fallback = "Profile data is unavailable.",
-): string {
-  return appErrorMessage(error, fallback);
-}
-
 function selectedFolderAndDescendants(
   folderId: string,
   folders: FolderSummary[],
@@ -132,6 +128,9 @@ function selectedFolderAndDescendants(
 }
 
 export default function ProfilesPage() {
+  const { t, i18n } = useTranslation("profiles");
+  const { t: errorsT } = useTranslation("errors");
+  const locale = uiLocaleFromLanguage(i18n.language);
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
   const [folders, setFolders] = useState<FolderSummary[]>([]);
   const [tags, setTags] = useState<TagSummary[]>([]);
@@ -170,7 +169,7 @@ export default function ProfilesPage() {
   const [organizationFolderId, setOrganizationFolderId] = useState("");
   const [organizationTagIds, setOrganizationTagIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ key: string; values?: Record<string, string> } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -228,7 +227,7 @@ export default function ProfilesPage() {
       })
       .catch((loadError: unknown) => {
         if (active) {
-          setError(safeErrorMessage(loadError));
+          setError(appErrorKey(loadError, "profileDataUnavailable"));
           setLoadFailed(true);
         }
       })
@@ -351,7 +350,7 @@ export default function ProfilesPage() {
       setError(null);
     } catch (statusError) {
       setBrowserStates((states) => ({ ...states, [profile.id]: "error" }));
-      setError(safeErrorMessage(statusError, "Browser status is unavailable."));
+      setError(appErrorKey(statusError, "browserStatusUnavailable"));
     }
   }
 
@@ -383,9 +382,7 @@ export default function ProfilesPage() {
       });
       if (status.browserStatus !== expected) {
         setBrowserStates((states) => ({ ...states, [profile.id]: "error" }));
-        setError(
-          "Browser state could not be confirmed. Check its window and refresh status.",
-        );
+        setError("backend.browser_state_unconfirmed");
         return;
       }
       setBrowserStates((states) => ({
@@ -393,11 +390,7 @@ export default function ProfilesPage() {
         [profile.id]: status.browserStatus,
       }));
       setLeaseDetails((details) => ({ ...details, [profile.id]: status }));
-      setNotice(
-        action === "launch"
-          ? `${profile.name} browser is running.`
-          : `${profile.name} browser is closed.`,
-      );
+      setNotice({ key: action === "launch" ? "list.browserRunning" : "list.browserClosed", values: { name: profile.name } });
     } catch (actionError) {
       setBrowserStates((states) => ({ ...states, [profile.id]: "error" }));
       const isBusy =
@@ -407,10 +400,7 @@ export default function ProfilesPage() {
         actionError.code === "profile_busy";
       if (isBusy) await refreshBrowserStatus(profile);
       setError(
-        safeErrorMessage(
-          actionError,
-          "The browser action could not be completed.",
-        ),
+        appErrorKey(actionError, "browserActionFailed"),
       );
     }
   }
@@ -427,16 +417,10 @@ export default function ProfilesPage() {
         mode,
       });
       await refreshBrowserStatus(profile);
-      setNotice(
-        mode === "manual"
-          ? `${profile.name} is under manual control. Worker input is paused.`
-          : mode === "paused"
-            ? `Worker input for ${profile.name} is paused.`
-            : `Worker input for ${profile.name} is allowed.`,
-      );
+      setNotice({ key: mode === "manual" ? "list.manualControlNotice" : mode === "paused" ? "list.workerPausedNotice" : "list.workerAllowedNotice", values: { name: profile.name } });
     } catch (actionError) {
       setError(
-        safeErrorMessage(actionError, "Profile control could not be changed."),
+        appErrorKey(actionError, "profileControlFailed"),
       );
     }
   }
@@ -444,18 +428,10 @@ export default function ProfilesPage() {
   function browserControls(profile: ProfileSummary) {
     const state = browserStates[profile.id] ?? "checking";
     const lease = leaseDetails[profile.id];
-    const label = {
-      checking: "checking status",
-      closed: "closed",
-      running: "running",
-      busy: "busy",
-      launching: "launching",
-      closing: "closing",
-      error: "status unavailable",
-    }[state];
+    const label = t(`list.browserState.${state}`);
     return (
       <div
-        aria-label={`Browser session for ${profile.name}`}
+        aria-label={t("list.browserSession", { name: profile.name })}
         className="flex flex-wrap items-center gap-2"
       >
         <Badge
@@ -467,18 +443,18 @@ export default function ProfilesPage() {
                 : "outline"
           }
         >
-          Browser {label}
+          {t("list.browserWithState", { state: label })}
         </Badge>
         {(state === "running" || state === "busy") && lease?.ownerLabel && (
           <span className="text-sm text-muted-foreground">
-            Owned by {lease.ownerLabel}
+            {t("list.ownedBy", { name: lease.ownerLabel })}
             {lease.controlMode &&
               ` · ${
                 lease.controlMode === "worker"
-                  ? "Worker input allowed"
+                  ? t("list.workerInputAllowed")
                   : lease.controlMode === "paused"
-                    ? "Worker paused"
-                    : "Manual control"
+                    ? t("list.workerPaused")
+                    : t("list.manualControl")
               }`}
           </span>
         )}
@@ -488,7 +464,7 @@ export default function ProfilesPage() {
             size="sm"
             onClick={() => void handleBrowserAction(profile, "launch")}
           >
-            Launch browser for {profile.name}
+            {t("list.launchFor", { name: profile.name })}
           </Button>
         )}
         {state === "running" && (
@@ -501,7 +477,7 @@ export default function ProfilesPage() {
                   size="sm"
                   onClick={() => void handleControlAction(profile, "paused")}
                 >
-                  Pause worker input for {profile.name}
+                  {t("list.pauseWorker", { name: profile.name })}
                 </Button>
                 <Button
                   type="button"
@@ -509,7 +485,7 @@ export default function ProfilesPage() {
                   size="sm"
                   onClick={() => void handleControlAction(profile, "manual")}
                 >
-                  Take over {profile.name}
+                  {t("list.takeOver", { name: profile.name })}
                 </Button>
               </>
             )}
@@ -521,7 +497,7 @@ export default function ProfilesPage() {
                   size="sm"
                   onClick={() => void handleControlAction(profile, "worker")}
                 >
-                  Resume worker input for {profile.name}
+                  {t("list.resumeWorker", { name: profile.name })}
                 </Button>
                 <Button
                   type="button"
@@ -529,7 +505,7 @@ export default function ProfilesPage() {
                   size="sm"
                   onClick={() => void handleControlAction(profile, "manual")}
                 >
-                  Take over {profile.name}
+                  {t("list.takeOver", { name: profile.name })}
                 </Button>
               </>
             )}
@@ -540,7 +516,7 @@ export default function ProfilesPage() {
                 size="sm"
                 onClick={() => void handleControlAction(profile, "worker")}
               >
-                Resume worker input for {profile.name}
+                {t("list.resumeWorker", { name: profile.name })}
               </Button>
             )}
             <Button
@@ -549,7 +525,7 @@ export default function ProfilesPage() {
               size="sm"
               onClick={() => void handleBrowserAction(profile, "close")}
             >
-              Stop session for {profile.name}
+              {t("list.stopSession", { name: profile.name })}
             </Button>
           </>
         )}
@@ -560,7 +536,7 @@ export default function ProfilesPage() {
             size="sm"
             onClick={() => void refreshBrowserStatus(profile)}
           >
-            Refresh browser status for {profile.name}
+            {t("list.refreshBrowser", { name: profile.name })}
           </Button>
         )}
         {state === "error" && (
@@ -571,7 +547,7 @@ export default function ProfilesPage() {
               size="sm"
               onClick={() => void refreshBrowserStatus(profile)}
             >
-              Refresh browser status for {profile.name}
+              {t("list.refreshBrowser", { name: profile.name })}
             </Button>
             <Button
               type="button"
@@ -579,7 +555,7 @@ export default function ProfilesPage() {
               size="sm"
               onClick={() => void handleBrowserAction(profile, "close")}
             >
-              Stop session for {profile.name}
+              {t("list.stopSession", { name: profile.name })}
             </Button>
           </>
         )}
@@ -588,10 +564,10 @@ export default function ProfilesPage() {
           state === "checking") && (
           <span role="status" className="text-sm text-muted-foreground">
             {state === "launching"
-              ? "Launching browser…"
+              ? t("list.launchingBrowser")
               : state === "closing"
-                ? "Closing browser…"
-                : "Checking browser…"}
+                ? t("list.closingBrowser")
+                : t("list.checkingBrowser")}
           </span>
         )}
       </div>
@@ -609,9 +585,9 @@ export default function ProfilesPage() {
     return (
       <div
         className="flex flex-wrap gap-1"
-        aria-label={`Organization for ${profile.name}`}
+        aria-label={t("list.organizationFor", { name: profile.name })}
       >
-        {folder && <Badge variant="outline">Folder: {folder.name}</Badge>}
+        {folder && <Badge variant="outline">{t("list.folderBadge", { name: folder.name })}</Badge>}
         {assignedTags.map((tag) => (
           <Badge key={tag.id} variant="secondary">
             {tag.name}
@@ -634,7 +610,7 @@ export default function ProfilesPage() {
               size="sm"
               variant={folderFilter === folder.id ? "secondary" : "ghost"}
               aria-pressed={folderFilter === folder.id}
-              aria-label={`Filter folder ${folder.name}`}
+              aria-label={t("list.filterFolder", { name: folder.name })}
               onClick={() => setFolderFilter(folder.id)}
             >
               {folder.name}
@@ -643,28 +619,28 @@ export default function ProfilesPage() {
               type="button"
               size="sm"
               variant="ghost"
-              aria-label={`Add subfolder to ${folder.name}`}
+              aria-label={t("list.addSubfolder", { name: folder.name })}
               onClick={() => openFolderDialog(undefined, folder.id)}
             >
-              + Subfolder
+              {t("list.subfolder")}
             </Button>
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              aria-label={`Rename folder ${folder.name}`}
+              aria-label={t("list.renameFolder", { name: folder.name })}
               onClick={() => openFolderDialog(folder)}
             >
-              Rename
+              {t("list.rename")}
             </Button>
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              aria-label={`Remove folder ${folder.name}`}
+              aria-label={t("list.removeFolder", { name: folder.name })}
               onClick={() => setPendingRemoval({ kind: "folder", folder })}
             >
-              Remove
+              {t("list.remove")}
             </Button>
           </div>
           {renderFolderTree(folder.id, depth + 1)}
@@ -687,7 +663,7 @@ export default function ProfilesPage() {
         setProfiles((items) =>
           items.map((item) => (item.id === updated.id ? updated : item)),
         );
-        setNotice("Profile updated.");
+        setNotice({ key: "list.updated" });
       } else {
         const created = await invoke<ProfileSummary>("create_profile", {
           name,
@@ -698,12 +674,12 @@ export default function ProfilesPage() {
           [created.id]: { profileId: created.id, folderId: null, tagIds: [] },
         }));
         setBrowserStates((states) => ({ ...states, [created.id]: "closed" }));
-        setNotice("Profile created.");
+        setNotice({ key: "list.created" });
       }
       setDialogMode(null);
       setEditing(null);
     } catch (saveError) {
-      setError(safeErrorMessage(saveError));
+      setError(appErrorKey(saveError, "profileDataUnavailable"));
     } finally {
       setSaving(false);
     }
@@ -724,10 +700,10 @@ export default function ProfilesPage() {
         },
       );
       setOrganizations((items) => ({ ...items, [updated.profileId]: updated }));
-      setNotice(`Organization saved for ${organizationProfile.name}.`);
+      setNotice({ key: "list.organizationSaved", values: { name: organizationProfile.name } });
       setOrganizationProfile(null);
     } catch (saveError) {
-      setError(safeErrorMessage(saveError));
+      setError(appErrorKey(saveError, "profileDataUnavailable"));
     } finally {
       setSaving(false);
     }
@@ -760,10 +736,10 @@ export default function ProfilesPage() {
         await invoke<TagSummary>("create_tag", { name });
       }
       setManagementDialog(null);
-      setNotice("Organization updated.");
+      setNotice({ key: "list.organizationUpdated" });
       setReloadKey((key) => key + 1);
     } catch (saveError) {
-      setError(safeErrorMessage(saveError));
+      setError(appErrorKey(saveError, "profileDataUnavailable"));
     } finally {
       setSaving(false);
     }
@@ -786,10 +762,10 @@ export default function ProfilesPage() {
         );
       }
       setPendingRemoval(null);
-      setNotice("Organization updated.");
+      setNotice({ key: "list.organizationUpdated" });
       setReloadKey((key) => key + 1);
     } catch (removeError) {
-      setError(safeErrorMessage(removeError));
+      setError(appErrorKey(removeError, "profileDataUnavailable"));
     } finally {
       setSaving(false);
     }
@@ -812,10 +788,10 @@ export default function ProfilesPage() {
         delete next[pendingArchive.id];
         return next;
       });
-      setNotice("Profile archived.");
+      setNotice({ key: "list.archived" });
       setPendingArchive(null);
     } catch (archiveError) {
-      setError(safeErrorMessage(archiveError));
+      setError(appErrorKey(archiveError, "profileDataUnavailable"));
     } finally {
       setSaving(false);
     }
@@ -838,18 +814,16 @@ export default function ProfilesPage() {
     <main className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-3">
-          <Badge variant="outline" className="w-fit">
-            Profiles
-          </Badge>
+          <Badge variant="outline" className="w-fit">{t("list.badge")}</Badge>
           <div className="space-y-1.5">
-            <h1 className="text-2xl font-semibold tracking-tight">Accounts</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
             <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
-              Manage local browser profiles for the selected workspace.
+              {t("list.description")}
             </p>
           </div>
         </div>
         {!archived && profiles.length > 0 && (
-          <Button onClick={openCreateDialog}>Add profile</Button>
+          <Button onClick={openCreateDialog}>{t("list.addProfile")}</Button>
         )}
       </header>
 
@@ -858,7 +832,7 @@ export default function ProfilesPage() {
           role="alert"
           className="rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive"
         >
-          {error}
+          {errorsT(error)}
           {loadFailed && (
             <Button
               className="ml-3"
@@ -866,25 +840,25 @@ export default function ProfilesPage() {
               size="sm"
               onClick={() => setReloadKey((key) => key + 1)}
             >
-              Retry
+              {t("list.retry")}
             </Button>
           )}
         </div>
       )}
       {notice && (
         <p role="status" className="text-sm text-muted-foreground">
-          {notice}
+          {t(notice.key, notice.values ?? {})}
         </p>
       )}
 
       <section
-        aria-label="Profile controls"
+        aria-label={t("list.controls")}
         className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div
             className="flex flex-wrap gap-2"
-            aria-label="Profile status filter"
+            aria-label={t("list.statusFilter")}
           >
             <Button
               type="button"
@@ -896,7 +870,7 @@ export default function ProfilesPage() {
                 setNotice(null);
               }}
             >
-              Active profiles
+              {t("list.active")}
             </Button>
             <Button
               type="button"
@@ -908,48 +882,48 @@ export default function ProfilesPage() {
                 setNotice(null);
               }}
             >
-              Archived profiles
+              {t("list.archivedProfiles")}
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label className="sr-only" htmlFor="profile-search">
-              Search profiles
+              {t("list.search")}
             </label>
             <Input
               id="profile-search"
               type="search"
               role="searchbox"
-              aria-label="Search profiles"
-              placeholder="Search by name"
+              aria-label={t("list.search")}
+              placeholder={t("list.searchPlaceholder")}
               value={query}
               onChange={(event) => setQuery(event.currentTarget.value)}
               className="sm:w-64"
             />
             <label className="sr-only" htmlFor="profile-platform-filter">
-              Filter by platform
+              {t("list.platformFilter")}
             </label>
             <select
               id="profile-platform-filter"
-              aria-label="Filter by platform"
+              aria-label={t("list.platformFilter")}
               value={platformFilter}
               onChange={(event) => setPlatformFilter(event.currentTarget.value)}
               className="h-8 rounded-lg border border-input bg-background px-2.5 text-sm focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
             >
-              <option value="all">All platforms</option>
+              <option value="all">{t("list.allPlatforms")}</option>
               {platformOptions.map((platform) => (
                 <option key={platform} value={platform}>
                   {platform}
                 </option>
               ))}
             </select>
-            <div className="flex gap-1" aria-label="Profile view">
+            <div className="flex gap-1" aria-label={t("list.view")}>
               <Button
                 type="button"
                 variant={view === "grid" ? "secondary" : "outline"}
                 aria-pressed={view === "grid"}
                 onClick={() => setView("grid")}
               >
-                Grid view
+                {t("list.gridView")}
               </Button>
               <Button
                 type="button"
@@ -957,23 +931,23 @@ export default function ProfilesPage() {
                 aria-pressed={view === "list"}
                 onClick={() => setView("list")}
               >
-                List view
+                {t("list.listView")}
               </Button>
             </div>
           </div>
         </div>
 
         <div className="grid gap-4 border-t pt-4 md:grid-cols-2">
-          <section aria-label="Profile folders" className="space-y-2">
+          <section aria-label={t("list.folders")} className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-medium">Folders</h2>
+              <h2 className="text-sm font-medium">{t("list.folders")}</h2>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 onClick={() => openFolderDialog()}
               >
-                Add folder
+                {t("list.addFolder")}
               </Button>
             </div>
             <div className="flex flex-wrap items-center gap-1">
@@ -984,7 +958,7 @@ export default function ProfilesPage() {
                 aria-pressed={folderFilter === "all"}
                 onClick={() => setFolderFilter("all")}
               >
-                All profiles
+                {t("list.allProfiles")}
               </Button>
               <Button
                 type="button"
@@ -993,25 +967,25 @@ export default function ProfilesPage() {
                 aria-pressed={folderFilter === "unfiled"}
                 onClick={() => setFolderFilter("unfiled")}
               >
-                Unfiled
+                {t("list.unfiled")}
               </Button>
             </div>
             <div className="space-y-1">{renderFolderTree(null)}</div>
           </section>
-          <section aria-label="Profile tags" className="space-y-2">
+          <section aria-label={t("list.tags")} className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-medium">Tags</h2>
+              <h2 className="text-sm font-medium">{t("list.tags")}</h2>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 onClick={() => openTagDialog()}
               >
-                Add tag
+                {t("list.addTag")}
               </Button>
             </div>
             {tags.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No tags yet.</p>
+              <p className="text-sm text-muted-foreground">{t("list.noTags")}</p>
             ) : (
               <div className="flex flex-wrap gap-3">
                 {tags.map((tag) => (
@@ -1019,7 +993,7 @@ export default function ProfilesPage() {
                     <input
                       id={`filter-tag-${tag.id}`}
                       type="checkbox"
-                      aria-label={`Filter by tag ${tag.name}`}
+                      aria-label={t("list.filterTag", { name: tag.name })}
                       checked={selectedTagIds.includes(tag.id)}
                       onChange={() => toggleFilterTag(tag.id)}
                     />
@@ -1028,19 +1002,19 @@ export default function ProfilesPage() {
                       type="button"
                       size="sm"
                       variant="ghost"
-                      aria-label={`Rename tag ${tag.name}`}
+                      aria-label={t("list.renameTag", { name: tag.name })}
                       onClick={() => openTagDialog(tag)}
                     >
-                      Rename
+                      {t("list.rename")}
                     </Button>
                     <Button
                       type="button"
                       size="sm"
                       variant="ghost"
-                      aria-label={`Remove tag ${tag.name}`}
+                      aria-label={t("list.removeTag", { name: tag.name })}
                       onClick={() => setPendingRemoval({ kind: "tag", tag })}
                     >
-                      Remove
+                      {t("list.remove")}
                     </Button>
                   </div>
                 ))}
@@ -1055,23 +1029,23 @@ export default function ProfilesPage() {
           role="status"
           className="py-12 text-center text-sm text-muted-foreground"
         >
-          Loading profiles…
+          {t("list.loading")}
         </p>
       ) : loadFailed ? null : visibleProfiles.length === 0 ? (
         profiles.length === 0 ? (
           <Empty className="min-h-64 border">
             <EmptyHeader>
               <EmptyTitle>
-                {archived ? "No archived profiles" : "No profiles yet"}
+                {archived ? t("list.noArchived") : t("list.none")}
               </EmptyTitle>
               <EmptyDescription>
                 {archived
-                  ? "Profiles you archive will appear here."
-                  : "Create a local profile to get started."}
+                  ? t("list.archivedEmpty")
+                  : t("list.createHint")}
               </EmptyDescription>
             </EmptyHeader>
             {!archived && (
-              <Button onClick={openCreateDialog}>Add profile</Button>
+              <Button onClick={openCreateDialog}>{t("list.addProfile")}</Button>
             )}
           </Empty>
         ) : (
@@ -1079,22 +1053,22 @@ export default function ProfilesPage() {
             role="status"
             className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground"
           >
-            No profiles match the selected search and filters.
+            {t("list.noMatches")}
           </p>
         )
       ) : view === "list" ? (
-        <Table aria-label="Profiles">
+        <Table aria-label={t("list.table")}>
           <TableHeader>
             <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Organization</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Browser</TableHead>
-              <TableHead>Social accounts</TableHead>
-              {archived && <TableHead>Archived</TableHead>}
+              <TableHead>{t("list.name")}</TableHead>
+              <TableHead>{t("list.organization")}</TableHead>
+              <TableHead>{t("list.status")}</TableHead>
+              <TableHead>{t("list.browserLabel")}</TableHead>
+              <TableHead>{t("list.socialAccounts")}</TableHead>
+              {archived && <TableHead>{t("list.archivedLabel")}</TableHead>}
               {!archived && (
                 <TableHead>
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{t("list.actions")}</span>
                 </TableHead>
               )}
             </TableRow>
@@ -1106,7 +1080,7 @@ export default function ProfilesPage() {
                   <a
                     className="text-primary underline-offset-4 hover:underline"
                     href={routeHref(`/profiles/${profile.id}`)}
-                    aria-label={`Details for ${profile.name}`}
+                    aria-label={t("list.detailsFor", { name: profile.name })}
                   >
                     {profile.name}
                   </a>
@@ -1114,7 +1088,7 @@ export default function ProfilesPage() {
                 <TableCell>{organizationLabels(profile)}</TableCell>
                 <TableCell>
                   <Badge variant={archived ? "outline" : "secondary"}>
-                    {archived ? "Archived" : "Active"}
+                    {archived ? t("details.profileStatus.archived") : t("details.profileStatus.active")}
                   </Badge>
                 </TableCell>
                 <TableCell>{browserControls(profile)}</TableCell>
@@ -1134,7 +1108,7 @@ export default function ProfilesPage() {
                 {archived && (
                   <TableCell>
                     {profile.archivedAt
-                      ? new Date(profile.archivedAt).toLocaleDateString()
+                      ? formatDate(profile.archivedAt, locale)
                       : "—"}
                   </TableCell>
                 )}
@@ -1147,7 +1121,7 @@ export default function ProfilesPage() {
                         size="sm"
                         onClick={() => openOrganizationDialog(profile)}
                       >
-                        Organize {profile.name}
+                        {t("list.organizeFor", { name: profile.name })}
                       </Button>
                       <Button
                         type="button"
@@ -1155,7 +1129,7 @@ export default function ProfilesPage() {
                         size="sm"
                         onClick={() => openEditDialog(profile)}
                       >
-                        Edit {profile.name}
+                        {t("list.editFor", { name: profile.name })}
                       </Button>
                       <Button
                         type="button"
@@ -1163,7 +1137,7 @@ export default function ProfilesPage() {
                         size="sm"
                         onClick={() => setPendingArchive(profile)}
                       >
-                        Archive {profile.name}
+                        {t("list.archiveFor", { name: profile.name })}
                       </Button>
                     </div>
                   </TableCell>
@@ -1182,13 +1156,13 @@ export default function ProfilesPage() {
             >
               <div className="space-y-3">
                 <Badge variant={archived ? "outline" : "secondary"}>
-                  {archived ? "Archived" : "Active"}
+                  {archived ? t("details.profileStatus.archived") : t("details.profileStatus.active")}
                 </Badge>
                 <h2 className="text-lg font-semibold">
                   <a
                     className="text-primary underline-offset-4 hover:underline"
                     href={routeHref(`/profiles/${profile.id}`)}
-                    aria-label={`Details for ${profile.name}`}
+                    aria-label={t("list.detailsFor", { name: profile.name })}
                   >
                     {profile.name}
                   </a>
@@ -1196,7 +1170,7 @@ export default function ProfilesPage() {
                 {organizationLabels(profile)}
                 {archived && profile.archivedAt && (
                   <p className="text-sm text-muted-foreground">
-                    Archived {new Date(profile.archivedAt).toLocaleDateString()}
+                    {t("list.archivedDate", { date: formatDate(profile.archivedAt, locale) })}
                   </p>
                 )}
               </div>
@@ -1220,7 +1194,7 @@ export default function ProfilesPage() {
                     size="sm"
                     onClick={() => openOrganizationDialog(profile)}
                   >
-                    Organize {profile.name}
+                    {t("list.organizeFor", { name: profile.name })}
                   </Button>
                   <Button
                     type="button"
@@ -1228,7 +1202,7 @@ export default function ProfilesPage() {
                     size="sm"
                     onClick={() => openEditDialog(profile)}
                   >
-                    Edit {profile.name}
+                    {t("list.editFor", { name: profile.name })}
                   </Button>
                   <Button
                     type="button"
@@ -1236,7 +1210,7 @@ export default function ProfilesPage() {
                     size="sm"
                     onClick={() => setPendingArchive(profile)}
                   >
-                    Archive {profile.name}
+                    {t("list.archiveFor", { name: profile.name })}
                   </Button>
                 </div>
               )}
@@ -1254,10 +1228,10 @@ export default function ProfilesPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {dialogMode === "edit" ? "Edit profile" : "Create profile"}
+              {dialogMode === "edit" ? t("list.editProfile") : t("list.createProfile")}
             </DialogTitle>
             <DialogDescription>
-              Profile data stays in the selected local workspace.
+              {t("list.localProfileDisclosure")}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -1266,12 +1240,12 @@ export default function ProfilesPage() {
           >
             {error && (
               <p role="alert" className="text-sm text-destructive">
-                {error}
+                {errorsT(error)}
               </p>
             )}
             <div className="grid gap-2">
               <label htmlFor="profile-name" className="text-sm font-medium">
-                Profile name
+                {t("list.profileName")}
               </label>
               <Input
                 id="profile-name"
@@ -1290,14 +1264,14 @@ export default function ProfilesPage() {
                 disabled={saving}
                 onClick={() => setDialogMode(null)}
               >
-                Cancel
+                {t("list.cancel")}
               </Button>
               <Button type="submit" disabled={saving}>
                 {saving
-                  ? "Saving…"
+                  ? t("list.saving")
                   : dialogMode === "edit"
-                    ? "Save profile"
-                    : "Create profile"}
+                    ? t("list.saveProfile")
+                    : t("list.createProfile")}
               </Button>
             </DialogFooter>
           </form>
@@ -1312,10 +1286,9 @@ export default function ProfilesPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Organize profile</DialogTitle>
+            <DialogTitle>{t("list.organize")}</DialogTitle>
             <DialogDescription>
-              Choose one folder and any number of workspace tags for{" "}
-              {organizationProfile?.name}.
+              {t("list.organizationDescription", { name: organizationProfile?.name ?? "" })}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -1324,14 +1297,14 @@ export default function ProfilesPage() {
           >
             {error && (
               <p role="alert" className="text-sm text-destructive">
-                {error}
+                {errorsT(error)}
               </p>
             )}
             <label
               className="grid gap-2 text-sm font-medium"
               htmlFor="profile-folder"
             >
-              Profile folder
+              {t("list.profileFolder")}
               <select
                 id="profile-folder"
                 className="h-10 rounded-md border bg-background px-3 font-normal"
@@ -1340,7 +1313,7 @@ export default function ProfilesPage() {
                   setOrganizationFolderId(event.currentTarget.value)
                 }
               >
-                <option value="">Unfiled</option>
+                <option value="">{t("list.unfiledOption")}</option>
                 {folders.map((folder) => (
                   <option key={folder.id} value={folder.id}>
                     {folder.name}
@@ -1349,10 +1322,10 @@ export default function ProfilesPage() {
               </select>
             </label>
             <fieldset className="grid gap-2">
-              <legend className="text-sm font-medium">Profile tags</legend>
+              <legend className="text-sm font-medium">{t("list.tagsLegend")}</legend>
               {tags.length === 0 ? (
                 <span className="text-sm text-muted-foreground">
-                  No tags have been created.
+                  {t("list.noTagsCreated")}
                 </span>
               ) : (
                 tags.map((tag) => (
@@ -1383,10 +1356,10 @@ export default function ProfilesPage() {
                 disabled={saving}
                 onClick={() => setOrganizationProfile(null)}
               >
-                Cancel
+                {t("list.cancel")}
               </Button>
               <Button type="submit" disabled={saving}>
-                {saving ? "Saving…" : "Save organization"}
+                {saving ? t("list.saving") : t("list.saveOrganization")}
               </Button>
             </DialogFooter>
           </form>
@@ -1403,15 +1376,11 @@ export default function ProfilesPage() {
           <DialogHeader>
             <DialogTitle>
               {managementDialog?.kind === "folder"
-                ? managementDialog.folderId
-                  ? "Rename folder"
-                  : "Create folder"
-                : managementDialog?.tagId
-                  ? "Rename tag"
-                  : "Create tag"}
+                ? managementDialog.folderId ? t("list.renameFolderTitle") : t("list.createFolder")
+                : managementDialog?.tagId ? t("list.renameTagTitle") : t("list.createTag")}
             </DialogTitle>
             <DialogDescription>
-              Names are scoped to the selected workspace.
+              {t("list.organizationNamesScoped")}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -1420,7 +1389,7 @@ export default function ProfilesPage() {
           >
             {error && (
               <p role="alert" className="text-sm text-destructive">
-                {error}
+                {errorsT(error)}
               </p>
             )}
             <div className="grid gap-2">
@@ -1428,7 +1397,7 @@ export default function ProfilesPage() {
                 htmlFor="organization-name"
                 className="text-sm font-medium"
               >
-                Name
+                {t("list.name")}
               </label>
               <Input
                 id="organization-name"
@@ -1447,10 +1416,10 @@ export default function ProfilesPage() {
                 disabled={saving}
                 onClick={() => setManagementDialog(null)}
               >
-                Cancel
+                {t("list.cancel")}
               </Button>
               <Button type="submit" disabled={saving}>
-                {saving ? "Saving…" : "Save"}
+                {saving ? t("list.saving") : t("list.save")}
               </Button>
             </DialogFooter>
           </form>
@@ -1465,16 +1434,16 @@ export default function ProfilesPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remove {pendingRemoval?.kind}?</DialogTitle>
+            <DialogTitle>{t("list.removeKindTitle", { kind: pendingRemoval ? t(`list.kind.${pendingRemoval.kind}`) : "" })}</DialogTitle>
             <DialogDescription>
               {pendingRemoval?.kind === "folder"
-                ? `Profiles in ${pendingRemoval.folder.name} stay in the workspace; direct child folders move to its parent.`
-                : `Removing ${pendingRemoval?.kind === "tag" ? pendingRemoval.tag.name : "this tag"} also clears that tag from profiles.`}
+                ? t("list.removeFolderDescription", { name: pendingRemoval.folder.name })
+                : t("list.removeTagDescription", { name: pendingRemoval?.kind === "tag" ? pendingRemoval.tag.name : "" })}
             </DialogDescription>
           </DialogHeader>
           {error && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {errorsT(error)}
             </p>
           )}
           <DialogFooter>
@@ -1484,7 +1453,7 @@ export default function ProfilesPage() {
               disabled={saving}
               onClick={() => setPendingRemoval(null)}
             >
-              Cancel
+              {t("list.cancel")}
             </Button>
             <Button
               type="button"
@@ -1492,7 +1461,7 @@ export default function ProfilesPage() {
               disabled={saving}
               onClick={() => void handleRemoveOrganization()}
             >
-              {saving ? "Removing…" : `Remove ${pendingRemoval?.kind}`}
+              {saving ? t("list.removing") : t("list.removeKind", { kind: pendingRemoval ? t(`list.kind.${pendingRemoval.kind}`) : "" })}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1506,15 +1475,14 @@ export default function ProfilesPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Archive profile?</DialogTitle>
+            <DialogTitle>{t("list.archiveConfirm")}</DialogTitle>
             <DialogDescription>
-              {pendingArchive?.name} will leave the active list. This keeps its
-              saved profile record for future reference.
+              {t("list.archiveDescription", { name: pendingArchive?.name ?? "" })}
             </DialogDescription>
           </DialogHeader>
           {error && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {errorsT(error)}
             </p>
           )}
           <DialogFooter>
@@ -1524,7 +1492,7 @@ export default function ProfilesPage() {
               disabled={saving}
               onClick={() => setPendingArchive(null)}
             >
-              Cancel
+              {t("list.cancel")}
             </Button>
             <Button
               type="button"
@@ -1532,7 +1500,7 @@ export default function ProfilesPage() {
               disabled={saving}
               onClick={() => void handleArchive()}
             >
-              {saving ? "Archiving…" : "Confirm archive"}
+              {saving ? t("list.archiving") : t("list.confirmArchive")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ProfileSocialAccounts, type SocialAccount } from "@/features/profiles/ProfileSocialAccounts";
@@ -8,7 +9,9 @@ import type {
   IdentityTarget,
   SocialIdentity,
 } from "@/features/profiles/ProfileSocialIdentities";
-import { appErrorMessage } from "@/lib/app-errors";
+import { appErrorKey } from "@/lib/app-errors";
+import { uiLocaleFromLanguage } from "@/i18n/locale";
+import { formatDateTime } from "@/lib/locale-format";
 import { routeHref } from "@/routes/registry";
 
 type ProfileDetail = {
@@ -45,21 +48,12 @@ type BrowserStatus = {
   controlMode: "worker" | "paused" | "manual" | null;
 };
 
-function dateLabel(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : new Intl.DateTimeFormat(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }).format(date);
-}
-
-function safeError(error: unknown, fallback: string) {
-  return appErrorMessage(error, fallback);
-}
-
 export default function ProfileDetailsPage({ profileId }: { profileId: string }) {
+  const { t, i18n } = useTranslation("profiles");
+  const { t: errorsT } = useTranslation("errors");
+  const locale = uiLocaleFromLanguage(i18n.language);
+  const dateLabel = (value: string) => formatDateTime(value, locale);
+  const safeError = (error: unknown, fallbackKey: string) => appErrorKey(error, fallbackKey);
   const [profile, setProfile] = useState<ProfileDetail | null>(null);
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [identities, setIdentities] = useState<SocialIdentity[]>([]);
@@ -100,7 +94,7 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
       setHistory(sessionEvents);
       setBrowser(browserStatus);
     } catch (error) {
-      setLoadError(safeError(error, "Profile details are unavailable."));
+      setLoadError(safeError(error, "profileDetailsUnavailable"));
     } finally {
       setLoading(false);
     }
@@ -122,7 +116,7 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
       setProfile(updated);
       setDraftNotes(updated.notes);
     } catch (error) {
-      setActionError(safeError(error, "Profile notes could not be saved."));
+      setActionError(safeError(error, "profileNotesSaveFailed"));
     } finally {
       setSavingNotes(false);
     }
@@ -138,7 +132,7 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
       });
       setReloadKey((key) => key + 1);
     } catch (error) {
-      setActionError(safeError(error, "The incident could not be resolved."));
+      setActionError(safeError(error, "profileIncidentResolveFailed"));
     } finally {
       setResolvingId(null);
     }
@@ -147,7 +141,7 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
   if (loading && !profile) {
     return (
       <section className="mx-auto w-full max-w-7xl space-y-4 p-4 lg:p-6" aria-busy="true">
-        <p className="text-sm text-muted-foreground">Loading profile details…</p>
+        <p className="text-sm text-muted-foreground">{t("details.loading")}</p>
       </section>
     );
   }
@@ -156,14 +150,14 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
     return (
       <section className="mx-auto w-full max-w-7xl space-y-4 p-4 lg:p-6">
         <a className="text-sm text-primary underline-offset-4 hover:underline" href={routeHref("/profiles")}>
-          Back to accounts
+          {t("details.backToAccounts")}
         </a>
-        <h1 className="text-2xl font-semibold tracking-tight">Profile details</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("details.title")}</h1>
         <p role="alert" className="text-sm text-destructive">
-          {loadError ?? "Profile details are unavailable."}
+          {errorsT(loadError ?? "profileDetailsUnavailable")}
         </p>
         <Button type="button" variant="outline" onClick={() => setReloadKey((key) => key + 1)}>
-          Retry
+          {t("details.retry")}
         </Button>
       </section>
     );
@@ -174,48 +168,51 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
   return (
     <main className="mx-auto w-full max-w-7xl space-y-4 p-4 lg:p-6">
       <a className="text-sm text-primary underline-offset-4 hover:underline" href={routeHref("/profiles")}>
-        Back to accounts
+        {t("details.backToAccounts")}
       </a>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-semibold tracking-tight">{profile.name}</h1>
             <Badge variant={readOnly ? "secondary" : "outline"}>
-              {readOnly ? "Archived" : "Active"}
+              {readOnly ? t("details.profileStatus.archived") : t("details.profileStatus.active")}
             </Badge>
           </div>
           <p className="text-sm text-muted-foreground">
-            Created {dateLabel(profile.createdAt)} · Updated {dateLabel(profile.updatedAt)}
-            {profile.archivedAt ? ` · Archived ${dateLabel(profile.archivedAt)}` : ""}
+            {t("details.createdUpdated", {
+              created: dateLabel(profile.createdAt),
+              updated: dateLabel(profile.updatedAt),
+            })}
+            {profile.archivedAt ? t("details.archivedAt", { date: dateLabel(profile.archivedAt) }) : ""}
           </p>
         </div>
-        <Badge variant="outline" aria-label="Current browser status">
-          Browser {browser?.browserStatus ?? "unavailable"}
+        <Badge variant="outline" aria-label={t("details.currentBrowserStatus")}>
+          {t("details.browserStatusLabel")} {t(`details.browserStatus.${browser?.browserStatus ?? "unavailable"}`)}
         </Badge>
       </header>
 
       {loadError && (
         <p role="alert" className="text-sm text-destructive">
-          Some profile activity could not be refreshed: {loadError}
+          {t("details.activityRefreshFailed", { error: errorsT(loadError) })}
         </p>
       )}
       {actionError && (
         <p role="alert" className="text-sm text-destructive">
-          {actionError}
+          {errorsT(actionError)}
         </p>
       )}
 
       <section aria-labelledby="organization-heading" className="space-y-3 rounded-xl border border-border bg-card p-4">
-        <h2 id="organization-heading" className="text-lg font-semibold">Organization</h2>
+        <h2 id="organization-heading" className="text-lg font-semibold">{t("details.organization")}</h2>
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           <div>
-            <dt className="text-muted-foreground">Folder</dt>
-            <dd>{profile.folderName ?? "Unfiled"}</dd>
+            <dt className="text-muted-foreground">{t("details.folder")}</dt>
+            <dd>{profile.folderName ?? t("details.unfiled")}</dd>
           </div>
           <div>
-            <dt className="text-muted-foreground">Tags</dt>
+            <dt className="text-muted-foreground">{t("details.tags")}</dt>
             <dd className="mt-1 flex flex-wrap gap-1.5">
-              {profile.tags.length ? profile.tags.map((tag) => <Badge key={tag} variant="secondary">{tag}</Badge>) : "None"}
+              {profile.tags.length ? profile.tags.map((tag) => <Badge key={tag} variant="secondary">{tag}</Badge>) : t("details.none")}
             </dd>
           </div>
         </dl>
@@ -223,10 +220,10 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
 
       <section aria-labelledby="notes-heading" className="space-y-3 rounded-xl border border-border bg-card p-4">
         <div>
-          <h2 id="notes-heading" className="text-lg font-semibold">Notes</h2>
-          <p className="text-sm text-muted-foreground">Private notes stored in this local workspace. Up to 2,000 characters.</p>
+          <h2 id="notes-heading" className="text-lg font-semibold">{t("details.notes")}</h2>
+          <p className="text-sm text-muted-foreground">{t("details.privateNotesDescription")}</p>
         </div>
-        <label htmlFor="profile-notes" className="sr-only">Notes for {profile.name}</label>
+        <label htmlFor="profile-notes" className="sr-only">{t("details.notesFor", { name: profile.name })}</label>
         <textarea
           id="profile-notes"
           value={draftNotes}
@@ -238,7 +235,7 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
         />
         {!readOnly && (
           <Button type="button" onClick={() => void saveNotes()} disabled={savingNotes || draftNotes === profile.notes}>
-            {savingNotes ? "Saving…" : "Save notes"}
+            {savingNotes ? t("details.savingNotes") : t("details.saveNotes")}
           </Button>
         )}
       </section>
@@ -264,29 +261,33 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
 
       <section aria-labelledby="incidents-heading" className="space-y-3 rounded-xl border border-border bg-card p-4">
         <div>
-          <h2 id="incidents-heading" className="text-lg font-semibold">Incident center</h2>
+          <h2 id="incidents-heading" className="text-lg font-semibold">{t("details.incidentCenter")}</h2>
           <p className="text-sm text-muted-foreground">
-            Expired sign-in incidents are recorded from a user-confirmed health check. They are not detected by the platform.
+            {t("details.incidentDisclosure")}
           </p>
         </div>
         {incidents.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No login incidents recorded.</p>
+          <p className="text-sm text-muted-foreground">{t("details.noLoginIncidents")}</p>
         ) : (
           <ul className="space-y-3">
             {incidents.map((incident) => (
               <li key={incident.id} className="space-y-2 rounded-lg border border-border/70 p-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <strong className="text-sm">Login failure{incident.accountLabel ? ` · ${incident.accountLabel}` : ""}</strong>
-                  <Badge variant={incident.status === "open" ? "destructive" : "secondary"}>{incident.status}</Badge>
-                  {incident.userReported && <Badge variant="outline">User-reported</Badge>}
+                  <strong className="text-sm">
+                    {t("details.loginFailure")}{incident.accountLabel ? ` · ${incident.accountLabel}` : ""}
+                  </strong>
+                  <Badge variant={incident.status === "open" ? "destructive" : "secondary"}>
+                    {t(`details.incidentStatus.${incident.status}`)}
+                  </Badge>
+                  {incident.userReported && <Badge variant="outline">{t("details.userReported")}</Badge>}
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  Opened <time dateTime={incident.openedAt}>{dateLabel(incident.openedAt)}</time>
-                  {incident.resolvedAt ? <> · Resolved <time dateTime={incident.resolvedAt}>{dateLabel(incident.resolvedAt)}</time></> : null}
+                  {t("details.openedAt", { date: dateLabel(incident.openedAt) })}
+                  {incident.resolvedAt ? t("details.resolvedAt", { date: dateLabel(incident.resolvedAt) }) : null}
                 </p>
                 {incident.status === "open" && !incident.canResolve && (
                   <p className="text-sm text-muted-foreground">
-                    Record a new manual verified health check for this account before resolving this incident.
+                    {t("details.healthCheckBeforeResolve")}
                   </p>
                 )}
                 {!readOnly && incident.status === "open" && (
@@ -297,7 +298,7 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
                     disabled={!incident.canResolve || resolvingId !== null}
                     onClick={() => void resolveIncident(incident)}
                   >
-                    {resolvingId === incident.id ? "Resolving…" : "Resolve incident"}
+                    {resolvingId === incident.id ? t("details.resolvingIncident") : t("details.resolveIncident")}
                   </Button>
                 )}
               </li>
@@ -308,18 +309,20 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
 
       <section aria-labelledby="session-history-heading" className="space-y-3 rounded-xl border border-border bg-card p-4">
         <div>
-          <h2 id="session-history-heading" className="text-lg font-semibold">Browser session history</h2>
-          <p className="text-sm text-muted-foreground">Local browser lifecycle events only. Page content and credentials are not recorded.</p>
+          <h2 id="session-history-heading" className="text-lg font-semibold">{t("details.sessionHistory")}</h2>
+          <p className="text-sm text-muted-foreground">{t("details.sessionHistoryDisclosure")}</p>
         </div>
         {history.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No browser session history.</p>
+          <p className="text-sm text-muted-foreground">{t("details.noSessionHistory")}</p>
         ) : (
           <ol className="space-y-2">
             {history.map((event) => (
               <li key={event.id} className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge variant={event.observedState === "expired" ? "destructive" : "outline"}>{event.observedState}</Badge>
-                <span>Session opened {dateLabel(event.sessionOpenedAt)}</span>
-                <span className="text-muted-foreground">Observed {dateLabel(event.observedAt)}</span>
+                <Badge variant={event.observedState === "expired" ? "destructive" : "outline"}>
+                  {t(`details.sessionState.${event.observedState}`)}
+                </Badge>
+                <span>{t("details.sessionOpenedAt", { date: dateLabel(event.sessionOpenedAt) })}</span>
+                <span className="text-muted-foreground">{t("details.observedAt", { date: dateLabel(event.observedAt) })}</span>
               </li>
             ))}
           </ol>

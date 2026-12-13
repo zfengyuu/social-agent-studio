@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { appErrorMessage } from "@/lib/app-errors";
+import { appErrorKey } from "@/lib/app-errors";
 import {
   ProfileSocialIdentities,
   type IdentityTarget,
@@ -44,12 +45,6 @@ type Props = {
   onChange: () => Promise<void>;
 };
 
-const HEALTH_LABELS: Record<Health, string> = {
-  needs_human: "Needs human",
-  verified: "Verified manually",
-  expired: "Expired",
-};
-
 export function ProfileSocialAccounts({
   profileId,
   profileName,
@@ -59,6 +54,8 @@ export function ProfileSocialAccounts({
   readOnly,
   onChange,
 }: Props) {
+  const { t } = useTranslation("profiles");
+  const { t: errorsT } = useTranslation("errors");
   const [addOpen, setAddOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation>(null);
   const [platform, setPlatform] = useState("");
@@ -79,7 +76,7 @@ export function ProfileSocialAccounts({
       });
     } catch (actionError) {
       setError(
-        appErrorMessage(actionError, "The social account could not be added."),
+        appErrorKey(actionError, "socialAccountAddFailed"),
       );
       setBusy(false);
       return;
@@ -91,7 +88,7 @@ export function ProfileSocialAccounts({
       await onChange();
     } catch {
       setError(
-        "The account was saved, but its list could not be refreshed. Reload the profiles page.",
+        "profiles:accounts.savedRefreshFailed",
       );
     } finally {
       setBusy(false);
@@ -115,7 +112,7 @@ export function ProfileSocialAccounts({
       }
     } catch (actionError) {
       setError(
-        appErrorMessage(actionError, "The social account could not be updated."),
+        appErrorKey(actionError, "socialAccountUpdateFailed"),
       );
       setBusy(false);
       return;
@@ -125,7 +122,7 @@ export function ProfileSocialAccounts({
       await onChange();
     } catch {
       setError(
-        "The account was updated, but its list could not be refreshed. Reload the profiles page.",
+        "profiles:accounts.updatedRefreshFailed",
       );
     } finally {
       setBusy(false);
@@ -135,40 +132,40 @@ export function ProfileSocialAccounts({
   const confirmationTitle = !confirmation
     ? ""
     : "remove" in confirmation
-      ? "Remove social account?"
+      ? t("accounts.removeTitle")
       : confirmation.health === "verified"
-        ? "Confirm manual sign-in"
+        ? t("accounts.signInTitle")
         : confirmation.health === "expired"
-          ? "Mark session expired?"
-          : "Require human review?";
+          ? t("accounts.expiredTitle")
+          : t("accounts.requireTitle");
 
   const confirmationDescription = !confirmation
     ? ""
     : "remove" in confirmation
-      ? `Remove ${confirmation.account.platform} ${confirmation.account.externalId} from ${profileName}? This only removes the local account record.`
+      ? t("accounts.removeDescription", { platform: confirmation.account.platform, id: confirmation.account.externalId, profile: profileName })
       : confirmation.health === "verified"
-        ? "Only confirm after you manually sign in and complete any platform challenge in this profile's browser. The app does not inspect the platform page or cookies."
+        ? t("accounts.signInDescription")
         : confirmation.health === "expired"
-          ? "Confirm only if this account's sign-in has expired. Future actions stay blocked until you verify it manually again."
-          : "This account will require a human check before future actions can proceed.";
+          ? t("accounts.expiredDescription")
+          : t("accounts.reviewDescription");
 
   const confirmationLabel = !confirmation
-    ? "Confirm"
+    ? t("accounts.confirm")
     : "remove" in confirmation
-      ? "Remove account"
+      ? t("accounts.removeConfirm")
       : confirmation.health === "verified"
-        ? "Mark verified manually"
+        ? t("accounts.verifiedConfirm")
         : confirmation.health === "expired"
-          ? "Confirm expired"
-          : "Require human review";
+          ? t("accounts.expiredConfirm")
+          : t("accounts.reviewConfirm");
 
   return (
     <section
-      aria-label={`Social accounts for ${profileName}`}
+      aria-label={t("accounts.forProfile", { name: profileName })}
       className="space-y-2 rounded-lg border border-border/70 p-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">Social accounts</h3>
+        <h3 className="text-sm font-medium">{t("accounts.title")}</h3>
         {!readOnly && (
           <Button
             type="button"
@@ -179,23 +176,22 @@ export function ProfileSocialAccounts({
               setAddOpen(true);
             }}
           >
-            Add social account for {profileName}
+            {t("accounts.addForProfile", { name: profileName })}
           </Button>
         )}
       </div>
       <p className="text-xs text-muted-foreground">
-        Sign in using this profile&apos;s browser, then confirm account health here.
-        The app does not inspect the platform page or cookies.
+        {t("accounts.description")}
       </p>
       {accounts.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No social accounts recorded.</p>
+        <p className="text-sm text-muted-foreground">{t("accounts.empty")}</p>
       ) : (
         <ul className="space-y-2">
           {accounts.map((account) => (
             <li
               key={account.id}
               className="flex flex-col gap-2 rounded-md bg-muted/40 p-2"
-              aria-label={`${account.platform} account ${account.externalId}`}
+              aria-label={t("accounts.accountLabel", { platform: account.platform, id: account.externalId })}
             >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium">
@@ -204,7 +200,7 @@ export function ProfileSocialAccounts({
                 <Badge
                   variant={account.health === "expired" ? "destructive" : "outline"}
                 >
-                  {HEALTH_LABELS[account.health]}
+                  {t(`accounts.health.${account.health}`)}
                 </Badge>
               </div>
               {!readOnly && (
@@ -219,7 +215,7 @@ export function ProfileSocialAccounts({
                         setConfirmation({ account, health: "verified" })
                       }
                     >
-                      Confirm manual sign-in for {account.externalId}
+                      {t("accounts.confirmSignIn", { id: account.externalId })}
                     </Button>
                   )}
                   {account.health === "verified" && (
@@ -233,7 +229,7 @@ export function ProfileSocialAccounts({
                           setConfirmation({ account, health: "expired" })
                         }
                       >
-                        Mark expired for {account.externalId}
+                        {t("accounts.markExpired", { id: account.externalId })}
                       </Button>
                       <Button
                         type="button"
@@ -244,7 +240,7 @@ export function ProfileSocialAccounts({
                           setConfirmation({ account, health: "needs_human" })
                         }
                       >
-                        Require human review for {account.externalId}
+                        {t("accounts.requireReview", { id: account.externalId })}
                       </Button>
                     </>
                   )}
@@ -255,7 +251,7 @@ export function ProfileSocialAccounts({
                     disabled={busy}
                     onClick={() => setConfirmation({ account, remove: true })}
                   >
-                    Remove account {account.externalId}
+                    {t("accounts.removeAccount", { id: account.externalId })}
                   </Button>
                 </div>
               )}
@@ -270,20 +266,19 @@ export function ProfileSocialAccounts({
           ))}
         </ul>
       )}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error.startsWith("profiles:") ? t(error.slice("profiles:".length)) : errorsT(error)}</p>}
 
       <Dialog open={addOpen} onOpenChange={(open) => !busy && setAddOpen(open)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add social account</DialogTitle>
+            <DialogTitle>{t("accounts.addTitle")}</DialogTitle>
             <DialogDescription>
-              Record an account you are authorized to use. Sign-in stays manual in
-              the existing profile browser; no password or cookie is imported.
+              {t("accounts.addDescription")}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={(event) => void handleAdd(event)} className="space-y-4">
             <div className="space-y-2">
-              <label htmlFor={`social-platform-${profileId}`}>Platform</label>
+              <label htmlFor={`social-platform-${profileId}`}>{t("accounts.platform")}</label>
               <Input
                 id={`social-platform-${profileId}`}
                 value={platform}
@@ -293,7 +288,7 @@ export function ProfileSocialAccounts({
               />
             </div>
             <div className="space-y-2">
-              <label htmlFor={`social-account-id-${profileId}`}>Account name or ID</label>
+              <label htmlFor={`social-account-id-${profileId}`}>{t("accounts.accountNameOrId")}</label>
               <Input
                 id={`social-account-id-${profileId}`}
                 value={externalId}
@@ -305,7 +300,7 @@ export function ProfileSocialAccounts({
             </div>
             <DialogFooter>
               <Button type="submit" disabled={busy || !platform.trim() || !externalId.trim()}>
-                Save account
+                {busy ? t("accounts.adding") : t("accounts.add")}
               </Button>
             </DialogFooter>
           </form>
@@ -321,7 +316,7 @@ export function ProfileSocialAccounts({
             <DialogTitle>{confirmationTitle}</DialogTitle>
             <DialogDescription>{confirmationDescription}</DialogDescription>
           </DialogHeader>
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{error.startsWith("profiles:") ? t(error.slice("profiles:".length)) : errorsT(error)}</p>}
           <DialogFooter>
             <Button
               type="button"
@@ -329,7 +324,7 @@ export function ProfileSocialAccounts({
               disabled={busy}
               onClick={() => setConfirmation(null)}
             >
-              Cancel
+              {t("accounts.cancel")}
             </Button>
             <Button type="button" disabled={busy} onClick={() => void confirmAction()}>
               {confirmationLabel}

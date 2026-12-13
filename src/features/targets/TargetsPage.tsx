@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { appErrorMessage } from "@/lib/app-errors";
+import { appErrorKey } from "@/lib/app-errors";
+import { uiLocaleFromLanguage } from "@/i18n/locale";
+import { formatDateTime, formatNumber } from "@/lib/locale-format";
 import FacebookReaderPanel from "./FacebookReaderPanel";
 
 type Workspace = { id: string };
@@ -42,24 +45,6 @@ type FacebookTarget = {
   postingReady: boolean;
 };
 
-const accessLabels: Record<AccessState, string> = {
-  unverified: "Unverified",
-  public: "Public access",
-  authorized: "Manually marked authorized",
-  denied: "Access denied",
-};
-const postingLabels: Record<PostingPermission, string> = {
-  unknown: "Unknown posting permission",
-  allowed: "Manually marked allowed",
-  restricted: "Restricted",
-  denied: "Posting denied",
-};
-const membershipLabels: Record<MembershipState, string> = {
-  pending: "Pending membership",
-  joined: "Joined (user-confirmed)",
-  not_member: "Not a member (user-confirmed)",
-};
-
 function isFacebookUrl(value: string) {
   try {
     const url = new URL(value.trim());
@@ -72,12 +57,10 @@ function isFacebookUrl(value: string) {
   }
 }
 
-function formatTimestamp(value: string | null) {
-  if (!value) return "";
-  return new Date(value).toLocaleString();
-}
-
 export default function TargetsPage() {
+  const { t, i18n } = useTranslation("social");
+  const { t: errorsT } = useTranslation("errors");
+  const locale = uiLocaleFromLanguage(i18n.language);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [identities, setIdentities] = useState<SocialIdentity[]>([]);
   const [targets, setTargets] = useState<FacebookTarget[]>([]);
@@ -102,7 +85,7 @@ export default function TargetsPage() {
       })
       .catch((loadError: unknown) => {
         if (!active) return;
-        setError(appErrorMessage(loadError, "The selected workspace could not be loaded."));
+        setError(appErrorKey(loadError, "selectedWorkspaceLoadFailed"));
         setLoading(false);
       });
     return () => {
@@ -137,7 +120,7 @@ export default function TargetsPage() {
     setError(null);
     void loadTargets()
       .catch((loadError: unknown) => {
-        if (active) setError(appErrorMessage(loadError, "Facebook targets could not be loaded."));
+        if (active) setError(appErrorKey(loadError, "facebookTargetsUnavailable"));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -179,9 +162,9 @@ export default function TargetsPage() {
       setTargetUrl("");
       setRelevanceNote("");
       await loadTargets();
-      setNotice("Saved locally. The URL was not opened and Facebook was not contacted.");
+      setNotice("targets.savedNotice");
     } catch (saveError: unknown) {
-      setError(appErrorMessage(saveError, "The Facebook target could not be saved."));
+      setError(appErrorKey(saveError, "facebookTargetSaveFailed"));
     } finally {
       setSaving(false);
     }
@@ -195,9 +178,9 @@ export default function TargetsPage() {
         permissionState: "user_confirmed",
       });
       await loadTargets();
-      setNotice("Identity-target allowlist confirmed locally. This does not verify access with Meta.");
+      setNotice("targets.linkConfirmed");
     } catch (confirmError: unknown) {
-      setError(appErrorMessage(confirmError, "The identity-target confirmation could not be saved."));
+      setError(appErrorKey(confirmError, "identityTargetConfirmationFailed"));
     }
   }
 
@@ -215,9 +198,9 @@ export default function TargetsPage() {
         confirmManualCheck: true,
       });
       await loadTargets();
-      setNotice("Saved a user-confirmed manual review. Facebook did not verify this status.");
+      setNotice("targets.reviewSaved");
     } catch (reviewError: unknown) {
-      setError(appErrorMessage(reviewError, "The manual review could not be saved."));
+      setError(appErrorKey(reviewError, "manualReviewSaveFailed"));
     }
   }
 
@@ -229,9 +212,9 @@ export default function TargetsPage() {
         confirmManualCheck: true,
       });
       await loadTargets();
-      setNotice("Saved a user-confirmed Page URL match. Facebook did not verify this URL.");
+      setNotice("targets.pageUrlSaved");
     } catch (confirmError: unknown) {
-      setError(appErrorMessage(confirmError, "The Page URL confirmation could not be saved."));
+      setError(appErrorKey(confirmError, "pageUrlConfirmationFailed"));
     }
   }
 
@@ -249,116 +232,119 @@ export default function TargetsPage() {
         confirmManualCheck: true,
       });
       await loadTargets();
-      setNotice("Saved a user-confirmed membership check. Facebook did not verify this status.");
+      setNotice("targets.membershipSaved");
     } catch (membershipError: unknown) {
-      setError(appErrorMessage(membershipError, "The group membership check could not be saved."));
+      setError(appErrorKey(membershipError, "groupMembershipSaveFailed"));
     }
   }
 
   return (
     <section className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:gap-5 lg:p-6">
       <header className="space-y-2">
-        <Badge variant="outline" className="w-fit">F04-01 · local registry</Badge>
-        <h1 className="text-2xl font-semibold tracking-tight">Facebook targets</h1>
+        <Badge variant="outline" className="w-fit">{t("targets.badge")}</Badge>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("targets.title")}</h1>
         <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
-          Keep authorized Pages and groups in this workspace. Access, posting permission, and membership are manual records; none are verified by Meta. Saved URLs are never opened here.
+          {t("targets.description")}
         </p>
       </header>
 
-      {error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
-      {notice && <p role="status" className="rounded-lg border border-border bg-muted/50 p-3 text-sm">{notice}</p>}
+      {error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{errorsT(error)}</p>}
+      {notice && <p role="status" className="rounded-lg border border-border bg-muted/50 p-3 text-sm">{t(notice)}</p>}
 
       {loading ? (
-        <p role="status">Loading Facebook targets…</p>
+        <p role="status">{t("targets.loading")}</p>
       ) : !workspaceId ? (
         <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
-          Select a workspace before managing Facebook targets.
+          {t("targets.selectWorkspace")}
         </p>
       ) : (
         <>
           <form onSubmit={saveTarget} className="space-y-4 rounded-xl border border-border bg-card p-4">
             <div>
-              <h2 className="text-sm font-semibold">Add a Page or group</h2>
-              <p className="mt-1 text-sm text-muted-foreground">The URL is stored locally. This form does not contact Facebook.</p>
+              <h2 className="text-sm font-semibold">{t("targets.add")}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{t("targets.localOnly")}</p>
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               <label className="grid gap-1.5 text-sm">
-                Facebook identity
+                {t("targets.identity")}
                 <select className="h-9 rounded-lg border border-input bg-background px-2.5" value={identityId}
                   onChange={(event) => {
                     setIdentityId(event.target.value);
                     setConfirmPageUrl(false);
                     setTargetExternalId("");
                   }} disabled={availableIdentities.length === 0}>
-                  <option value="">Choose a Facebook identity</option>
+                  <option value="">{t("targets.chooseIdentity")}</option>
                   {availableIdentities.map((identity) => (
-                    <option key={identity.id} value={identity.id}>{identity.displayName} · {identity.kind}</option>
+                  <option key={identity.id} value={identity.id}>{identity.displayName} · {identity.kind === "page" ? t("targets.page") : t("targets.personal")}</option>
                   ))}
                 </select>
               </label>
               <label className="grid gap-1.5 text-sm">
-                Target type
+                {t("targets.type")}
                 <select className="h-9 rounded-lg border border-input bg-background px-2.5" value={kind}
                   onChange={(event) => {
                     setKind(event.target.value as TargetKind);
                     setTargetExternalId("");
                     setConfirmPageUrl(false);
                   }}>
-                  <option value="page">Page</option>
-                  <option value="group">Group</option>
+                  <option value="page">{t("targets.page")}</option>
+                  <option value="group">{t("targets.group")}</option>
                 </select>
               </label>
               <label className="grid gap-1.5 text-sm md:col-span-2">
-                Facebook URL
+                {t("targets.url")}
                 <Input type="url" value={targetUrl} onChange={(event) => {
                   setTargetUrl(event.target.value);
                   if (kind === "page") setConfirmPageUrl(false);
                 }}
-                  placeholder="https://www.facebook.com/..." required aria-invalid={targetUrl.length > 0 && !validUrl} />
-                {targetUrl.length > 0 && !validUrl && <span className="text-xs text-destructive">Use an HTTPS facebook.com URL. It will not be opened.</span>}
+                  placeholder={t("targets.urlPlaceholder")} required aria-invalid={targetUrl.length > 0 && !validUrl} />
+                {targetUrl.length > 0 && !validUrl && <span className="text-xs text-destructive">{t("targets.invalidUrl")}</span>}
               </label>
               {kind === "page" && selectedIdentity?.kind === "page" && (
                 <>
                   <label className="grid gap-1.5 text-sm md:col-span-2">
-                    Page target ID
+                    {t("targets.pageTargetId")}
                     <Input value={targetExternalId} onChange={(event) => {
                       setTargetExternalId(event.target.value);
                       setConfirmPageUrl(false);
                     }}
-                      placeholder="Enter the Page ID shown in Facebook" aria-label="Page target ID" required />
+                      placeholder={t("targets.pageIdPlaceholder")} aria-label={t("targets.pageTargetId")} required />
                     <span className="text-xs text-muted-foreground">
-                      It must exactly match the selected Page identity ID: <code>{selectedIdentity.externalId}</code>.
+                      {t("targets.pageIdMustMatch", { id: selectedIdentity.externalId })}
                     </span>
                   </label>
                   <label className="flex items-start gap-2 text-xs leading-5 text-muted-foreground md:col-span-2">
                     <input type="checkbox" checked={confirmPageUrl} onChange={(event) => setConfirmPageUrl(event.target.checked)} />
-                    <span>I manually confirmed this URL belongs to that Page ID. This app cannot verify the URL with Meta.</span>
+                    <span>{t("targets.confirmPageUrl")}</span>
                   </label>
                 </>
               )}
               {kind === "group" && (
                 <label className="grid gap-1.5 text-sm md:col-span-2">
-                  Group relevance note
+                  {t("targets.groupNote")}
                   <textarea className="min-h-20 rounded-lg border border-input bg-background px-2.5 py-2 text-sm"
                     value={relevanceNote} onChange={(event) => setRelevanceNote(event.target.value)} maxLength={1000}
-                    placeholder="Why this group may be relevant to the workspace" />
+                    placeholder={t("targets.groupNotePlaceholder")} />
                 </label>
               )}
             </div>
             {kind === "page" && availableIdentities.length === 0 && (
-              <p className="text-sm text-muted-foreground">Add a Facebook Page identity under a profile before adding a Page target.</p>
+              <p className="text-sm text-muted-foreground">{t("targets.addPageIdentityFirst")}</p>
             )}
-            <Button type="submit" disabled={!canSave}>{saving ? "Saving…" : "Save target"}</Button>
+            <Button type="submit" disabled={!canSave}>{saving ? t("targets.saving") : t("targets.saveTarget")}</Button>
           </form>
 
           <section aria-labelledby="target-list-heading" className="space-y-4">
             <div className="flex items-center justify-between gap-3">
-              <h2 id="target-list-heading" className="text-base font-semibold">Workspace allowlist</h2>
-              <Badge variant="secondary">{targets.length} {targets.length === 1 ? "target" : "targets"}</Badge>
+              <h2 id="target-list-heading" className="text-base font-semibold">{t("targets.allowlist")}</h2>
+              <Badge variant="secondary">{t("targets.count", {
+                count: targets.length,
+                formattedCount: formatNumber(targets.length, locale),
+              })}</Badge>
             </div>
             {targets.length === 0 ? (
               <p className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">
-                No Facebook Pages or groups are in this workspace yet.
+                {t("targets.empty")}
               </p>
             ) : (
               <div className="grid gap-4">
@@ -388,6 +374,8 @@ function TargetCard({
   onSaveReview: (target: FacebookTarget, access: AccessState, posting: PostingPermission) => Promise<void>;
   onSaveMembership: (target: FacebookTarget, state: MembershipCheckState, note: string) => Promise<void>;
 }) {
+  const { t, i18n } = useTranslation("social");
+  const locale = uiLocaleFromLanguage(i18n.language);
   const [accessState, setAccessState] = useState<AccessState>(target.accessState);
   const [postingPermission, setPostingPermission] = useState<PostingPermission>(target.postingPermission);
   const [membershipState, setMembershipState] = useState<MembershipCheckState | "">(
@@ -410,114 +398,120 @@ function TargetCard({
     setConfirmedMembership(false);
   }, [target.membershipState, target.membershipCheckedAt, target.relevanceNote]);
 
-  const targetLabel = `${target.identityName} at ${target.canonicalUrl}`;
+  const targetLabel = t("targets.accessibleTarget", {
+    identity: target.identityName,
+    url: target.canonicalUrl,
+  });
+  const accessLabel = t(`targets.state.${target.accessState}`);
+  const postingLabel = t(`targets.state.${target.postingPermission === "denied" ? "postingDenied" : target.postingPermission}`);
+  const membershipLabel = t(`targets.state.${target.membershipState === "joined" ? "joinedConfirmed" : target.membershipState === "not_member" ? "notMemberConfirmed" : "pending"}`);
 
   return (
     <article className="space-y-4 rounded-xl border border-border bg-card p-4" aria-labelledby={`target-title-${target.mappingId}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <h3 id={`target-title-${target.mappingId}`} className="font-semibold">
-            {target.identityName} · Facebook {target.kind}<span className="sr-only"> · {target.canonicalUrl}</span>
+            {target.identityName} · Facebook {target.kind === "page" ? t("targets.page") : t("targets.group")}<span className="sr-only"> · {target.canonicalUrl}</span>
           </h3>
           <p className="break-all font-mono text-xs text-muted-foreground">{target.canonicalUrl}</p>
-          {target.externalId && <p className="text-xs text-muted-foreground">Target ID: {target.externalId}</p>}
+          {target.externalId && <p className="text-xs text-muted-foreground">{t("targets.targetId")}: {target.externalId}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Badge variant={target.readReady ? "secondary" : "outline"}>{target.readReady ? "Read checklist ready" : "Not ready for reading"}</Badge>
-          <Badge variant={target.postingReady ? "secondary" : "outline"}>{target.postingReady ? "Posting checklist ready" : "Not ready for posting"}</Badge>
+          <Badge variant={target.readReady ? "secondary" : "outline"}>{target.readReady ? t("targets.readReady") : t("targets.notReadReady")}</Badge>
+          <Badge variant={target.postingReady ? "secondary" : "outline"}>{target.postingReady ? t("targets.postingReady") : t("targets.notPostingReady")}</Badge>
         </div>
       </div>
 
       <p className="rounded-lg bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">
-        Readiness is a local checklist only. It does not check Facebook or perform a social action.
+        {t("targets.readinessDisclosure")}
       </p>
 
       <div className="grid gap-2 text-sm sm:grid-cols-2">
-        <p>Access: <strong>{accessLabels[target.accessState]}</strong></p>
-        <p>Posting permission: <strong>{postingLabels[target.postingPermission]}</strong></p>
-        {target.kind === "group" && <p>Membership: <strong>{membershipLabels[target.membershipState ?? "pending"]}</strong></p>}
-        {target.reviewedAt && <p className="text-muted-foreground">User-confirmed manually · reviewed {formatTimestamp(target.reviewedAt)}</p>}
-          {target.pageUrlConfirmedAt && <p className="text-muted-foreground">Page URL manually matched · confirmed {formatTimestamp(target.pageUrlConfirmedAt)}</p>}
-        {target.membershipCheckedAt && <p className="text-muted-foreground">Membership checked {formatTimestamp(target.membershipCheckedAt)}</p>}
-        {target.relevanceNote && <p className="sm:col-span-2">Relevance: {target.relevanceNote}</p>}
+        <p>{t("targets.access")}: <strong>{accessLabel}</strong></p>
+        <p>{t("targets.postingPermission")}: <strong>{postingLabel}</strong></p>
+        {target.kind === "group" && <p>{t("targets.membership")}: <strong>{membershipLabel}</strong></p>}
+        {target.reviewedAt && <p className="text-muted-foreground">{t("targets.reviewed", { date: formatDateTime(target.reviewedAt, locale) })}</p>}
+        {target.pageUrlConfirmedAt && <p className="text-muted-foreground">{t("targets.pageUrlMatched", { date: formatDateTime(target.pageUrlConfirmedAt, locale) })}</p>}
+        {target.membershipCheckedAt && <p className="text-muted-foreground">{t("targets.membershipChecked", { date: formatDateTime(target.membershipCheckedAt, locale) })}</p>}
+        {target.relevanceNote && <p className="sm:col-span-2">{t("targets.relevance")}: {target.relevanceNote}</p>}
       </div>
 
       {!target.linkPermissionConfirmedAt && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-3">
-          <p className="flex-1 text-sm">Identity-target link is not in the confirmed local allowlist.</p>
-          <Button type="button" variant="outline" aria-label={`Confirm identity-target link for ${target.canonicalUrl}`}
-            onClick={() => void onConfirmLink(target)}>Confirm identity-target link</Button>
+          <p className="flex-1 text-sm">{t("targets.linkNotConfirmed")}</p>
+          <Button type="button" variant="outline" aria-label={t("targets.confirmLinkFor", { url: target.canonicalUrl })}
+            onClick={() => void onConfirmLink(target)}>{t("targets.confirmLink")}</Button>
         </div>
       )}
 
       {target.kind === "page" && !target.pageUrlConfirmedAt && (
         <div className="space-y-3 rounded-lg border border-border p-3">
-          <p className="text-sm">This saved Page URL has not been matched to the selected Page identity yet.</p>
+          <p className="text-sm">{t("targets.pageUrlNotMatched")}</p>
           <label className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
             <input type="checkbox" checked={confirmedPageUrl} onChange={(event) => setConfirmedPageUrl(event.target.checked)} />
-            <span>I manually confirmed that {target.canonicalUrl} belongs to Page ID {target.identityExternalId}. This app cannot verify the URL with Meta.</span>
+            <span>{t("targets.manuallyConfirmedUrl", { url: target.canonicalUrl, id: target.identityExternalId })}</span>
           </label>
           <Button type="button" variant="outline" disabled={!confirmedPageUrl}
-            aria-label={`Confirm Page URL for ${target.canonicalUrl}`}
-            onClick={() => void onConfirmPageUrl(target)}>Confirm Page URL</Button>
+            aria-label={t("targets.confirmPageUrlFor", { url: target.canonicalUrl })}
+            onClick={() => void onConfirmPageUrl(target)}>{t("targets.confirmPageUrlButton")}</Button>
         </div>
       )}
 
       <div className="grid gap-4 border-t border-border pt-4 md:grid-cols-2">
         <fieldset className="space-y-3">
-          <legend className="text-sm font-medium">Manual access and posting review</legend>
+          <legend className="text-sm font-medium">{t("targets.manualReview")}</legend>
           <label className="grid gap-1 text-sm">
-            Access status
-            <select aria-label={`Access status for ${targetLabel}`} className="h-9 rounded-lg border border-input bg-background px-2.5"
+            {t("targets.accessStatus")}
+            <select aria-label={t("targets.accessStatusFor", { target: targetLabel })} className="h-9 rounded-lg border border-input bg-background px-2.5"
               value={accessState} onChange={(event) => {
                 setAccessState(event.target.value as AccessState);
                 setConfirmedReview(false);
               }}>
-              <option value="unverified">Unverified</option>
-              <option value="public">Public access</option>
-              <option value="authorized">Authorized access</option>
-              <option value="denied">Access denied</option>
+              <option value="unverified">{t("targets.state.unverified")}</option>
+              <option value="public">{t("targets.state.public")}</option>
+              <option value="authorized">{t("targets.state.authorized")}</option>
+              <option value="denied">{t("targets.state.denied")}</option>
             </select>
           </label>
           <label className="grid gap-1 text-sm">
-            Posting permission
-            <select aria-label={`Posting permission for ${targetLabel}`} className="h-9 rounded-lg border border-input bg-background px-2.5"
+            {t("targets.postingPermissionLabel")}
+            <select aria-label={t("targets.postingPermissionFor", { target: targetLabel })} className="h-9 rounded-lg border border-input bg-background px-2.5"
               value={postingPermission} onChange={(event) => {
                 setPostingPermission(event.target.value as PostingPermission);
                 setConfirmedReview(false);
               }}>
-              <option value="unknown">Unknown</option>
-              <option value="allowed">Allowed</option>
-              <option value="restricted">Restricted</option>
-              <option value="denied">Denied</option>
+              <option value="unknown">{t("targets.state.unknown")}</option>
+              <option value="allowed">{t("targets.state.allowed")}</option>
+              <option value="restricted">{t("targets.state.restricted")}</option>
+              <option value="denied">{t("targets.state.postingDenied")}</option>
             </select>
           </label>
           <label className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
             <input type="checkbox" checked={confirmedReview} onChange={(event) => setConfirmedReview(event.target.checked)} />
-            <span>I checked access and posting permissions manually in Facebook for {target.canonicalUrl}</span>
+            <span>{t("targets.manualReviewConfirm", { url: target.canonicalUrl })}</span>
           </label>
           <Button type="button" variant="outline" disabled={!confirmedReview}
-            aria-label={`Save manual review for ${target.canonicalUrl}`}
-            onClick={() => void onSaveReview(target, accessState, postingPermission)}>Save manual review</Button>
+            aria-label={t("targets.saveReviewFor", { url: target.canonicalUrl })}
+            onClick={() => void onSaveReview(target, accessState, postingPermission)}>{t("targets.saveReview")}</Button>
         </fieldset>
 
         {target.kind === "group" && (
           <fieldset className="space-y-3">
-            <legend className="text-sm font-medium">Group membership check</legend>
+            <legend className="text-sm font-medium">{t("targets.membershipCheck")}</legend>
             <label className="grid gap-1 text-sm">
-              Membership status
-              <select aria-label={`Membership status for ${targetLabel}`} className="h-9 rounded-lg border border-input bg-background px-2.5"
+              {t("targets.membershipStatus")}
+              <select aria-label={t("targets.membershipStatusFor", { target: targetLabel })} className="h-9 rounded-lg border border-input bg-background px-2.5"
                 value={membershipState} onChange={(event) => {
                   setMembershipState(event.target.value as MembershipCheckState | "");
                   setConfirmedMembership(false);
                 }}>
-                <option value="" disabled>Select a result</option>
-                <option value="joined">Joined</option>
-                <option value="not_member">Not a member</option>
+                <option value="" disabled>{t("targets.selectResult")}</option>
+                <option value="joined">{t("targets.joined")}</option>
+                <option value="not_member">{t("targets.notMember")}</option>
               </select>
             </label>
             <label className="grid gap-1 text-sm">
-              Group relevance note
+              {t("targets.groupNote")}
               <textarea className="min-h-16 rounded-lg border border-input bg-background px-2.5 py-2 text-sm"
                 value={note} onChange={(event) => {
                   setNote(event.target.value);
@@ -526,14 +520,14 @@ function TargetCard({
             </label>
             <label className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
               <input type="checkbox" checked={confirmedMembership} onChange={(event) => setConfirmedMembership(event.target.checked)} />
-              <span>I checked group membership manually in Facebook for {target.canonicalUrl}</span>
+              <span>{t("targets.membershipConfirm", { url: target.canonicalUrl })}</span>
             </label>
             <Button type="button" variant="outline" disabled={!confirmedMembership || !membershipState}
-              aria-label={`Save membership check for ${target.canonicalUrl}`}
+              aria-label={t("targets.saveMembershipFor", { url: target.canonicalUrl })}
               onClick={() => {
                 if (!membershipState) return;
                 void onSaveMembership(target, membershipState, note);
-              }}>Save membership check</Button>
+              }}>{t("targets.saveMembership")}</Button>
           </fieldset>
         )}
       </div>

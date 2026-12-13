@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import FacebookReaderPanel from "./FacebookReaderPanel";
+import { renderWithLocale } from "@/test/i18n-test-utils";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -40,8 +41,12 @@ describe("FacebookReaderPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Read Page posts" }));
 
     await screen.findByText(/more results are available from Meta\. This request fetched at most 25 items/i);
+    expect(screen.getByText("1 post returned in this response · 1 duplicate ID merged.")).toBeInTheDocument();
     expect(screen.getByText(/2 entries lacked a stable ID or validated Facebook URL/i)).toBeInTheDocument();
-    expect(screen.getByText(/1 additional unique entries were omitted because the response exceeded the request limit of 25/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 additional unique entry was omitted because the response exceeded the request limit of 25/i)).toBeInTheDocument();
+    const postTime = screen.getByText((_content, element) => element?.tagName.toLowerCase() === "time");
+    expect(postTime).toHaveAttribute("dateTime", "2026-12-12T10:00:00Z");
+    expect(postTime).not.toHaveTextContent("2026-12-12T10:00:00Z");
     expect(invokeMock).toHaveBeenCalledWith("read_facebook_page_posts", {
       mappingId,
       accessToken: "test-token",
@@ -94,6 +99,7 @@ describe("FacebookReaderPanel", () => {
     const commentsButton = firstPostButton;
     fireEvent.click(commentsButton);
     expect(await screen.findByText("Fixture comment")).toBeInTheDocument();
+    expect(screen.getByText("1 comment returned in this response.")).toBeInTheDocument();
     expect(invokeMock).toHaveBeenLastCalledWith("read_facebook_post_comments", {
       mappingId,
       readId: "read-session-001",
@@ -112,5 +118,39 @@ describe("FacebookReaderPanel", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /authorize a read of this page/i }));
     await waitFor(() => expect(button).toBeEnabled());
     expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("localizes the explicit read consent while keeping page identity data intact", async () => {
+    await renderWithLocale(<FacebookReaderPanel mappingId={mappingId} pageId={pageId} canonicalUrl={canonicalUrl} />, "vi");
+
+    expect(screen.getByRole("heading", { name: "Đọc bài viết và bình luận trên Trang" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Mã truy cập Trang Facebook")).toHaveAttribute("type", "password");
+    expect(screen.getByText((content) => content.includes(canonicalUrl))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`ID Trang ${pageId}`))).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Đọc bài viết trên Trang" })).toBeDisabled();
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("localizes a missing-message fallback, reader count and timestamp without changing provider values", async () => {
+    const createdAt = "2026-12-12T10:00:00Z";
+    invokeMock.mockResolvedValue({
+      items: [{
+        externalId: `${pageId}_post1`, canonicalUrl, message: null, createdAt,
+        rawSource: { id: `${pageId}_post1`, created_time: createdAt },
+      }],
+      hasMore: false, duplicateCount: 0, incompleteCount: 0, truncatedCount: 0, readId: "read-session-001",
+    } as never);
+    await renderWithLocale(<FacebookReaderPanel mappingId={mappingId} pageId={pageId} canonicalUrl={canonicalUrl} />, "vi");
+    fireEvent.change(screen.getByLabelText("Mã truy cập Trang Facebook"), { target: { value: "test-token" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /cho phép đọc Trang trong phiên này/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Đọc bài viết trên Trang" }));
+
+    expect(await screen.findByText("1 bài viết được trả về trong phản hồi này.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Đọc bình luận cho bài viết · bài viết ${pageId}_post1` })).toBeInTheDocument();
+    const postTime = screen.getByText((_content, element) => element?.tagName.toLowerCase() === "time");
+    expect(postTime).toHaveAttribute("dateTime", createdAt);
+    expect(postTime).not.toHaveTextContent(createdAt);
+    expect(screen.getByText(/ID 123456789_post1/)).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("read_facebook_page_posts", { mappingId, accessToken: "test-token", limit: 25 });
   });
 });

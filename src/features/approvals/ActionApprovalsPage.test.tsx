@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import ActionApprovalsPage from "./ActionApprovalsPage";
+import { renderWithLocale } from "@/test/i18n-test-utils";
+import i18n from "@/i18n";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -105,6 +107,21 @@ describe("ActionApprovalsPage", () => {
     expect(invokeMock).toHaveBeenCalledWith("list_identity_targets");
   });
 
+  it("localizes approval controls without changing the exact payload or actor data", async () => {
+    mockApi({ approvals: [approval] });
+    await renderWithLocale(<ActionApprovalsPage />, "vi");
+
+    expect(await screen.findByRole("heading", { name: "Phê duyệt hành động" })).toBeInTheDocument();
+    expect(screen.getByText(/không thực thi hành động/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Yêu cầu phê duyệt" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Yêu cầu" })).toBeInTheDocument();
+    expect(screen.getByText(approval.payloadJson)).toBeInTheDocument();
+    expect(screen.getByText(approval.payloadHash)).toBeInTheDocument();
+    expect(screen.getByText("Studio Page · page-123 · facebook")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Phê duyệt đúng thao tác" })).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith(expect.stringMatching(/execute|publish|reply/i), expect.anything());
+  });
+
   it("shows a loading state and safe load errors", async () => {
     let rejectList: ((error: Error) => void) | undefined;
     invokeMock.mockImplementation((command) => {
@@ -197,7 +214,12 @@ describe("ActionApprovalsPage", () => {
     expect(within(card).getByText(/Studio Page · page-123/)).toBeInTheDocument();
     expect(within(card).getByText(link.canonicalUrl)).toBeInTheDocument();
     expect(within(card).getByText('{"text":"Reviewed post text"}')).toBeInTheDocument();
-    expect(within(card).getByText(/2999-12-31T23:59:59.000Z/)).toBeInTheDocument();
+    const expiry = within(card).getByText((_content, element) =>
+      element?.tagName.toLowerCase() === "time"
+      && element.getAttribute("dateTime") === approval.expiresAt,
+    );
+    expect(expiry).toBeInTheDocument();
+    expect(expiry).not.toHaveTextContent(approval.expiresAt);
     expect(within(card).getByRole("button", { name: "Approve exact action" })).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Reject request" })).toBeInTheDocument();
   });
@@ -227,6 +249,21 @@ describe("ActionApprovalsPage", () => {
     expect(invokeMock.mock.calls.map(([command]) => command)).not.toEqual(
       expect.arrayContaining(["publish_post", "reply_comment", "send_message", "run_workflow"]),
     );
+  });
+
+  it("retranslates a visible safe decision notice without changing the recorded approval", async () => {
+    mockApi({ approvals: [approval], operations: {
+      approve_action_approval: () => ({ ...approval, state: "approved" }),
+    } });
+    await renderWithLocale(<ActionApprovalsPage />, "en");
+    const card = await screen.findByRole("article", { name: `Publish post approval ${approval.id}` });
+    fireEvent.click(within(card).getByRole("button", { name: "Approve exact action" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Approved · not executed");
+
+    await i18n.changeLanguage("vi");
+    expect(await screen.findByRole("status")).toHaveTextContent("Đã phê duyệt · chưa thực thi");
+    expect(invokeMock).toHaveBeenCalledWith("approve_action_approval", { approvalId: approval.id });
+    expect(invokeMock).not.toHaveBeenCalledWith(expect.stringMatching(/publish|reply|execute|send/i), expect.anything());
   });
 
   it("marks expired requests and hides decision controls", async () => {

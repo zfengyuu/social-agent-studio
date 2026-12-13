@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { appErrorMessage } from "@/lib/app-errors";
+import { appErrorKey } from "@/lib/app-errors";
 import type { SocialAccount } from "@/features/profiles/ProfileSocialAccounts";
 
 export type SocialIdentity = {
@@ -57,10 +58,6 @@ const TARGET_KINDS: IdentityTarget["kind"][] = [
   "other",
 ];
 
-function errorMessage(error: unknown, fallback: string) {
-  return appErrorMessage(error, fallback);
-}
-
 export function ProfileSocialIdentities({
   account,
   identities,
@@ -68,6 +65,8 @@ export function ProfileSocialIdentities({
   readOnly,
   onChange,
 }: Props) {
+  const { t } = useTranslation("profiles");
+  const { t: errorsT } = useTranslation("errors");
   const [identityOpen, setIdentityOpen] = useState(false);
   const [targetIdentity, setTargetIdentity] = useState<SocialIdentity | null>(
     null,
@@ -88,11 +87,22 @@ export function ProfileSocialIdentities({
     (identity) => identity.accountId === account.id,
   );
 
+  function localizedError(errorKey: string) {
+    const savedPrefix = "profiles:identities.savedRefreshFailed|";
+    if (errorKey.startsWith(savedPrefix)) {
+      const itemKey = errorKey.slice(savedPrefix.length);
+      return t("identities.savedRefreshFailed", { item: t(itemKey) });
+    }
+    return errorKey.startsWith("profiles:")
+      ? t(errorKey.slice("profiles:".length))
+      : errorsT(errorKey);
+  }
+
   async function refreshAfterSave(savedMessage: string) {
     try {
       await onChange();
     } catch {
-      setError(`${savedMessage} Reload the profiles page to refresh the list.`);
+      setError(`profiles:identities.savedRefreshFailed|${savedMessage}`);
     }
   }
 
@@ -110,7 +120,7 @@ export function ProfileSocialIdentities({
       });
     } catch (actionError) {
       setError(
-        errorMessage(actionError, "The social identity could not be saved."),
+        appErrorKey(actionError, "socialIdentitySaveFailed"),
       );
       setBusy(false);
       return;
@@ -118,7 +128,7 @@ export function ProfileSocialIdentities({
     setIdentityOpen(false);
     setIdentityExternalId("");
     setIdentityName("");
-    await refreshAfterSave("The identity was saved, but its list could not be refreshed.");
+    await refreshAfterSave("identities.identity");
     setBusy(false);
   }
 
@@ -135,14 +145,14 @@ export function ProfileSocialIdentities({
         externalId: targetExternalId.trim() || null,
       });
     } catch (actionError) {
-      setError(errorMessage(actionError, "The target URL could not be saved."));
+      setError(appErrorKey(actionError, "targetUrlSaveFailed"));
       setBusy(false);
       return;
     }
     setTargetIdentity(null);
     setTargetUrl("");
     setTargetExternalId("");
-    await refreshAfterSave("The target was saved, but its list could not be refreshed.");
+    await refreshAfterSave("identities.target");
     setBusy(false);
   }
 
@@ -160,12 +170,12 @@ export function ProfileSocialIdentities({
       });
     } catch (actionError) {
       setError(
-        errorMessage(actionError, "The access confirmation could not be updated."),
+        appErrorKey(actionError, "targetPermissionUpdateFailed"),
       );
       setBusy(false);
       return;
     }
-    await refreshAfterSave("The access confirmation was updated, but its list could not be refreshed.");
+    await refreshAfterSave("identities.confirmAccess");
     setBusy(false);
   }
 
@@ -184,22 +194,26 @@ export function ProfileSocialIdentities({
         });
       }
     } catch (actionError) {
-      setError(errorMessage(actionError, "The identity data could not be removed."));
+      setError(appErrorKey(actionError, "identityDataRemoveFailed"));
       setBusy(false);
       return;
     }
     setPendingRemoval(null);
-    await refreshAfterSave("The data was removed, but its list could not be refreshed.");
+    try {
+      await onChange();
+    } catch {
+      setError("profiles:identities.removedRefreshFailed");
+    }
     setBusy(false);
   }
 
   return (
     <section
-      aria-label={`Identities and targets for ${account.externalId}`}
+      aria-label={t("identities.forAccount", { id: account.externalId })}
       className="space-y-2 border-t border-border/60 pt-2"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-sm font-medium">Identities and targets</h4>
+        <h4 className="text-sm font-medium">{t("identities.title")}</h4>
         {!readOnly && (
           <Button
             type="button"
@@ -213,16 +227,15 @@ export function ProfileSocialIdentities({
               setIdentityOpen(true);
             }}
           >
-            Add identity for {account.externalId}
+            {t("identities.addForAccount", { id: account.externalId })}
           </Button>
         )}
       </div>
       <p className="text-xs text-muted-foreground">
-        Record a personal identity or Page and its destination URLs separately.
-        Confirming declares that this identity can access the destination. The platform does not check this declaration, and it does not approve a specific post, message, or other external action.
+        {t("identities.description")}
       </p>
       {accountIdentities.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No identities recorded.</p>
+        <p className="text-sm text-muted-foreground">{t("identities.empty")}</p>
       ) : (
         <ul className="space-y-2">
           {accountIdentities.map((identity) => {
@@ -232,19 +245,19 @@ export function ProfileSocialIdentities({
             return (
               <li
                 key={identity.id}
-                aria-label={`${identity.kind} identity ${identity.displayName}`}
+                aria-label={`${t(`identities.${identity.kind === "page" ? "page" : "personal"}`)} ${identity.displayName}`}
                 className="space-y-2 rounded-md bg-muted/30 p-2"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="outline">
-                    {identity.kind === "page" ? "Page" : "Personal"}
+                    {t(`identities.${identity.kind === "page" ? "page" : "personal"}`)}
                   </Badge>
                   <span className="text-sm font-medium">
                     {identity.displayName} · {identity.externalId}
                   </span>
                 </div>
                 {identityTargets.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No target URLs recorded.</p>
+                  <p className="text-xs text-muted-foreground">{t("identities.noTargets")}</p>
                 ) : (
                   <ul className="space-y-1">
                     {identityTargets.map((target) => (
@@ -254,13 +267,13 @@ export function ProfileSocialIdentities({
                       >
                         <span className="flex flex-wrap items-center gap-2 break-all">
                           <Badge variant="secondary" className="me-2">
-                            {target.kind}
+                            {t(`identities.targetKind.${target.kind}`)}
                           </Badge>
                           <code>{target.canonicalUrl}</code>
                           <Badge variant={target.permissionState === "user_confirmed" ? "outline" : "secondary"}>
                             {target.permissionState === "user_confirmed"
-                              ? "User confirmed · not platform verified"
-                              : "Access needs confirmation"}
+                              ? t("identities.userConfirmedNotVerified")
+                              : t("identities.accessNeedsConfirmation")}
                           </Badge>
                         </span>
                         <span className="flex flex-wrap items-center gap-2">
@@ -278,8 +291,8 @@ export function ProfileSocialIdentities({
                               )}
                             >
                               {target.permissionState === "user_confirmed"
-                                ? `Revoke access confirmation for ${identity.displayName}`
-                                : `Confirm access for ${identity.displayName}`}
+                                ? t("identities.revokeFor", { name: identity.displayName })
+                                : t("identities.confirmFor", { name: identity.displayName })}
                             </Button>
                           )}
                           {!readOnly && (
@@ -293,7 +306,7 @@ export function ProfileSocialIdentities({
                                 setPendingRemoval({ kind: "target", target });
                               }}
                             >
-                              Unlink target
+                              {t("identities.unlinkTarget")}
                             </Button>
                           )}
                         </span>
@@ -316,7 +329,7 @@ export function ProfileSocialIdentities({
                         setTargetIdentity(identity);
                       }}
                     >
-                      Add target for {identity.displayName}
+                      {t("identities.addTargetFor", { name: identity.displayName })}
                     </Button>
                     <Button
                       type="button"
@@ -328,7 +341,7 @@ export function ProfileSocialIdentities({
                         setPendingRemoval({ kind: "identity", identity });
                       }}
                     >
-                      Remove identity {identity.displayName}
+                      {t("identities.removeIdentityNamed", { name: identity.displayName })}
                     </Button>
                   </div>
                 )}
@@ -337,34 +350,34 @@ export function ProfileSocialIdentities({
           })}
         </ul>
       )}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{localizedError(error)}</p>}
 
       <Dialog open={identityOpen} onOpenChange={(open) => !busy && setIdentityOpen(open)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add identity</DialogTitle>
+            <DialogTitle>{t("identities.addIdentity")}</DialogTitle>
             <DialogDescription>
-              Record the person or Page that acts through this {account.platform} account.
+              {t("identities.addIdentityDescription", { platform: account.platform })}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={(event) => void handleCreateIdentity(event)} className="space-y-4">
             <div className="space-y-2">
-              <label htmlFor={`identity-kind-${account.id}`}>Identity type</label>
+              <label htmlFor={`identity-kind-${account.id}`}>{t("identities.identityType")}</label>
               <select
                 id={`identity-kind-${account.id}`}
-                aria-label="Identity type"
+                aria-label={t("identities.identityType")}
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={identityKind}
                 onChange={(event) =>
                   setIdentityKind(event.currentTarget.value as SocialIdentity["kind"])
                 }
               >
-                <option value="personal">Personal</option>
-                <option value="page">Page</option>
+                <option value="personal">{t("identities.personal")}</option>
+                <option value="page">{t("identities.page")}</option>
               </select>
             </div>
             <div className="space-y-2">
-              <label htmlFor={`identity-name-${account.id}`}>Display name</label>
+              <label htmlFor={`identity-name-${account.id}`}>{t("identities.displayName")}</label>
               <Input
                 id={`identity-name-${account.id}`}
                 value={identityName}
@@ -374,7 +387,7 @@ export function ProfileSocialIdentities({
               />
             </div>
             <div className="space-y-2">
-              <label htmlFor={`identity-external-id-${account.id}`}>Identity ID or name</label>
+              <label htmlFor={`identity-external-id-${account.id}`}>{t("identities.identityIdOrName")}</label>
               <Input
                 id={`identity-external-id-${account.id}`}
                 value={identityExternalId}
@@ -383,10 +396,10 @@ export function ProfileSocialIdentities({
                 required
               />
             </div>
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            {error && <p role="alert" className="text-sm text-destructive">{localizedError(error)}</p>}
             <DialogFooter>
               <Button type="submit" disabled={busy || !identityName.trim() || !identityExternalId.trim()}>
-                Save identity
+                {t("identities.saveIdentity")}
               </Button>
             </DialogFooter>
           </form>
@@ -396,17 +409,17 @@ export function ProfileSocialIdentities({
       <Dialog open={targetIdentity !== null} onOpenChange={(open) => !busy && !open && setTargetIdentity(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add target URL</DialogTitle>
+            <DialogTitle>{t("identities.addTarget")}</DialogTitle>
             <DialogDescription>
-              Save an HTTPS destination for {targetIdentity?.displayName}. URL query and fragment data is removed.
+              {t("identities.addTargetDescription", { name: targetIdentity?.displayName ?? "" })}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={(event) => void handleCreateTarget(event)} className="space-y-4">
             <div className="space-y-2">
-              <label htmlFor={`target-kind-${account.id}`}>Target type</label>
+              <label htmlFor={`target-kind-${account.id}`}>{t("identities.targetType")}</label>
               <select
                 id={`target-kind-${account.id}`}
-                aria-label="Target type"
+                aria-label={t("identities.targetType")}
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={targetKind}
                 onChange={(event) =>
@@ -414,12 +427,12 @@ export function ProfileSocialIdentities({
                 }
               >
                 {TARGET_KINDS.map((kind) => (
-                  <option key={kind} value={kind}>{kind}</option>
+                  <option key={kind} value={kind}>{t(`identities.targetKind.${kind}`)}</option>
                 ))}
               </select>
             </div>
             <div className="space-y-2">
-              <label htmlFor={`target-url-${account.id}`}>Target HTTPS URL</label>
+              <label htmlFor={`target-url-${account.id}`}>{t("identities.targetUrl")}</label>
               <Input
                 id={`target-url-${account.id}`}
                 type="url"
@@ -431,7 +444,7 @@ export function ProfileSocialIdentities({
               />
             </div>
             <div className="space-y-2">
-              <label htmlFor={`target-external-id-${account.id}`}>Target ID (optional)</label>
+              <label htmlFor={`target-external-id-${account.id}`}>{t("identities.targetIdOptional")}</label>
               <Input
                 id={`target-external-id-${account.id}`}
                 value={targetExternalId}
@@ -439,10 +452,10 @@ export function ProfileSocialIdentities({
                 maxLength={160}
               />
             </div>
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            {error && <p role="alert" className="text-sm text-destructive">{localizedError(error)}</p>}
             <DialogFooter>
               <Button type="submit" disabled={busy || !targetUrl.trim()}>
-                Save target URL
+                {t("identities.saveTargetUrl")}
               </Button>
             </DialogFooter>
           </form>
@@ -456,21 +469,21 @@ export function ProfileSocialIdentities({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {pendingRemoval?.kind === "identity" ? "Remove identity?" : "Unlink target?"}
+              {pendingRemoval?.kind === "identity" ? t("identities.removeIdentity") : t("identities.unlinkTargetQuestion")}
             </DialogTitle>
             <DialogDescription>
               {pendingRemoval?.kind === "identity"
-                ? `Remove ${pendingRemoval.identity.displayName} and its target links from this workspace?`
-                : `Unlink ${pendingRemoval?.kind === "target" ? pendingRemoval.target.canonicalUrl : "this target"} from this identity? The saved target can remain linked to other identities.`}
+                ? t("identities.removeIdentityDescription", { name: pendingRemoval.identity.displayName })
+                : t("identities.unlinkTargetDescription", { url: pendingRemoval?.kind === "target" ? pendingRemoval.target.canonicalUrl : t("identities.thisTarget") })}
             </DialogDescription>
           </DialogHeader>
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{localizedError(error)}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => setPendingRemoval(null)}>
-              Cancel
+              {t("identities.cancel")}
             </Button>
             <Button type="button" disabled={busy} onClick={() => void confirmRemoval()}>
-              {pendingRemoval?.kind === "identity" ? "Remove identity" : "Unlink target"}
+              {pendingRemoval?.kind === "identity" ? t("identities.removeIdentityButton") : t("identities.unlinkTarget")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProfileEvidencePanel } from "@/features/profiles/ProfileEvidencePanel";
+import { renderWithLocale } from "@/test/i18n-test-utils";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -101,5 +102,19 @@ describe("ProfileEvidencePanel", () => {
       profileId: "profile-two",
     }));
     expect(screen.queryByRole("article", { name: "Fixture page" })).not.toBeInTheDocument();
+  });
+
+  it("localizes evidence controls without rewriting screenshot metadata", async () => {
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "list_profile_evidence") return [evidence];
+      if (command === "get_profile_evidence_preview") return "data:image/png;base64,abc";
+      throw new Error(`Unexpected command: ${String(command)}`);
+    });
+    await renderWithLocale(<ProfileEvidencePanel profileId={evidence.profileId} canCapture={false} />, "vi");
+
+    expect(await screen.findByRole("heading", { name: "Bằng chứng và ảnh chụp màn hình" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hiện ảnh chụp màn hình" })).toBeInTheDocument();
+    expect(screen.getByText("Fixture page")).toBeInTheDocument();
+    expect(screen.getByText(evidence.sourceUrl)).toBeInTheDocument();
   });
 });
