@@ -1,8 +1,8 @@
 use crate::{
     action_approvals::ActionApprovalError, activity::ActivityError, ai_provider::ProviderError,
     browser::BrowserError, database::DatabaseError, extensions::ExtensionError,
-    facebook_targets::FacebookTargetError, job_queue::JobQueueError,
-    network_configs::NetworkConfigError, organization::OrganizationError,
+    facebook_reader::FacebookReaderError, facebook_targets::FacebookTargetError,
+    job_queue::JobQueueError, network_configs::NetworkConfigError, organization::OrganizationError,
     profile_details::ProfileDetailError, profile_leases::ProfileLeaseError, profiles::ProfileError,
     schedules::ScheduleError, secrets::SecretError, social_accounts::SocialAccountError,
     social_identity_targets::SocialIdentityError, workflow_registry::WorkflowError,
@@ -738,6 +738,81 @@ impl From<FacebookTargetError> for AppError {
             NoWorkspaceSelected => Self::new(
                 "no_workspace_selected",
                 "Select a workspace before managing Facebook targets.",
+                false,
+            ),
+            Database => Self::database_unavailable(),
+        }
+    }
+}
+
+impl From<FacebookReaderError> for AppError {
+    fn from(error: FacebookReaderError) -> Self {
+        use FacebookReaderError::*;
+
+        match error {
+            TargetUnavailable => Self::new(
+                "facebook_read_target_unavailable",
+                "The selected Facebook Page is unavailable in this workspace.",
+                false,
+            ),
+            TargetNotReady => Self::new(
+                "facebook_read_target_not_ready",
+                "Confirm this Page identity and its local read access checklist before reading.",
+                false,
+            ),
+            UnsupportedTarget => Self::new(
+                "facebook_read_target_unsupported",
+                "This reader supports Facebook Pages only. Facebook Groups are not supported by the current API scope.",
+                false,
+            ),
+            InvalidPageId => Self::new(
+                "facebook_read_page_id_invalid",
+                "The selected Page ID cannot be used with the Facebook Graph API.",
+                false,
+            ),
+            InvalidPostReference => Self::new(
+                "facebook_read_post_invalid",
+                "Choose a post returned for the selected Facebook Page.",
+                false,
+            ),
+            PostNotRead => Self::new(
+                "facebook_read_post_not_loaded",
+                "Read comments only for a post returned by this Page in the current view.",
+                false,
+            ),
+            InvalidAccessToken => Self::new(
+                "facebook_read_token_invalid",
+                "Enter a valid Facebook access token without spaces or line breaks.",
+                false,
+            ),
+            InvalidLimit => Self::new(
+                "facebook_read_limit_invalid",
+                "Facebook reads are limited to 25 results per request.",
+                false,
+            ),
+            TokenRejected => Self::new(
+                "facebook_read_token_rejected",
+                "Meta rejected this access token. Check its validity in Facebook.",
+                false,
+            ),
+            PermissionDenied => Self::new(
+                "facebook_read_permission_denied",
+                "Meta denied this read under its access or platform rules. Check Page visibility, task access, and approved read permissions.",
+                false,
+            ),
+            RateLimited => Self::new(
+                "facebook_read_rate_limited",
+                "Meta rate-limited this read. Wait before trying again.",
+                true,
+            ),
+            Unavailable => Self::new(
+                "facebook_read_unavailable",
+                "Meta could not be reached. No read result was saved; retry when available.",
+                true,
+            ),
+            InvalidResponse => Self::new(
+                "facebook_read_response_invalid",
+                "Meta returned data this reader could not safely process.",
                 false,
             ),
             Database => Self::database_unavailable(),

@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { appErrorMessage } from "@/lib/app-errors";
+import FacebookReaderPanel from "./FacebookReaderPanel";
 
 type Workspace = { id: string };
 type SocialIdentity = {
@@ -536,6 +537,15 @@ function TargetCard({
           </fieldset>
         )}
       </div>
+
+      {target.kind === "page" && target.pageUrlConfirmedAt && target.readReady
+        && target.externalId === target.identityExternalId && (
+        <FacebookReaderPanel
+          mappingId={target.mappingId}
+          pageId={target.identityExternalId}
+          canonicalUrl={target.canonicalUrl}
+        />
+      )}
     </article>
   );
 }

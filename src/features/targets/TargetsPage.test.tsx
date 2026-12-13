@@ -132,6 +132,27 @@ describe("TargetsPage", () => {
     expect(invokeMock.mock.calls.some(([command]) => String(command).includes("publish") || String(command).includes("fetch"))).toBe(false);
   });
 
+  it("exposes the reader only for a matching, locally read-ready Page target", async () => {
+    const pageTarget = target({
+      identityId: pageIdentity.id,
+      identityName: pageIdentity.displayName,
+      identityExternalId: "123456789",
+      kind: "page",
+      canonicalUrl: "https://www.facebook.com/studio-page",
+      externalId: "123456789",
+      pageUrlConfirmedAt: "2026-12-12T12:00:00.000Z",
+      linkPermissionConfirmedAt: "2026-12-12T12:01:00.000Z",
+      accessState: "authorized",
+      readReady: true,
+    });
+    setup({ targets: [pageTarget] });
+    render(<TargetsPage />);
+
+    expect(await screen.findByRole("heading", { name: "Read Page posts and comments" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Facebook Page access token")).toHaveAttribute("type", "password");
+    expect(invokeMock.mock.calls.some(([command]) => String(command).startsWith("read_facebook_"))).toBe(false);
+  });
+
   it("creates a local group target with pending membership and the supplied relevance note", async () => {
     setup();
     render(<TargetsPage />);

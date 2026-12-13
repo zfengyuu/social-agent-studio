@@ -15,7 +15,7 @@ const pageIdentity = {
   accountId: "12345678-bbbb-4bbb-8bbb-1234567890ab",
   platform: "facebook",
   kind: "page",
-  externalId: "page-001",
+  externalId: "123456789",
   displayName: "Studio Page",
 };
 const personalIdentity = {
@@ -153,6 +153,47 @@ try {
               : target);
             return { id: args.mappingId, permissionState: "user_confirmed" };
           }
+          case "read_facebook_page_posts": {
+            if (args.limit !== 25 || args.accessToken !== "fixture-token") throw new Error("Invalid bounded Page read request");
+            return {
+              items: Array.from({ length: 25 }, (_, index) => {
+                const id = `123456789_${1111 + index}`;
+                const message = index === 0 ? "Fixture post" : `Fixture post ${index}`;
+                return {
+                  externalId: id,
+                  canonicalUrl: `https://www.facebook.com/page-001/posts/${1111 + index}`,
+                  message,
+                  createdAt: "2026-12-12T10:00:00Z",
+                  rawSource: { id, message },
+                };
+              }),
+              hasMore: true,
+              duplicateCount: 1,
+              incompleteCount: 0,
+              truncatedCount: 1,
+              readId: "fixture-read-session",
+            };
+          }
+          case "read_facebook_post_comments": {
+            if (args.limit !== 25 || args.readId !== "fixture-read-session"
+              || args.postExternalId !== "123456789_1111" || args.accessToken !== "fixture-token") {
+              throw new Error("Invalid bounded comment read request");
+            }
+            return {
+              items: [{
+                externalId: "comment-001",
+                parentExternalId: "123456789_1111",
+                message: "Fixture comment",
+                createdAt: null,
+                rawSource: { id: "comment-001", message: "Fixture comment" },
+              }],
+              hasMore: false,
+              duplicateCount: 0,
+              incompleteCount: 0,
+              truncatedCount: 0,
+              readId: null,
+            };
+          }
           default: throw new Error(`Unexpected E2E IPC command: ${command}`);
         }
       },
@@ -161,8 +202,10 @@ try {
 
   await page.goto(`${baseUrl}/#/targets`);
   await page.getByRole("heading", { name: "Facebook targets" }).waitFor();
+  await page.getByLabel("Facebook URL").waitFor({ state: "visible" });
+  const targetReadyMs = await page.evaluate(() => Math.round(performance.now()));
   await page.getByLabel("Facebook URL").fill("https://www.facebook.com/page-001");
-  await page.getByLabel("Page target ID").fill("page-999");
+  await page.getByLabel("Page target ID").fill("999999999");
   await page.getByLabel(/I manually confirmed this URL belongs to that Page ID/).check();
   assert.equal(await page.getByRole("button", { name: "Save target" }).isEnabled(), false,
     "an entered Page ID that differs from the selected Page identity cannot be saved");
@@ -172,12 +215,29 @@ try {
   assert.equal(await page.getByRole("button", { name: "Save target" }).isEnabled(), false,
     "changing the Page URL clears its previous manual attestation");
   await page.getByLabel("Facebook URL").fill("https://www.facebook.com/page-001");
-  await page.getByLabel("Page target ID").fill("page-001");
+  await page.getByLabel("Page target ID").fill("123456789");
   assert.equal(await page.getByRole("button", { name: "Save target" }).isEnabled(), false,
     "changing the Page ID requires a new manual attestation");
   await page.getByLabel(/I manually confirmed this URL belongs to that Page ID/).check();
   await page.getByRole("button", { name: "Save target" }).click();
   await page.getByText("Page URL manually matched").waitFor();
+
+  const pageUrl = "https://www.facebook.com/page-001";
+  await page.getByRole("button", { name: `Confirm identity-target link for ${pageUrl}` }).click();
+  await page.getByLabel(`Access status for Studio Page at ${pageUrl}`).selectOption("authorized");
+  await page.getByLabel(`I checked access and posting permissions manually in Facebook for ${pageUrl}`).check();
+  await page.getByRole("button", { name: `Save manual review for ${pageUrl}` }).click();
+  await page.getByRole("heading", { name: "Read Page posts and comments" }).waitFor();
+  await page.getByLabel("Facebook Page access token").fill("fixture-token");
+  await page.getByLabel(/I confirm I can read this Page and authorize a read/).check();
+  const readerCallsBefore = (await page.evaluate(() => window.__SAS_E2E_CALLS__)).filter(({ command }) => command.startsWith("read_facebook_"));
+  assert.equal(readerCallsBefore.length, 0, "the token is not used until a read button is clicked");
+  await page.getByRole("button", { name: "Read Page posts" }).click();
+  await page.getByText(/Partial read: more results are available from Meta\. This request fetched at most 25 items/i).waitFor();
+  await page.getByText(/1 additional unique entries were omitted because the response exceeded the request limit of 25/i).waitFor();
+  assert.equal((await page.getByText("25 posts returned in this response · 1 duplicate IDs merged.").count()), 1);
+  await page.getByRole("button", { name: "Read comments for Fixture post · post 123456789_1111" }).click();
+  await page.getByText("Fixture comment", { exact: true }).waitFor();
 
   await page.getByLabel("Target type").selectOption("group");
   await page.getByLabel("Facebook identity").selectOption(personalIdentity.id);
@@ -204,7 +264,7 @@ try {
   await page.getByLabel(`Posting permission for Studio Profile at ${firstGroupUrl}`).selectOption("allowed");
   await page.getByLabel(`I checked access and posting permissions manually in Facebook for ${firstGroupUrl}`).check();
   await reviewButton.click();
-  await page.getByText("User-confirmed manually").waitFor();
+  await page.getByText("User-confirmed manually").last().waitFor();
 
   const membershipButton = page.getByRole("button", { name: `Save membership check for ${firstGroupUrl}` });
   const membershipConfirmation = page.getByLabel(`I checked group membership manually in Facebook for ${firstGroupUrl}`);
@@ -231,6 +291,8 @@ try {
     "record_facebook_target_review",
     "record_facebook_group_membership",
     "set_identity_target_permission",
+    "read_facebook_page_posts",
+    "read_facebook_post_comments",
   ]);
   assert.deepEqual(calls.map(({ command }) => command).filter((command) => !allowed.has(command)), []);
   const createCalls = calls.filter(({ command }) => command === "create_facebook_target");
@@ -239,7 +301,7 @@ try {
     identityId: pageIdentity.id,
     kind: "page",
     targetUrl: "https://www.facebook.com/page-001",
-    externalId: "page-001",
+    externalId: "123456789",
     confirmPageUrl: true,
     relevanceNote: null,
   });
@@ -255,12 +317,12 @@ try {
       dcl: entry ? Math.round(entry.domContentLoadedEventEnd) : null,
       fcp: fcp ? Math.round(fcp.startTime) : null,
       lcp: window.__SAS_E2E_PERF__.lcp === null ? null : Math.round(window.__SAS_E2E_PERF__.lcp),
-      targetReady: Math.round(performance.now()),
       jsEncodedBytes: resources
         .filter((resource) => resource.name.endsWith(".js"))
         .reduce((total, resource) => total + resource.encodedBodySize, 0),
     };
   });
+  metrics.targetReady = targetReadyMs;
   process.stdout.write(`Production Facebook targets E2E passed: local allowlist, manual states, pending gate, no external requests; DCL=${metrics.dcl} ms, FCP=${metrics.fcp} ms, LCP=${metrics.lcp} ms, target-ready=${metrics.targetReady} ms, JS encoded=${Math.round(metrics.jsEncodedBytes / 1024)} KiB.\n`);
 } finally {
   await browser?.close();
