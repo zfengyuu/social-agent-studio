@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import ExtensionsPage from "./ExtensionsPage";
+import { renderWithLocale } from "@/test/i18n-test-utils";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -85,6 +86,18 @@ describe("ExtensionsPage", () => {
     expect(invokeMock).toHaveBeenCalledWith("list_extensions", {
       workspaceId: workspace.id,
     });
+  });
+
+  it("localizes security guidance while leaving imported metadata and permissions unchanged", async () => {
+    mockApi();
+    await renderWithLocale(<ExtensionsPage />, "vi");
+
+    expect(await screen.findByRole("heading", { name: "Thư viện tiện ích mở rộng" })).toBeInTheDocument();
+    expect(screen.getByText("Local review helper")).toBeInTheDocument();
+    expect(screen.getByText("activeTab")).toBeInTheDocument();
+    expect(screen.getAllByText("https://example.com/*")).toHaveLength(2);
+    expect(screen.getByText("Xem xét tiện ích trước khi tin cậy chúng.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Xem xét và phê duyệt Local review helper" })).toBeInTheDocument();
   });
 
   it("does not query workspace extension data when no workspace is selected", async () => {

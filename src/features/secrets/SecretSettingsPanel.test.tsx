@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import SecretSettingsPanel from "./SecretSettingsPanel";
+import { renderWithLocale } from "@/test/i18n-test-utils";
+import i18n from "@/i18n";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -38,6 +40,31 @@ describe("SecretSettingsPanel", () => {
     expect(screen.queryByText(canary)).not.toBeInTheDocument();
     expect(screen.queryByText("must-not-render")).not.toBeInTheDocument();
     expect(localStorage.length).toBe(0);
+  });
+
+  it("localizes credential controls and status without changing secret handling", async () => {
+    invokeMock.mockResolvedValueOnce({ state: "missing" } as never);
+    await renderWithLocale(<SecretSettingsPanel workspaceId="workspace-a" />, "vi");
+
+    expect(await screen.findByText("Chưa lưu")).toBeInTheDocument();
+    expect(screen.getByLabelText("Khóa API của nhà cung cấp AI")).toHaveAttribute("type", "password");
+    expect(screen.getByRole("button", { name: "Lưu khóa" })).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("get_ai_provider_key_status", { workspaceId: "workspace-a" });
+  });
+
+  it("retranslates a saved-key notice when the UI locale changes", async () => {
+    invokeMock
+      .mockResolvedValueOnce({ state: "missing" } as never)
+      .mockResolvedValueOnce({ state: "saved" } as never);
+    render(<SecretSettingsPanel workspaceId="workspace-a" />);
+    const input = await screen.findByLabelText("AI provider API key");
+    fireEvent.change(input, { target: { value: "sensitive-key-test-only" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save key" }));
+    expect(await screen.findByText("Provider key saved in macOS Keychain.")).toBeInTheDocument();
+
+    await i18n.changeLanguage("vi");
+    expect(await screen.findByText("Đã lưu khóa nhà cung cấp trong Chuỗi khóa macOS.")).toBeInTheDocument();
+    expect(input).toHaveValue("");
   });
 
   it("shows unavailable status and redacts unexpected backend errors", async () => {

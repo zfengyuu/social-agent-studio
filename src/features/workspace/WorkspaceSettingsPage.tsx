@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import SecretSettingsPanel from "@/features/secrets/SecretSettingsPanel";
-import { appErrorMessage } from "@/lib/app-errors";
+import { appErrorKey } from "@/lib/app-errors";
 
 type WorkspaceSummary = {
   id: string;
@@ -26,20 +27,20 @@ type DatabaseInfo = {
 const DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh";
 const DEFAULT_CONTENT_LANGUAGE = "vi";
 
-function safeErrorMessage(error: unknown): string {
-  return appErrorMessage(error, "Workspace data is unavailable.");
-}
-
 function LanguageOptions() {
+  const { t } = useTranslation("workspace");
   return (
     <>
-      <option value="vi">Vietnamese</option>
-      <option value="en">English</option>
+      <option value="vi">{t("languageVietnamese")}</option>
+      <option value="en">{t("languageEnglish")}</option>
     </>
   );
 }
 
 export default function WorkspaceSettingsPage() {
+  const { t } = useTranslation("workspace");
+  const { t: errorsT } = useTranslation("errors");
+  const safeErrorKey = (error: unknown) => appErrorKey(error, "backend.workspace_unavailable");
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [selected, setSelected] = useState<WorkspaceSettings | null>(null);
   const [databasePath, setDatabasePath] = useState("");
@@ -49,7 +50,7 @@ export default function WorkspaceSettingsPage() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [newName, setNewName] = useState("New workspace");
+  const [newName, setNewName] = useState(() => t("namePlaceholder"));
   const [newTimezone, setNewTimezone] = useState(DEFAULT_TIMEZONE);
   const [newLanguage, setNewLanguage] = useState(DEFAULT_CONTENT_LANGUAGE);
   const [timezone, setTimezone] = useState(DEFAULT_TIMEZONE);
@@ -82,7 +83,7 @@ export default function WorkspaceSettingsPage() {
         }
       } catch (loadError) {
         if (active) {
-          setError(safeErrorMessage(loadError));
+          setError(safeErrorKey(loadError));
           setLoadFailed(true);
         }
       } finally {
@@ -117,9 +118,9 @@ export default function WorkspaceSettingsPage() {
       setTimezone(created.timezone);
       setContentLanguage(created.contentLanguage);
       setShowCreateForm(false);
-      setNotice("Workspace created and selected.");
+      setNotice("createdNotice");
     } catch (createError) {
-      setError(safeErrorMessage(createError));
+      setError(safeErrorKey(createError));
     } finally {
       setSaving(false);
     }
@@ -146,7 +147,7 @@ export default function WorkspaceSettingsPage() {
         })),
       );
     } catch (selectionError) {
-      setError(safeErrorMessage(selectionError));
+      setError(safeErrorKey(selectionError));
     } finally {
       setSaving(false);
     }
@@ -168,9 +169,9 @@ export default function WorkspaceSettingsPage() {
       setSelected(saved);
       setTimezone(saved.timezone);
       setContentLanguage(saved.contentLanguage);
-      setNotice("Workspace settings saved.");
+      setNotice("savedNotice");
     } catch (saveError) {
-      setError(safeErrorMessage(saveError));
+      setError(safeErrorKey(saveError));
     } finally {
       setSaving(false);
     }
@@ -180,12 +181,12 @@ export default function WorkspaceSettingsPage() {
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 lg:p-6">
       <header className="space-y-2">
         <Badge variant="outline" className="w-fit">
-          Local settings
+          {t("badge")}
         </Badge>
         <div className="space-y-1.5">
-          <h1 className="text-2xl font-semibold tracking-tight">Workspace settings</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
           <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
-            Create a local workspace and set its timezone and default content language.
+            {t("description")}
           </p>
         </div>
       </header>
@@ -195,7 +196,7 @@ export default function WorkspaceSettingsPage() {
           role="alert"
           className="rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive"
         >
-          {error}
+          {errorsT(error)}
           {loadFailed && (
             <Button
               className="ml-3"
@@ -203,7 +204,7 @@ export default function WorkspaceSettingsPage() {
               size="sm"
               onClick={() => setReloadKey((key) => key + 1)}
             >
-              Retry
+              {t("retry")}
             </Button>
           )}
         </div>
@@ -211,7 +212,7 @@ export default function WorkspaceSettingsPage() {
 
       {notice && (
         <p role="status" className="text-sm text-muted-foreground">
-          {notice}
+          {t(notice)}
         </p>
       )}
 
@@ -222,33 +223,33 @@ export default function WorkspaceSettingsPage() {
         <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <h2 id="workspaces-heading" className="text-lg font-semibold">
-              Workspaces
+              {t("workspaces")}
             </h2>
             <p className="text-sm text-muted-foreground">
-              Workspace settings are stored locally and kept separate.
+              {t("storedSeparately")}
             </p>
           </div>
           {workspaces.length > 0 && !showCreateForm && (
             <Button variant="outline" onClick={() => setShowCreateForm(true)}>
-              Add workspace
+              {t("addWorkspace")}
             </Button>
           )}
         </div>
 
         {loading ? (
           <p role="status" className="text-sm text-muted-foreground">
-            Loading workspace settings…
+            {t("loading")}
           </p>
         ) : (
           <div className="flex flex-col gap-4">
             {workspaces.length === 0 ? (
               <p className="rounded-lg border border-dashed border-border bg-muted/40 px-4 py-4 text-sm text-muted-foreground">
-                Create your first workspace to get started.
+                {t("createFirst")}
               </p>
             ) : (
               <div className="grid gap-2">
                 <label htmlFor="current-workspace" className="text-sm font-medium">
-                  Current workspace
+                  {t("current")}
                 </label>
                 <select
                   id="current-workspace"
@@ -258,7 +259,7 @@ export default function WorkspaceSettingsPage() {
                   onChange={(event) => void handleSelect(event.currentTarget.value)}
                 >
                   <option value="" disabled>
-                    Select a workspace
+                    {t("select")}
                   </option>
                   {workspaces.map((workspace) => (
                     <option key={workspace.id} value={workspace.id}>
@@ -268,7 +269,7 @@ export default function WorkspaceSettingsPage() {
                 </select>
                 {selected && (
                   <p className="text-xs text-muted-foreground">
-                    Selected workspace: <span className="font-medium text-foreground">{selected.name}</span>
+                    {t("selected", { name: selected.name })}
                   </p>
                 )}
               </div>
@@ -278,7 +279,7 @@ export default function WorkspaceSettingsPage() {
               <form onSubmit={(event) => void handleCreate(event)} className="grid gap-4">
                 <div className="grid gap-2">
                   <label htmlFor="new-workspace-name" className="text-sm font-medium">
-                    Workspace name
+                    {t("name")}
                   </label>
                   <Input
                     id="new-workspace-name"
@@ -291,15 +292,15 @@ export default function WorkspaceSettingsPage() {
                       setError(null);
                       setNotice(null);
                     }}
-                    placeholder="New workspace"
+                    placeholder={t("namePlaceholder")}
                   />
-                  <p className="text-xs text-muted-foreground">Use 1–80 characters.</p>
+                  <p className="text-xs text-muted-foreground">{t("nameHint")}</p>
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="grid content-start gap-2">
                     <label htmlFor="new-workspace-timezone" className="text-sm font-medium">
-                      Timezone (IANA)
+                      {t("timezone")}
                     </label>
                     <Input
                       id="new-workspace-timezone"
@@ -314,12 +315,12 @@ export default function WorkspaceSettingsPage() {
                       placeholder="Asia/Ho_Chi_Minh"
                     />
                     <p className="text-xs text-muted-foreground">
-                      Example: Asia/Ho_Chi_Minh or Europe/London.
+                      {t("timezoneExample")}
                     </p>
                   </div>
                   <div className="grid content-start gap-2">
                     <label htmlFor="new-workspace-language" className="text-sm font-medium">
-                      Default content language
+                      {t("contentLanguageLabel")}
                     </label>
                     <select
                       id="new-workspace-language"
@@ -334,13 +335,13 @@ export default function WorkspaceSettingsPage() {
                       <LanguageOptions />
                     </select>
                     <p className="text-xs text-muted-foreground">
-                      This guides future content; the app interface is currently in English.
+                      {t("contentLanguageCreateHint")}
                     </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button type="submit" disabled={saving}>
-                    {saving ? "Creating…" : "Create workspace"}
+                    {saving ? t("creating") : t("create")}
                   </Button>
                   {workspaces.length > 0 && (
                     <Button
@@ -349,7 +350,7 @@ export default function WorkspaceSettingsPage() {
                       disabled={saving}
                       onClick={() => setShowCreateForm(false)}
                     >
-                      Cancel
+                      {t("cancel")}
                     </Button>
                   )}
                 </div>
@@ -359,7 +360,7 @@ export default function WorkspaceSettingsPage() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="grid content-start gap-2">
                     <label htmlFor="workspace-timezone" className="text-sm font-medium">
-                      Timezone (IANA)
+                      {t("timezone")}
                     </label>
                     <Input
                       id="workspace-timezone"
@@ -376,12 +377,12 @@ export default function WorkspaceSettingsPage() {
                       placeholder="Asia/Ho_Chi_Minh"
                     />
                     <p className="text-xs text-muted-foreground">
-                      Enter a timezone from the IANA database.
+                      {t("timezoneHint")}
                     </p>
                   </div>
                   <div className="grid content-start gap-2">
                     <label htmlFor="workspace-language" className="text-sm font-medium">
-                      Default content language
+                      {t("contentLanguageLabel")}
                     </label>
                     <select
                       id="workspace-language"
@@ -397,19 +398,19 @@ export default function WorkspaceSettingsPage() {
                       <LanguageOptions />
                     </select>
                     <p className="text-xs text-muted-foreground">
-                      Used as the workspace default for future content.
+                      {t("contentLanguageHint")}
                     </p>
                   </div>
                 </div>
                 <div>
                   <Button type="submit" disabled={saving}>
-                    {saving ? "Saving…" : "Save settings"}
+                    {saving ? t("saving") : t("save")}
                   </Button>
                 </div>
               </form>
             ) : (
               <p className="text-sm text-muted-foreground">
-                Select a workspace to view its settings.
+                {t("selectForSettings")}
               </p>
             )}
           </div>
@@ -427,19 +428,19 @@ export default function WorkspaceSettingsPage() {
       >
         <div className="mb-4 space-y-1">
           <h2 id="storage-heading" className="text-lg font-semibold">
-            Storage
+            {t("storage")}
           </h2>
           <p className="text-sm text-muted-foreground">
-            The local database path is shown for reference and cannot be changed here.
+            {t("storageDescription")}
           </p>
         </div>
         <div className="grid max-w-3xl gap-2">
           <label htmlFor="database-location" className="text-sm font-medium">
-            Database location
+            {t("databaseLocation")}
           </label>
           <Input
             id="database-location"
-            aria-label="Database location"
+            aria-label={t("databaseLocation")}
             readOnly
             value={databasePath}
             className="font-mono text-xs"

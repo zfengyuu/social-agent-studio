@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,12 +24,6 @@ type Props = {
   onStatusChange?: (status: SecretState) => void;
 };
 
-const STATUS_LABELS: Record<SecretState, string> = {
-  saved: "Saved in macOS Keychain",
-  missing: "Missing",
-  unavailable: "Keychain unavailable",
-};
-
 function parseStatus(value: unknown): SecretStatus | null {
   if (
     typeof value === "object" &&
@@ -44,6 +39,7 @@ function parseStatus(value: unknown): SecretStatus | null {
 }
 
 export default function SecretSettingsPanel({ workspaceId, onStatusChange }: Props) {
+  const { t } = useTranslation("system");
   const [status, setStatus] = useState<SecretState | null>(null);
   const apiKeyInput = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(Boolean(workspaceId));
@@ -75,13 +71,13 @@ export default function SecretSettingsPanel({ workspaceId, onStatusChange }: Pro
         const nextStatus = parsed?.state ?? "unavailable";
         setStatus(nextStatus);
         onStatusChange?.(nextStatus);
-        if (!parsed) setError("Keychain status could not be confirmed.");
+        if (!parsed) setError("secrets.statusUnknown");
       })
       .catch(() => {
         if (active) {
           setStatus("unavailable");
           onStatusChange?.("unavailable");
-          setError("Keychain status could not be confirmed.");
+          setError("secrets.statusUnknown");
         }
       })
       .finally(() => {
@@ -110,14 +106,14 @@ export default function SecretSettingsPanel({ workspaceId, onStatusChange }: Pro
       });
       const parsed = parseStatus(response);
       if (!parsed || parsed.state !== "saved") {
-        setError("The key could not be saved. Check Keychain status and retry.");
+        setError("secrets.keySaveFailed");
         return;
       }
       setStatus(parsed.state);
       onStatusChange?.(parsed.state);
-      setNotice("Provider key saved in macOS Keychain.");
+      setNotice("secrets.savedNotice");
     } catch {
-      setError("The key could not be saved. Check Keychain status and retry.");
+      setError("secrets.keySaveFailed");
     } finally {
       setSaving(false);
     }
@@ -133,14 +129,14 @@ export default function SecretSettingsPanel({ workspaceId, onStatusChange }: Pro
       const response = await invoke<SecretStatus>("remove_ai_provider_key", { workspaceId });
       const parsed = parseStatus(response);
       if (!parsed || parsed.state !== "missing") {
-        setError("Keychain removal could not be confirmed. Check status and retry.");
+        setError("secrets.removeFailed");
         return;
       }
       setStatus(parsed.state);
       onStatusChange?.(parsed.state);
-      setNotice("Provider key removed from macOS Keychain.");
+      setNotice("secrets.removedNotice");
     } catch {
-      setError("Keychain removal could not be confirmed. Check status and retry.");
+      setError("secrets.removeFailed");
     } finally {
       setSaving(false);
       setConfirmingRemoval(false);
@@ -155,42 +151,42 @@ export default function SecretSettingsPanel({ workspaceId, onStatusChange }: Pro
       <div className="mb-5 space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <h2 id="provider-key-heading" className="text-lg font-semibold">
-            Provider credentials
+            {t("secrets.heading")}
           </h2>
           {workspaceId && status && (
             <Badge variant={status === "saved" ? "secondary" : "outline"}>
-              {STATUS_LABELS[status]}
+              {t(`secrets.${status}`)}
             </Badge>
           )}
         </div>
         <p className="text-sm text-muted-foreground">
-          The AI provider API key is stored in macOS Keychain. Its value is never shown after saving.
+          {t("secrets.description")}
         </p>
       </div>
 
       {!workspaceId ? (
         <p className="text-sm text-muted-foreground">
-          Select a workspace before adding a provider key.
+          {t("secrets.selectWorkspace")}
         </p>
       ) : loading ? (
         <p role="status" className="text-sm text-muted-foreground">
-          Checking Keychain status…
+          {t("secrets.checking")}
         </p>
       ) : (
         <div className="grid max-w-3xl gap-4">
           {error && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {t(error)}
             </p>
           )}
           {notice && (
             <p role="status" className="text-sm text-muted-foreground">
-              {notice}
+              {t(notice)}
             </p>
           )}
           <form onSubmit={(event) => void handleSave(event)} className="grid gap-2">
             <label htmlFor="ai-provider-api-key" className="text-sm font-medium">
-              AI provider API key
+              {t("secrets.label")}
             </label>
             <Input
               ref={apiKeyInput}
@@ -207,15 +203,15 @@ export default function SecretSettingsPanel({ workspaceId, onStatusChange }: Pro
                 setError(null);
                 setNotice(null);
               }}
-              placeholder={status === "saved" ? "Enter a replacement key" : "Paste provider key"}
+              placeholder={status === "saved" ? t("secrets.replacePlaceholder") : t("secrets.pastePlaceholder")}
               aria-describedby="ai-provider-key-help"
             />
             <p id="ai-provider-key-help" className="text-xs text-muted-foreground">
-              Keys are workspace-scoped. Saved values cannot be read back by the interface.
+              {t("secrets.help")}
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
               <Button type="submit" disabled={saving}>
-                {saving ? "Saving…" : status === "saved" ? "Update key" : "Save key"}
+                {saving ? t("secrets.saving") : status === "saved" ? t("secrets.update") : t("secrets.save")}
               </Button>
               {status === "saved" && (
                 <Button
@@ -224,7 +220,7 @@ export default function SecretSettingsPanel({ workspaceId, onStatusChange }: Pro
                   disabled={saving}
                   onClick={() => setConfirmingRemoval(true)}
                 >
-                  Remove key
+                  {t("secrets.remove")}
                 </Button>
               )}
             </div>
@@ -235,9 +231,9 @@ export default function SecretSettingsPanel({ workspaceId, onStatusChange }: Pro
       <Dialog open={confirmingRemoval} onOpenChange={setConfirmingRemoval}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remove provider key?</DialogTitle>
+            <DialogTitle>{t("secrets.confirmTitle")}</DialogTitle>
             <DialogDescription>
-              This removes the selected workspace&apos;s key from macOS Keychain.
+              {t("secrets.confirmDescription")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -247,7 +243,7 @@ export default function SecretSettingsPanel({ workspaceId, onStatusChange }: Pro
               disabled={saving}
               onClick={() => setConfirmingRemoval(false)}
             >
-              Cancel
+              {t("secrets.cancel")}
             </Button>
             <Button
               type="button"
@@ -255,7 +251,7 @@ export default function SecretSettingsPanel({ workspaceId, onStatusChange }: Pro
               disabled={saving}
               onClick={() => void handleRemove()}
             >
-              {saving ? "Removing…" : "Confirm removal"}
+              {saving ? t("secrets.removing") : t("secrets.confirmRemove")}
             </Button>
           </DialogFooter>
         </DialogContent>

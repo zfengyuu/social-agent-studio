@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import SecretSettingsPanel from "@/features/secrets/SecretSettingsPanel";
-import { appErrorMessage } from "@/lib/app-errors";
+import { appErrorKey } from "@/lib/app-errors";
+import { formatDateTime, formatNumber } from "@/lib/locale-format";
+import { uiLocaleFromLanguage } from "@/i18n/locale";
 
 type Workspace = { id: string };
 type SecretState = "saved" | "missing" | "unavailable";
@@ -44,33 +47,12 @@ type ProviderTestResult = {
   usage: Omit<ProviderUsage, "id"> | null;
 };
 
-const statusLabels: Record<ProviderStatus, string> = {
-  not_tested: "Not tested",
-  connected: "Connected",
-  invalid_key: "Invalid API key",
-  forbidden: "Provider access denied",
-  rate_limited: "Rate limited",
-  unavailable: "Provider unavailable",
-  timeout: "Timed out",
-  invalid_response: "Invalid provider response",
-};
-
-const statusDescriptions: Record<ProviderStatus, string> = {
-  not_tested: "Save the selected model, then test the connection when you are ready.",
-  connected: "The connection test succeeded. Only token counts and latency were saved.",
-  invalid_key: "OpenAI rejected the saved key. Check it in Keychain and try again.",
-  forbidden: "The key does not have access to this provider or model.",
-  rate_limited: "OpenAI rate limited this request. No automatic retry was sent.",
-  unavailable: "The provider could not be reached. No automatic retry was sent.",
-  timeout: "The request timed out and may still have been processed. No automatic retry was sent.",
-  invalid_response: "The provider response was incomplete or outside the expected bounds.",
-};
-
-function safeError(error: unknown, fallback: string) {
-  return appErrorMessage(error, fallback);
-}
-
 export default function IntegrationsPage() {
+  const { t } = useTranslation("system");
+  const { t: errorsT } = useTranslation("errors");
+  const { i18n } = useTranslation("system");
+  const locale = uiLocaleFromLanguage(i18n.resolvedLanguage ?? i18n.language);
+  const safeErrorKey = (error: unknown, fallbackKey: string) => appErrorKey(error, fallbackKey);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [keyState, setKeyState] = useState<SecretState>("missing");
   const [models, setModels] = useState<ProviderModel[]>([]);
@@ -93,7 +75,7 @@ export default function IntegrationsPage() {
       })
       .catch((loadError: unknown) => {
         if (!active) return;
-        setError(safeError(loadError, "The selected workspace could not be loaded."));
+        setError(safeErrorKey(loadError, "selectedWorkspaceLoadFailed"));
         setLoading(false);
       });
     return () => {
@@ -129,7 +111,7 @@ export default function IntegrationsPage() {
         setKeyState(keyStatus?.state ?? "missing");
       })
       .catch((loadError: unknown) => {
-        if (active) setError(safeError(loadError, "AI provider settings could not be loaded."));
+        if (active) setError(safeErrorKey(loadError, "aiProviderSettingsUnavailable"));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -149,9 +131,9 @@ export default function IntegrationsPage() {
       setConfiguration(selectedConfiguration);
       setUsage(history);
     } catch (refreshError: unknown) {
-      setError(safeError(
+      setError(safeErrorKey(
         refreshError,
-        "The action finished, but the current workspace state could not be refreshed.",
+        "providerStateRefreshFailed",
       ));
     }
   }
@@ -169,7 +151,7 @@ export default function IntegrationsPage() {
       });
       setConfiguration(saved);
     } catch (saveError: unknown) {
-      setError(safeError(saveError, "The AI provider selection could not be saved."));
+      setError(safeErrorKey(saveError, "providerSelectionSaveFailed"));
     } finally {
       setSaving(false);
     }
@@ -188,13 +170,15 @@ export default function IntegrationsPage() {
         : current);
       await refreshProviderData();
     } catch (testError: unknown) {
-      setError(safeError(testError, "The provider connection test could not be completed."));
+      setError(safeErrorKey(testError, "providerTestFailed"));
     } finally {
       setTesting(false);
     }
   }
 
   const connectionStatus = testResult?.status ?? configuration?.lastTestState ?? "not_tested";
+  const connectionStatusLabel = t(`integrations.status.${connectionStatus}`);
+  const connectionStatusDescription = t(`integrations.statusHelp.${connectionStatus}`);
   const displayedUsage = testResult?.usage
     ? [{ ...testResult.usage, id: "latest-test" }, ...usage.filter((item) => item.createdAt !== testResult.usage?.createdAt)]
     : usage;
@@ -202,31 +186,31 @@ export default function IntegrationsPage() {
   return (
     <section className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 lg:p-6">
       <header className="space-y-1.5">
-        <Badge variant="outline" className="w-fit text-[11px] uppercase tracking-[0.12em]">AI provider</Badge>
-        <h1 className="text-2xl font-semibold tracking-tight">Integrations</h1>
+        <Badge variant="outline" className="w-fit text-[11px] uppercase tracking-[0.12em]">{t("integrations.badge")}</Badge>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("integrations.title")}</h1>
         <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
-          Configure one local model provider. The API key stays in macOS Keychain and is used only by Rust when you test or run an approved AI task.
+          {t("integrations.description")}
         </p>
       </header>
 
-      {error && <Alert variant="destructive"><AlertTitle>Integration error</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
+      {error && <Alert variant="destructive"><AlertTitle>{t("integrations.errorTitle")}</AlertTitle><AlertDescription>{errorsT(error)}</AlertDescription></Alert>}
 
       {loading ? (
-        <p role="status">Loading AI provider settings…</p>
+        <p role="status">{t("integrations.loading")}</p>
       ) : !workspaceId ? (
-        <Alert><AlertTitle>No workspace selected</AlertTitle><AlertDescription>Select a workspace before configuring an AI provider.</AlertDescription></Alert>
+        <Alert><AlertTitle>{t("integrations.noWorkspace")}</AlertTitle><AlertDescription>{t("integrations.selectWorkspace")}</AlertDescription></Alert>
       ) : (
         <>
           <section aria-labelledby="provider-config-heading" className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
             <div className="space-y-1">
-              <h2 id="provider-config-heading" className="text-lg font-semibold">Provider and model</h2>
-              <p className="text-sm text-muted-foreground">Provider: OpenAI. Choose one model for this workspace.</p>
+              <h2 id="provider-config-heading" className="text-lg font-semibold">{t("integrations.providerModel")}</h2>
+              <p className="text-sm text-muted-foreground">{t("integrations.providerChoice")}</p>
             </div>
             <label className="grid max-w-lg gap-2 text-sm font-medium" htmlFor="ai-model">
-              Model
+                {t("integrations.model")}
               <select
                 id="ai-model"
-                aria-label="Model"
+                aria-label={t("integrations.model")}
                 className="h-9 rounded-lg border border-input bg-background px-3 font-normal"
                 value={modelId}
                 disabled={saving || models.length === 0}
@@ -236,48 +220,48 @@ export default function IntegrationsPage() {
               </select>
             </label>
             <Button type="button" disabled={!modelId || saving} onClick={() => void saveConfiguration()}>
-              {saving ? "Saving…" : configuration ? "Save model" : "Save provider and model"}
+              {saving ? t("integrations.saving") : configuration ? t("integrations.saveModel") : t("integrations.saveProviderModel")}
             </Button>
-            {configuration && <p className="text-sm text-muted-foreground">Saved as {configuration.displayName}. Connection: {statusLabels[connectionStatus]}.</p>}
+            {configuration && <p className="text-sm text-muted-foreground">{t("integrations.savedAs", { name: configuration.displayName, status: connectionStatusLabel })}</p>}
           </section>
 
           <section aria-labelledby="provider-credentials-heading" className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
             <div className="space-y-1">
-              <h2 id="provider-credentials-heading" className="text-lg font-semibold">OpenAI API key</h2>
-              <p className="text-sm text-muted-foreground">Key status: {keyState === "saved" ? "Saved in macOS Keychain" : keyState === "missing" ? "Missing" : "Keychain unavailable"}</p>
+              <h2 id="provider-credentials-heading" className="text-lg font-semibold">{t("integrations.openAiKey")}</h2>
+              <p className="text-sm text-muted-foreground">{t("integrations.keyStatus", { status: t(`secrets.${keyState}`) })}</p>
             </div>
             <SecretSettingsPanel workspaceId={workspaceId} onStatusChange={setKeyState} />
           </section>
 
           <section aria-labelledby="connection-test-heading" className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
             <div className="space-y-1">
-              <h2 id="connection-test-heading" className="text-lg font-semibold">Connection test</h2>
+              <h2 id="connection-test-heading" className="text-lg font-semibold">{t("integrations.connectionTest")}</h2>
               <p className="text-sm leading-6 text-muted-foreground">
-                The test sends a fixed probe with no workspace content to OpenAI. It runs only when you select Test connection and may incur a small token charge. No automatic retry is sent.
+                {t("integrations.testDisclosure")}
               </p>
             </div>
             <Button type="button" disabled={!configuration || keyState !== "saved" || testing} onClick={() => void testConnection()}>
-              {testing ? "Testing connection…" : "Test connection (may incur token charges)"}
+              {testing ? t("integrations.testing") : t("integrations.testButton")}
             </Button>
             {configuration && <div role="status" aria-live="polite" className="space-y-1 text-sm">
-              <p className="font-medium">{statusLabels[connectionStatus]}</p>
-              <p className="text-muted-foreground">{statusDescriptions[connectionStatus]}</p>
+              <p className="font-medium">{connectionStatusLabel}</p>
+              <p className="text-muted-foreground">{connectionStatusDescription}</p>
             </div>}
           </section>
 
           <section aria-labelledby="provider-usage-heading" className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
             <div>
-              <h2 id="provider-usage-heading" className="text-lg font-semibold">Recent token usage</h2>
-              <p className="text-sm text-muted-foreground">Only token counts, model IDs and request latency are retained; prompts and model responses are not.</p>
+              <h2 id="provider-usage-heading" className="text-lg font-semibold">{t("integrations.recentUsage")}</h2>
+              <p className="text-sm text-muted-foreground">{t("integrations.usagePrivacy")}</p>
             </div>
             {displayedUsage.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No successful provider requests have usage records yet.</p>
+              <p className="text-sm text-muted-foreground">{t("integrations.noUsage")}</p>
             ) : (
-              <ol className="divide-y divide-border" aria-label="Recent provider usage">
+              <ol className="divide-y divide-border" aria-label={t("integrations.usageList")}>
                 {displayedUsage.slice(0, 10).map((item) => (
                   <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                    <span>{item.modelId} · {item.totalTokens} tokens ({item.inputTokens} input, {item.outputTokens} output)</span>
-                    <span className="text-muted-foreground">{item.latencyMs} ms · {item.createdAt}</span>
+                    <span>{item.modelId} · {t("integrations.tokenSummary", { total: formatNumber(item.totalTokens, locale), input: formatNumber(item.inputTokens, locale), output: formatNumber(item.outputTokens, locale) })}</span>
+                    <span className="text-muted-foreground">{t("integrations.latency", { latency: formatNumber(item.latencyMs, locale) })} · {formatDateTime(item.createdAt, locale)}</span>
                   </li>
                 ))}
               </ol>

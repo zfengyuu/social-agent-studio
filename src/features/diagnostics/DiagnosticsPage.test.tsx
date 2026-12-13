@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import DiagnosticsPage from "./DiagnosticsPage";
+import { renderWithLocale } from "@/test/i18n-test-utils";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -44,6 +45,17 @@ describe("DiagnosticsPage", () => {
     expect(await screen.findByText("Diagnostics copied."))
       .toBeInTheDocument();
     expect(invokeMock).toHaveBeenCalledWith("get_diagnostics");
+  });
+
+  it("localizes database health labels while preserving technical values", async () => {
+    invokeMock.mockResolvedValueOnce(healthyReport as never);
+    await renderWithLocale(<DiagnosticsPage />, "vi");
+
+    expect(await screen.findByRole("heading", { name: "Chẩn đoán" })).toBeInTheDocument();
+    expect(screen.getByText("Cơ sở dữ liệu hoạt động")).toBeInTheDocument();
+    expect(screen.getByText("Phiên bản lược đồ 4")).toBeInTheDocument();
+    expect(screen.getByText("WAL")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sao chép chẩn đoán" })).toBeInTheDocument();
   });
 
   it("shows an actionable unavailable state and retries without exposing backend details", async () => {

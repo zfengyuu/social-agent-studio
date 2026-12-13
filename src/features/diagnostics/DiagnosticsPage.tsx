@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { appErrorMessage } from "@/lib/app-errors";
+import { useTranslation } from "react-i18next";
+import { appErrorKey } from "@/lib/app-errors";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
@@ -80,17 +81,20 @@ function formatReport(report: DiagnosticReport): string {
 }
 
 export default function DiagnosticsPage() {
+  const { t } = useTranslation("system");
+  const { t: errorsT } = useTranslation("errors");
   const [report, setReport] = useState<DiagnosticReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [retrying, setRetrying] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState<{ namespace: "system" | "errors"; key: string } | null>(null);
+  const [copyNotice, setCopyNotice] = useState(false);
   const [manualCopyReport, setManualCopyReport] = useState<string | null>(null);
+  const error = errorKey ? (errorKey.namespace === "system" ? t(errorKey.key) : errorsT(errorKey.key)) : null;
 
   const loadReport = useCallback(async () => {
     setLoading(true);
-    setError(null);
-    setCopyNotice(null);
+    setErrorKey(null);
+    setCopyNotice(false);
     setManualCopyReport(null);
     try {
       const parsed = parseReport(await invoke<unknown>("get_diagnostics"));
@@ -98,7 +102,7 @@ export default function DiagnosticsPage() {
       setReport(parsed);
     } catch {
       setReport(null);
-      setError("Diagnostics could not be loaded. Retry.");
+      setErrorKey({ namespace: "system", key: "diagnostics.loadFailed" });
     } finally {
       setLoading(false);
     }
@@ -110,15 +114,15 @@ export default function DiagnosticsPage() {
 
   async function retryDatabase() {
     setRetrying(true);
-    setError(null);
-    setCopyNotice(null);
+    setErrorKey(null);
+    setCopyNotice(false);
     setManualCopyReport(null);
     try {
       const parsed = parseReport(await invoke<unknown>("retry_database"));
       if (!parsed) throw new Error("invalid diagnostics response");
       setReport(parsed);
     } catch (retryError) {
-      setError(appErrorMessage(retryError, "The local database could not be reopened. Check app data access and retry."));
+      setErrorKey({ namespace: "errors", key: appErrorKey(retryError, "diagnosticsDatabaseReopenFailed") });
     } finally {
       setRetrying(false);
     }
@@ -127,71 +131,71 @@ export default function DiagnosticsPage() {
   async function copyDiagnostics() {
     if (!report) return;
     const text = formatReport(report);
-    setCopyNotice(null);
+    setCopyNotice(false);
     setManualCopyReport(null);
     try {
       if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
       await navigator.clipboard.writeText(text);
-      setCopyNotice("Diagnostics copied.");
+      setCopyNotice(true);
     } catch {
       setManualCopyReport(text);
-      setError("Clipboard access is unavailable. Select and copy this redacted report manually.");
+      setErrorKey({ namespace: "system", key: "diagnostics.clipboardUnavailable" });
     }
   }
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 lg:p-6">
       <header className="space-y-2">
-        <Badge variant="outline" className="w-fit">Local health</Badge>
+        <Badge variant="outline" className="w-fit">{t("diagnostics.badge")}</Badge>
         <div className="space-y-1.5">
-          <h1 className="text-2xl font-semibold tracking-tight">Diagnostics</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("diagnostics.title")}</h1>
           <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
-            Check local database health and copy a report containing only app and database health fields.
+            {t("diagnostics.description")}
           </p>
         </div>
       </header>
 
       {loading ? (
-        <p role="status" className="text-sm text-muted-foreground">Loading local diagnostics…</p>
+        <p role="status" className="text-sm text-muted-foreground">{t("diagnostics.loading")}</p>
       ) : error && !report ? (
         <section className="rounded-xl border border-destructive/40 bg-destructive/5 p-4" aria-labelledby="diagnostics-error-heading">
-          <h2 id="diagnostics-error-heading" className="font-semibold">Diagnostics unavailable</h2>
+          <h2 id="diagnostics-error-heading" className="font-semibold">{t("diagnostics.unavailable")}</h2>
           <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>
-          <Button className="mt-4" variant="outline" onClick={() => void loadReport()}>Retry diagnostics</Button>
+          <Button className="mt-4" variant="outline" onClick={() => void loadReport()}>{t("diagnostics.retry")}</Button>
         </section>
       ) : report ? (
         <section className="rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="database-health-heading">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 id="database-health-heading" className="text-lg font-semibold">Database health</h2>
+            <h2 id="database-health-heading" className="text-lg font-semibold">{t("diagnostics.databaseHealth")}</h2>
             <Badge variant={report.database.status === "available" ? "secondary" : "destructive"}>
-              {report.database.status === "available" ? "Database available" : "Database unavailable"}
+              {t(report.database.status === "available" ? "diagnostics.databaseAvailable" : "diagnostics.databaseUnavailable")}
             </Badge>
           </div>
           {report.database.status === "available" ? (
             <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-              <div><dt className="text-muted-foreground">Schema</dt><dd>Schema version {report.database.schemaVersion}</dd></div>
-              <div><dt className="text-muted-foreground">Journal mode</dt><dd>{report.database.journalMode.toUpperCase()}</dd></div>
+              <div><dt className="text-muted-foreground">{t("diagnostics.schema")}</dt><dd>{t("diagnostics.schemaVersion", { version: report.database.schemaVersion })}</dd></div>
+              <div><dt className="text-muted-foreground">{t("diagnostics.journalMode")}</dt><dd>{report.database.journalMode.toUpperCase()}</dd></div>
             </dl>
           ) : (
             <div className="mt-4 space-y-3">
               <p className="max-w-2xl text-sm text-muted-foreground">
-                The app cannot access its local database. Restore access to the app data folder, then retry or restart the app.
+                {t("diagnostics.unavailableDescription")}
               </p>
               <Button variant="outline" disabled={retrying} onClick={() => void retryDatabase()}>
-                {retrying ? "Retrying…" : "Retry database"}
+                {retrying ? t("diagnostics.retrying") : t("diagnostics.retryDatabase")}
               </Button>
             </div>
           )}
           {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
-          {copyNotice && <p role="status" className="mt-4 text-sm text-muted-foreground">{copyNotice}</p>}
+          {copyNotice && <p role="status" className="mt-4 text-sm text-muted-foreground">{t("diagnostics.copied")}</p>}
           <div className="mt-5 space-y-3">
-            <Button onClick={() => void copyDiagnostics()}>Copy diagnostics</Button>
+            <Button onClick={() => void copyDiagnostics()}>{t("diagnostics.copy")}</Button>
             {manualCopyReport && (
               <div className="grid gap-2">
-                <label htmlFor="redacted-diagnostics-report" className="text-sm font-medium">Redacted diagnostics report</label>
+                <label htmlFor="redacted-diagnostics-report" className="text-sm font-medium">{t("diagnostics.redactedReport")}</label>
                 <textarea
                   id="redacted-diagnostics-report"
-                  aria-label="Redacted diagnostics report"
+                  aria-label={t("diagnostics.redactedReport")}
                   className="min-h-48 w-full rounded-md border border-input bg-background p-3 font-mono text-xs"
                   readOnly
                   value={manualCopyReport}
@@ -204,9 +208,9 @@ export default function DiagnosticsPage() {
       ) : null}
 
       <section className="rounded-xl border border-border bg-muted/30 p-4" aria-labelledby="report-content-heading">
-        <h2 id="report-content-heading" className="font-medium">Included fields</h2>
+        <h2 id="report-content-heading" className="font-medium">{t("diagnostics.includedFields")}</h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          App version, operating system, architecture and database health only. The report omits local paths, workspace content, credentials, tokens and raw error details.
+          {t("diagnostics.includedDescription")}
         </p>
       </section>
     </main>

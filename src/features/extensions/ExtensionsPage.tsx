@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { appErrorMessage } from "@/lib/app-errors";
+import { appErrorKey } from "@/lib/app-errors";
 
 type WorkspaceSummary = {
   id: string;
@@ -42,11 +43,8 @@ type ExtensionSummary = {
   approvedAt: string | null;
 };
 
-function safeErrorMessage(error: unknown): string {
-  return appErrorMessage(error, "Extension library is unavailable.");
-}
-
 function PermissionList({ label, items }: { label: string; items: string[] }) {
+  const { t } = useTranslation("system");
   return (
     <div className="space-y-1">
       <h4 className="text-xs font-medium text-foreground">{label}</h4>
@@ -61,13 +59,15 @@ function PermissionList({ label, items }: { label: string; items: string[] }) {
           ))}
         </ul>
       ) : (
-        <p className="text-xs text-muted-foreground">None declared.</p>
+        <p className="text-xs text-muted-foreground">{t("extensions.noneDeclared")}</p>
       )}
     </div>
   );
 }
 
 export default function ExtensionsPage() {
+  const { t } = useTranslation("system");
+  const { t: errorsT } = useTranslation("errors");
   const [workspace, setWorkspace] = useState<WorkspaceSummary | null>(null);
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
   const [extensions, setExtensions] = useState<ExtensionSummary[]>([]);
@@ -79,7 +79,7 @@ export default function ExtensionsPage() {
   const [assignmentsLoading, setAssignmentsLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ key: string; values?: Record<string, string> } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [approvalTarget, setApprovalTarget] = useState<ExtensionSummary | null>(null);
   const [approvalAcknowledged, setApprovalAcknowledged] = useState(false);
@@ -127,7 +127,7 @@ export default function ExtensionsPage() {
         setSelectedProfileId(nextProfileId);
         if (!nextProfileId) setAssignments([]);
       } catch (loadError) {
-        if (active) setError(safeErrorMessage(loadError));
+        if (active) setError(appErrorKey(loadError, "errors.extensionLibraryUnavailable"));
       } finally {
         if (active) setLoading(false);
       }
@@ -187,10 +187,10 @@ export default function ExtensionsPage() {
         workspaceId: workspace.id,
       });
       if (!imported) return;
-      setNotice(`${imported.name} imported. Review its permissions before approval.`);
+      setNotice({ key: "extensions.importedNotice", values: { name: imported.name } });
       setReloadKey((key) => key + 1);
     } catch (importError) {
-      setError(safeErrorMessage(importError));
+      setError(appErrorKey(importError, "errors.extensionLibraryUnavailable"));
     } finally {
       setSaving(false);
     }
@@ -209,10 +209,10 @@ export default function ExtensionsPage() {
       });
       setApprovalTarget(null);
       setApprovalAcknowledged(false);
-      setNotice("Approved for this workspace.");
+      setNotice({ key: "extensions.approvedNotice" });
       setReloadKey((key) => key + 1);
     } catch (approvalError) {
-      setError(safeErrorMessage(approvalError));
+      setError(appErrorKey(approvalError, "errors.extensionLibraryUnavailable"));
     } finally {
       setSaving(false);
     }
@@ -240,13 +240,12 @@ export default function ExtensionsPage() {
         },
       );
       setAssignments(savedAssignments);
-      setNotice(
-        checked
-          ? `Assigned to ${selectedProfile.name}.`
-          : `Removed from ${selectedProfile.name}.`,
-      );
+      setNotice({
+        key: checked ? "extensions.assignedNotice" : "extensions.unassignedNotice",
+        values: { name: selectedProfile.name },
+      });
     } catch (assignmentError) {
-      setError(safeErrorMessage(assignmentError));
+      setError(appErrorKey(assignmentError, "errors.extensionLibraryUnavailable"));
     } finally {
       setSaving(false);
     }
@@ -264,10 +263,10 @@ export default function ExtensionsPage() {
         contentHash: removalTarget.contentHash,
       });
       setRemovalTarget(null);
-      setNotice("Extension removed from this workspace.");
+      setNotice({ key: "extensions.removedNotice" });
       setReloadKey((key) => key + 1);
     } catch (removeError) {
-      setError(safeErrorMessage(removeError));
+      setError(appErrorKey(removeError, "errors.extensionLibraryUnavailable"));
     } finally {
       setSaving(false);
     }
@@ -277,11 +276,10 @@ export default function ExtensionsPage() {
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 lg:p-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-2">
-          <Badge variant="outline" className="w-fit">F01-09 · Profiles</Badge>
-          <h1 className="text-2xl font-semibold tracking-tight">Extension library</h1>
+          <Badge variant="outline" className="w-fit">{t("extensions.badge")}</Badge>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("extensions.title")}</h1>
           <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
-            Import a local unpacked Manifest V3 extension, review its declared access,
-            and approve it before assigning it to a profile.
+            {t("extensions.description")}
           </p>
         </div>
         {workspace && (
@@ -290,31 +288,29 @@ export default function ExtensionsPage() {
             onClick={() => void handleImport()}
             disabled={loading || saving}
           >
-            Import unpacked extension
+            {t("extensions.import")}
           </Button>
         )}
       </header>
 
-      <aside className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm leading-6" aria-label="Extension security notice">
-        <p className="font-medium">Review extensions before trusting them.</p>
+      <aside className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm leading-6" aria-label={t("extensions.securityNotice")}>
+        <p className="font-medium">{t("extensions.reviewTrust")}</p>
         <p className="text-muted-foreground">
-          Extensions can access browser session and site data according to the access
-          they declare. Only approve code from a source you trust.
+          {t("extensions.trustDescription")}
         </p>
       </aside>
 
       <section className="rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="extension-runtime-heading">
-        <h2 id="extension-runtime-heading" className="text-sm font-medium">Browser runtime</h2>
+        <h2 id="extension-runtime-heading" className="text-sm font-medium">{t("extensions.browserRuntime")}</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          Profiles with approved extensions use bundled Playwright Chromium. Profiles
-          without extension assignments continue using installed Chrome Stable.
+          {t("extensions.runtimeDescription")}
         </p>
       </section>
 
-      {error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{errorsT(error)}</p>}
       {assignmentsLoadFailed && selectedProfile && (
         <div role="alert" className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
-          <span>Could not load this profile’s extension assignments. Assignment changes are disabled until retry succeeds.</span>
+          <span>{t("extensions.assignmentsLoadFailed")}</span>
           <Button
             type="button"
             variant="outline"
@@ -322,30 +318,30 @@ export default function ExtensionsPage() {
             disabled={assignmentsLoading || saving}
             onClick={() => setAssignmentReloadKey((key) => key + 1)}
           >
-            Retry assignments
+            {t("extensions.retryAssignments")}
           </Button>
         </div>
       )}
       {assignmentsLoading && selectedProfile && (
         <p role="status" className="text-sm text-muted-foreground">
-          Loading assignments for {selectedProfile.name}…
+          {t("extensions.loadingAssignments", { name: selectedProfile.name })}
         </p>
       )}
-      {notice && <p role="status" className="rounded-lg border border-border bg-muted/40 p-3 text-sm">{notice}</p>}
+      {notice && <p role="status" className="rounded-lg border border-border bg-muted/40 p-3 text-sm">{t(notice.key, notice.values ?? {})}</p>}
 
       {loading ? (
-        <p role="status" className="text-sm text-muted-foreground">Loading extensions…</p>
+        <p role="status" className="text-sm text-muted-foreground">{t("extensions.loading")}</p>
       ) : !workspace ? (
         <Empty className="min-h-44 border border-border bg-card">
           <EmptyHeader>
-            <EmptyTitle>No workspace selected</EmptyTitle>
-            <EmptyDescription>Select a workspace to manage extensions.</EmptyDescription>
+            <EmptyTitle>{t("extensions.noWorkspace")}</EmptyTitle>
+            <EmptyDescription>{t("extensions.selectWorkspace")}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
         <>
-          <section className="flex flex-col gap-2 sm:max-w-sm" aria-label="Extension profile assignment target">
-            <label htmlFor="extension-profile" className="text-sm font-medium">Assign to profile</label>
+          <section className="flex flex-col gap-2 sm:max-w-sm" aria-label={t("extensions.assignmentTarget")}>
+            <label htmlFor="extension-profile" className="text-sm font-medium">{t("extensions.assignToProfile")}</label>
             <select
               id="extension-profile"
               className="h-9 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
@@ -354,7 +350,7 @@ export default function ExtensionsPage() {
               onChange={(event) => setSelectedProfileId(event.target.value)}
             >
               {profiles.length === 0 ? (
-                <option value="">No active profiles</option>
+                <option value="">{t("extensions.noActiveProfiles")}</option>
               ) : (
                 profiles.map((profile) => (
                   <option key={profile.id} value={profile.id}>{profile.name}</option>
@@ -363,28 +359,28 @@ export default function ExtensionsPage() {
             </select>
             {selectedProfile && (
               <p className="text-xs text-muted-foreground">
-                Assignments apply to {selectedProfile.name} after its browser is restarted.
+                {t("extensions.assignmentsRestart", { name: selectedProfile.name })}
               </p>
             )}
           </section>
 
           {profiles.length === 0 && (
             <p className="rounded-lg border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
-              Create an active profile before assigning an extension.
+              {t("extensions.createProfileFirst")}
             </p>
           )}
 
           {extensions.length === 0 ? (
             <Empty className="min-h-52 border border-border bg-card">
               <EmptyHeader>
-                <EmptyTitle>No extensions imported</EmptyTitle>
+                <EmptyTitle>{t("extensions.noImported")}</EmptyTitle>
                 <EmptyDescription>
-                  Import a local unpacked extension to inspect its declared permissions.
+                  {t("extensions.importToInspect")}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
-            <section className="flex flex-col gap-3" aria-label="Workspace extensions">
+              <section className="flex flex-col gap-3" aria-label={t("extensions.extensionList")}>
               {extensions.map((item) => {
                 const approved = Boolean(item.approvedAt);
                 const assigned = assignments.includes(item.id);
@@ -395,9 +391,9 @@ export default function ExtensionsPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-base font-semibold" data-testid={`extension-name-${item.id}`}>{item.name}</h2>
                           <Badge variant={approved ? "secondary" : "outline"}>
-                            {approved ? "Approved for this workspace" : "Approval required"}
+                            {approved ? t("extensions.approved") : t("extensions.approvalRequired")}
                           </Badge>
-                          <Badge variant="outline">Version {item.version}</Badge>
+                          <Badge variant="outline">{t("extensions.version", { version: item.version })}</Badge>
                         </div>
                         {item.description && <p className="text-sm leading-6 text-muted-foreground">{item.description}</p>}
                       </div>
@@ -407,38 +403,38 @@ export default function ExtensionsPage() {
                             type="button"
                             variant="outline"
                             disabled={saving}
-                            aria-label={`Review and approve ${item.name}`}
+                            aria-label={t("extensions.reviewApproveNamed", { name: item.name })}
                             onClick={() => {
                               setApprovalAcknowledged(false);
                               setApprovalTarget(item);
                             }}
                           >
-                            Review and approve
+                            {t("extensions.reviewApprove")}
                           </Button>
                         )}
                         <Button
                           type="button"
                           variant="destructive"
                           disabled={saving}
-                          aria-label={`Remove ${item.name}`}
+                          aria-label={t("extensions.removeNamed", { name: item.name })}
                           onClick={() => setRemovalTarget(item)}
                         >
-                          Remove
+                          {t("extensions.remove")}
                         </Button>
                       </div>
                     </div>
 
                     <details className="mt-4 rounded-lg border border-border/70 p-3">
                       <summary className="cursor-pointer text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-                        Review declared permissions and access
+                        {t("extensions.reviewPermissions")}
                       </summary>
                       <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                        <PermissionList label="API permissions" items={item.permissions} />
-                        <PermissionList label="Optional API permissions" items={item.optionalPermissions} />
-                        <PermissionList label="Host permissions" items={item.hostPermissions} />
-                        <PermissionList label="Optional host permissions" items={item.optionalHostPermissions} />
-                        <PermissionList label="Content script matches" items={item.contentScriptMatches} />
-                        <PermissionList label="Externally connectable matches" items={item.externallyConnectableMatches} />
+                        <PermissionList label={t("extensions.apiPermissions")} items={item.permissions} />
+                        <PermissionList label={t("extensions.optionalApiPermissions")} items={item.optionalPermissions} />
+                        <PermissionList label={t("extensions.hostPermissions")} items={item.hostPermissions} />
+                        <PermissionList label={t("extensions.optionalHostPermissions")} items={item.optionalHostPermissions} />
+                        <PermissionList label={t("extensions.contentScriptMatches")} items={item.contentScriptMatches} />
+                        <PermissionList label={t("extensions.externalMatches")} items={item.externallyConnectableMatches} />
                       </div>
                     </details>
 
@@ -447,24 +443,24 @@ export default function ExtensionsPage() {
                         <input
                           type="checkbox"
                           className="mt-0.5 size-4 accent-primary disabled:opacity-50"
-                          aria-label={`Enable ${item.name} for ${selectedProfile?.name ?? "selected profile"}`}
+                          aria-label={t("extensions.enableNamed", { name: item.name, profile: selectedProfile?.name ?? t("extensions.selectedProfile") })}
                           checked={assigned}
                           disabled={!approved || !selectedProfile || assignmentsLoading || assignmentsLoadFailed || saving}
                           onChange={(event) => void handleAssignmentChange(item, event.target.checked)}
                         />
                         <span>
-                          <span className="font-medium">Enable for selected profile</span>
+                          <span className="font-medium">{t("extensions.enableSelected")}</span>
                           <span className="block text-xs leading-5 text-muted-foreground">
                             {approved
                               ? selectedProfile
-                                ? `Allowed only for ${selectedProfile.name}. Close the browser before changing assignments.`
-                                : "Create an active profile to assign extensions."
-                              : "Approve this exact extension version before assigning it."}
+                                ? t("extensions.allowedOnly", { name: selectedProfile.name })
+                                : t("extensions.createProfileToAssign")
+                              : t("extensions.approveExact")}
                           </span>
                         </span>
                       </label>
                       {assigned && selectedProfile && (
-                        <p className="text-xs text-muted-foreground">Assigned to {selectedProfile.name}</p>
+                        <p className="text-xs text-muted-foreground">{t("extensions.assignedTo", { name: selectedProfile.name })}</p>
                       )}
                     </div>
                   </article>
@@ -486,37 +482,35 @@ export default function ExtensionsPage() {
       >
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Approve {approvalTarget?.name ?? "extension"}?</DialogTitle>
+            <DialogTitle>{t("extensions.approveTitle", { name: approvalTarget?.name ?? t("extensions.approveDefaultName") })}</DialogTitle>
             <DialogDescription>
-              Approval applies only to this exact local extension content in {workspace?.name ?? "the selected workspace"}.
-              Review the permissions and access matches before continuing.
+              {t("extensions.approvalScope", { workspace: workspace?.name ?? t("extensions.selectedWorkspace") })}
             </DialogDescription>
           </DialogHeader>
           {approvalTarget && (
             <div className="grid gap-4 sm:grid-cols-2">
-              <PermissionList label="API permissions" items={approvalTarget.permissions} />
-              <PermissionList label="Optional API permissions" items={approvalTarget.optionalPermissions} />
-              <PermissionList label="Host permissions" items={approvalTarget.hostPermissions} />
-              <PermissionList label="Optional host permissions" items={approvalTarget.optionalHostPermissions} />
-              <PermissionList label="Content script matches" items={approvalTarget.contentScriptMatches} />
-              <PermissionList label="Externally connectable matches" items={approvalTarget.externallyConnectableMatches} />
+              <PermissionList label={t("extensions.apiPermissions")} items={approvalTarget.permissions} />
+              <PermissionList label={t("extensions.optionalApiPermissions")} items={approvalTarget.optionalPermissions} />
+              <PermissionList label={t("extensions.hostPermissions")} items={approvalTarget.hostPermissions} />
+              <PermissionList label={t("extensions.optionalHostPermissions")} items={approvalTarget.optionalHostPermissions} />
+              <PermissionList label={t("extensions.contentScriptMatches")} items={approvalTarget.contentScriptMatches} />
+              <PermissionList label={t("extensions.externalMatches")} items={approvalTarget.externallyConnectableMatches} />
               <p className="sm:col-span-2 break-all text-xs text-muted-foreground">
-                Content hash: {approvalTarget.contentHash}
+                {t("extensions.contentHash", { hash: approvalTarget.contentHash })}
               </p>
             </div>
           )}
-          {error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{errorsT(error)}</p>}
           <label className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm leading-6">
             <input
               type="checkbox"
               className="mt-1 size-4 accent-primary"
               checked={approvalAcknowledged}
               onChange={(event) => setApprovalAcknowledged(event.target.checked)}
-              aria-label="I reviewed the declared permissions and trust this extension code"
+              aria-label={t("extensions.acknowledgement")}
             />
             <span>
-              I reviewed the declared permissions and trust this extension code. I understand
-              it can access browser session and site data according to those permissions.
+              {t("extensions.acknowledgementText")}
             </span>
           </label>
           <DialogFooter>
@@ -529,10 +523,10 @@ export default function ExtensionsPage() {
                 setApprovalAcknowledged(false);
               }}
             >
-              Cancel
+              {t("extensions.approvalCancel")}
             </Button>
             <Button type="button" disabled={!approvalAcknowledged || saving} onClick={() => void handleApprove()}>
-              Approve extension
+              {saving ? t("extensions.approving") : t("extensions.approve")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -546,19 +540,18 @@ export default function ExtensionsPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remove {removalTarget?.name ?? "extension"}?</DialogTitle>
+            <DialogTitle>{t("extensions.removeTitle", { name: removalTarget?.name ?? t("extensions.approveDefaultName") })}</DialogTitle>
             <DialogDescription>
-              This removes it from this workspace and clears its profile assignments. A profile
-              using it must be closed before removal.
+              {t("extensions.removalDescription")}
             </DialogDescription>
           </DialogHeader>
-          {error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{errorsT(error)}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={saving} onClick={() => setRemovalTarget(null)}>
-              Cancel
+              {t("extensions.approvalCancel")}
             </Button>
             <Button type="button" variant="destructive" disabled={saving} onClick={() => void handleRemove()}>
-              Remove extension
+              {saving ? t("extensions.removing") : t("extensions.confirmRemove")}
             </Button>
           </DialogFooter>
         </DialogContent>

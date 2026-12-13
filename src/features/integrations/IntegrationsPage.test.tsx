@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import IntegrationsPage from "./IntegrationsPage";
+import { renderWithLocale } from "@/test/i18n-test-utils";
+import i18n from "@/i18n";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -100,6 +102,39 @@ describe("IntegrationsPage", () => {
     expect(screen.getByText(/321 ms/)).toBeInTheDocument();
     expect(screen.queryByText(/private-output-canary|secret-canary/)).not.toBeInTheDocument();
     expect(invokeMock).toHaveBeenCalledWith("test_ai_provider", { workspaceId });
+  });
+
+  it("localizes provider guidance and keeps the external test explicitly gated", async () => {
+    setup({ initiallyConfigured: true });
+    await renderWithLocale(<IntegrationsPage />, "vi");
+
+    expect(await screen.findByRole("heading", { name: "Tích hợp" })).toBeInTheDocument();
+    const testButton = await screen.findByRole("button", { name: "Kiểm tra kết nối (có thể phát sinh phí token)" });
+    await waitFor(() => expect(testButton).toBeEnabled());
+    expect(screen.getByText(/chỉ gửi yêu cầu kiểm tra cố định, không chứa nội dung không gian làm việc/i)).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith("test_ai_provider", { workspaceId });
+  });
+
+  it("retranslates a safe save error when the UI locale changes", async () => {
+    invokeMock.mockImplementation(async (command) => {
+      if (command === undefined) return undefined as never;
+      if (command === "get_selected_workspace") return { id: workspaceId } as never;
+      if (command === "list_ai_models") return [model] as never;
+      if (command === "get_ai_provider_configuration") return null as never;
+      if (command === "list_ai_provider_usage") return [] as never;
+      if (command === "get_ai_provider_key_status") return { state: "missing" } as never;
+      if (command === "configure_ai_provider") throw new Error("private provider and workspace details");
+      throw new Error(`Unexpected command: ${String(command)}`);
+    });
+    render(<IntegrationsPage />);
+
+    const saveButton = await screen.findByRole("button", { name: "Save provider and model" });
+    await waitFor(() => expect(saveButton).toBeEnabled());
+    fireEvent.click(saveButton);
+    expect(await screen.findByText("The AI provider selection could not be saved.")).toBeInTheDocument();
+    await i18n.changeLanguage("vi");
+    expect(await screen.findByText("Không thể lưu lựa chọn nhà cung cấp AI.")).toBeInTheDocument();
+    expect(screen.queryByText(/private provider and workspace details/)).not.toBeInTheDocument();
   });
 
   it("keeps the test disabled until the Keychain key has been saved and clears the entry field", async () => {

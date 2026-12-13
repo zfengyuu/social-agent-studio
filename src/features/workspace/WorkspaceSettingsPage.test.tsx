@@ -2,6 +2,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import WorkspaceSettingsPage from "./WorkspaceSettingsPage";
+import { LanguageSwitcher } from "@/components/language-switcher";
+import { renderWithLocale } from "@/test/i18n-test-utils";
+import i18n from "@/i18n";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -186,6 +189,25 @@ describe("WorkspaceSettingsPage", () => {
     expect(screen.getByLabelText("Default content language")).toHaveValue("en");
   });
 
+  it("retranslates a saved settings notice when the UI locale changes", async () => {
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "list_workspaces") return [{ id: workspaceA.id, name: workspaceA.name, isSelected: true }] as never;
+      if (command === "get_selected_workspace") return workspaceA as never;
+      if (command === "get_database_info") return databaseInfo as never;
+      if (command === "get_ai_provider_key_status") return { state: "missing" } as never;
+      if (command === "update_selected_workspace_settings") return workspaceA as never;
+      throw new Error(`Unexpected workspace command ${String(command)}`);
+    });
+    render(<WorkspaceSettingsPage />);
+
+    await screen.findByLabelText("Timezone (IANA)");
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(await screen.findByText("Workspace settings saved.")).toBeInTheDocument();
+
+    await i18n.changeLanguage("vi");
+    expect(await screen.findByText("Đã lưu cài đặt không gian làm việc.")).toBeInTheDocument();
+  });
+
   it("does not expose unexpected load error details", async () => {
     invokeMock
       .mockRejectedValueOnce({
@@ -199,5 +221,26 @@ describe("WorkspaceSettingsPage", () => {
       "Workspace data is unavailable.",
     );
     expect(screen.queryByText(/private SQL/)).not.toBeInTheDocument();
+  });
+
+  it("keeps workspace content language independent from the live UI locale", async () => {
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "list_workspaces") return [{ id: workspaceA.id, name: workspaceA.name, isSelected: true }] as never;
+      if (command === "get_selected_workspace") return workspaceA as never;
+      if (command === "get_database_info") return databaseInfo as never;
+      if (command === "get_ai_provider_key_status") return { state: "missing" } as never;
+      throw new Error(`Unexpected command ${String(command)}`);
+    });
+    await renderWithLocale(<><LanguageSwitcher /><WorkspaceSettingsPage /></>, "vi");
+
+    expect(await screen.findByRole("heading", { name: "Cài đặt không gian làm việc" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Ngôn ngữ nội dung mặc định")).toHaveValue("vi");
+    fireEvent.click(screen.getByRole("button", { name: "Chuyển ngôn ngữ sang Tiếng Anh" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Workspace settings" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Default content language")).toHaveValue("vi");
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith("update_selected_workspace_settings", expect.anything());
   });
 });

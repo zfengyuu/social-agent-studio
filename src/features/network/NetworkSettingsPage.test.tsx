@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import NetworkSettingsPage from "./NetworkSettingsPage";
+import { renderWithLocale } from "@/test/i18n-test-utils";
+import i18n from "@/i18n";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -57,6 +59,28 @@ describe("NetworkSettingsPage", () => {
     expect(await screen.findByText("proxy.example.com:8080 · HQ")).toBeInTheDocument();
     expect(screen.getByText(/only after you select Test connection/)).toBeInTheDocument();
     expect(invokeMock).toHaveBeenCalledWith("list_network_configs", { workspaceId });
+  });
+
+  it("localizes network controls and keeps configured proxy data intact", async () => {
+    setupMock();
+    await renderWithLocale(<NetworkSettingsPage />, "vi");
+
+    expect(await screen.findByRole("heading", { name: "Cài đặt mạng" })).toBeInTheDocument();
+    expect(await screen.findByText("proxy.example.com:8080 · HQ")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Kiểm tra kết nối" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Tên")).toBeInTheDocument();
+    expect(screen.getByLabelText("Mật khẩu")).toHaveAttribute("type", "password");
+  });
+
+  it("retranslates a connection result when the UI locale changes", async () => {
+    setupMock();
+    render(<NetworkSettingsPage />);
+    await screen.findByText("proxy.example.com:8080 · HQ");
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(await screen.findByText("Connection failed. Check the proxy settings and try again.")).toBeInTheDocument();
+
+    await i18n.changeLanguage("vi");
+    expect(await screen.findByText("Kết nối thất bại. Hãy kiểm tra cài đặt proxy rồi thử lại.")).toBeInTheDocument();
   });
 
   it("stores HTTPS credentials through the command then clears both entry fields", async () => {

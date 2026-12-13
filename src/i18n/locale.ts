@@ -6,6 +6,10 @@ export function isUiLocale(value: unknown): value is UiLocale {
   return value === "vi" || value === "en";
 }
 
+export function uiLocaleFromLanguage(language: unknown): UiLocale {
+  return language === "en" ? "en" : "vi";
+}
+
 export function readUiLocale(storage?: Storage): UiLocale {
   try {
     const saved = (storage ?? window.localStorage).getItem(UI_LOCALE_STORAGE_KEY);
