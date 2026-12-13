@@ -132,6 +132,19 @@ describe("design system preview", () => {
 });
 
 describe("application route shell", () => {
+  it("renders the Facebook targets page immediately without the route loading fallback", () => {
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "get_selected_workspace") return { id: "workspace-targets" } as never;
+      if (command === "list_social_identities" || command === "list_facebook_targets") return [] as never;
+      return undefined as never;
+    });
+    window.location.hash = "#/targets";
+    render(<App />);
+
+    expect(screen.getByRole("heading", { name: "Facebook targets" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading targets…")).not.toBeInTheDocument();
+  });
+
   it("renders the workspace overview immediately on the default route", () => {
     invokeMock.mockImplementation(async (command) => {
       if (command === "get_selected_workspace") {

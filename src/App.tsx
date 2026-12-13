@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import DashboardPage from "@/features/dashboard/DashboardPage";
+import TargetsPage from "@/features/targets/TargetsPage";
 import {
   resolveRoute,
   routePathFromLocation,
@@ -29,7 +30,6 @@ const ActionApprovalsPage = lazy(() => import("@/features/approvals/ActionApprov
 const ActivityPage = lazy(() => import("@/features/activity/ActivityPage"));
 const WorkflowRecorderPage = lazy(() => import("@/features/automation/WorkflowRecorderPage"));
 const IntegrationsPage = lazy(() => import("@/features/integrations/IntegrationsPage"));
-const TargetsPage = lazy(() => import("@/features/targets/TargetsPage"));
 
 function RouteLoading({ route }: { route: RouteDefinition | undefined }) {
   const pageName = route?.label.toLowerCase() ?? "page";
