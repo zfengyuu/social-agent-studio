@@ -28,6 +28,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { GlobalSearchPalette } from "@/components/global-search-palette";
@@ -75,11 +76,11 @@ const routeIcons: Record<string, LucideIcon> = {
 };
 
 const navSections = [
-  { id: "manage", label: "Manage", groups: ["Profiles", "Operations"] },
-  { id: "social", label: "Social", groups: ["Social"] },
-  { id: "intelligence", label: "AI Studio", groups: ["Intelligence"] },
-  { id: "growth", label: "Growth", groups: ["Growth"] },
-  { id: "system", label: "System", groups: ["System"] },
+  { id: "manage", labelKey: "groups.manage", groups: ["profiles", "operations"] },
+  { id: "social", labelKey: "groups.social", groups: ["social"] },
+  { id: "intelligence", labelKey: "groups.intelligence", groups: ["intelligence"] },
+  { id: "growth", labelKey: "groups.growth", groups: ["growth"] },
+  { id: "system", labelKey: "groups.system", groups: ["system"] },
 ] as const;
 const homeRoute = routeRegistry.find((route) => route.path === "/" && route.navigation);
 
@@ -88,18 +89,20 @@ function navigableSections() {
   return navSections
     .map((section) => ({
       ...section,
-      routes: routes.filter((route) => section.groups.some((group) => group === route.group)),
+      routes: routes.filter((route) => section.groups.some((group) => group === route.groupKey)),
     }))
     .filter((section) => section.routes.length > 0);
 }
 
 function sectionForRoute(route: RouteDefinition | undefined): string | null {
   if (!route || route.path === "/") return null;
-  return navSections.find((section) => section.groups.some((group) => group === route.group))?.id ?? null;
+  return navSections.find((section) => section.groups.some((group) => group === route.groupKey))?.id ?? null;
 }
 
 function NavigationItem({ item, active }: { item: RouteDefinition; active: boolean }) {
+  const { t } = useTranslation("navigation");
   const Icon = routeIcons[item.path] ?? LayoutDashboard;
+  const label = t(item.labelKey);
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
@@ -107,14 +110,14 @@ function NavigationItem({ item, active }: { item: RouteDefinition; active: boole
         render={
           <a
             href={routeHref(item.path)}
-            aria-label={item.label}
+            aria-label={label}
             aria-current={active ? "page" : undefined}
           />
         }
-        tooltip={item.label}
+        tooltip={label}
       >
         <Icon aria-hidden="true" />
-        <span>{item.label}</span>
+        <span>{label}</span>
       </SidebarMenuButton>
     </SidebarMenuItem>
   );
@@ -127,6 +130,8 @@ export function AppShell({
   route: RouteDefinition | undefined;
   children: ReactNode;
 }) {
+  const { t } = useTranslation("navigation");
+  const { t: commonT } = useTranslation("common");
   const sections = navigableSections();
   const activeSection = sectionForRoute(route);
   const [expandedSections, setExpandedSections] = useState<Set<string>>(
@@ -158,13 +163,13 @@ export function AppShell({
             </div>
             <div className="min-w-0 group-data-[collapsible=icon]:hidden">
               <p className="truncate text-sm font-semibold">Social Agent Studio</p>
-              <p className="text-xs text-muted-foreground">Local-first studio</p>
+              <p className="text-xs text-muted-foreground">{commonT("localFirstStudio")}</p>
             </div>
           </div>
         </SidebarHeader>
 
         <SidebarContent className="px-2">
-          <nav aria-label="Main navigation">
+          <nav aria-label={t("mainNavigation")}>
             <SidebarGroup className="pb-1">
               <SidebarGroupContent>
                 <SidebarMenu>
@@ -179,7 +184,7 @@ export function AppShell({
               </SidebarGroupContent>
             </SidebarGroup>
 
-            {sections.map(({ id, label, routes }) => {
+            {sections.map(({ id, labelKey, routes }) => {
               const expanded = expandedSections.has(id);
               const panelId = `navigation-${id}`;
               return (
@@ -192,7 +197,7 @@ export function AppShell({
                       onClick={() => toggleSection(id)}
                       className="flex h-8 w-full items-center justify-between rounded-md text-left hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:hidden"
                     >
-                      <span>{label}</span>
+                      <span>{t(labelKey)}</span>
                       <ChevronDown
                         aria-hidden="true"
                         className={`size-3.5 transition-transform ${expanded ? "rotate-0" : "-rotate-90"}`}
@@ -219,7 +224,7 @@ export function AppShell({
         <SidebarFooter className="px-4 py-3">
           <div className="flex items-center gap-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
             <Database aria-hidden="true" className="size-3.5 shrink-0" />
-            Workspace database stored on this device
+            {t("databaseStoredLocally")}
           </div>
         </SidebarFooter>
       </Sidebar>
@@ -227,15 +232,15 @@ export function AppShell({
       <SidebarInset className="min-h-svh">
         <header className="flex min-h-16 items-center justify-between gap-4 border-b border-border px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
-            <SidebarTrigger aria-label="Toggle navigation" />
-            <nav aria-label="Breadcrumb">
+            <SidebarTrigger aria-label={t("toggleNavigation")} />
+            <nav aria-label={t("breadcrumb")}>
               <ol className="flex min-w-0 items-center gap-2 text-sm">
-                <li className="shrink-0 text-muted-foreground">Workspace</li>
+                <li className="shrink-0 text-muted-foreground">{t("workspace")}</li>
                 <li aria-hidden="true" className="shrink-0 text-muted-foreground">
                   /
                 </li>
                 <li aria-current="page" className="truncate font-medium">
-                  {route?.label ?? "Page not found"}
+                  {route ? t(route.labelKey) : t("pageNotFound")}
                 </li>
               </ol>
             </nav>

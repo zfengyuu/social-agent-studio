@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { routeHref, routeRegistry } from "@/routes/registry";
 
 export function GlobalSearchPalette() {
+  const { t } = useTranslation("navigation");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -23,8 +25,8 @@ export function GlobalSearchPalette() {
       if (!normalizedQuery) return true;
 
       const searchableText = [
-        route.label,
-        route.group,
+        t(route.labelKey),
+        t(`groups.${route.groupKey}`),
         route.path,
         ...route.featureIds,
       ]
@@ -32,7 +34,7 @@ export function GlobalSearchPalette() {
         .toLowerCase();
       return searchableText.includes(normalizedQuery);
     });
-  }, [query]);
+  }, [query, t]);
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
@@ -68,24 +70,21 @@ export function GlobalSearchPalette() {
         type="button"
         variant="outline"
         className="gap-2 text-muted-foreground"
-        aria-label="Open route search"
+        aria-label={t("openRouteSearch")}
         onClick={() => setOpen(true)}
       >
         <Search aria-hidden="true" />
-        <span className="hidden sm:inline">Search routes</span>
-        <kbd className="hidden rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium sm:inline">
-          Ctrl/Cmd K
+        <span className="hidden sm:inline">{t("routeSearch")}</span>
+        <kbd aria-label={t("shortcutHint")} className="hidden rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium sm:inline">
+          {t("shortcut")}
         </kbd>
       </Button>
 
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent className="gap-0 p-0 sm:max-w-xl">
           <DialogHeader className="border-b border-border px-4 py-4 pr-12">
-            <DialogTitle>Search routes</DialogTitle>
-            <DialogDescription>
-              Search every screen, including UI-only previews. A preview does
-              not mean its connected features are ready.
-            </DialogDescription>
+            <DialogTitle>{t("routeSearch")}</DialogTitle>
+            <DialogDescription>{t("searchDescription")}</DialogDescription>
           </DialogHeader>
 
           <div className="relative border-b border-border px-4 py-3">
@@ -95,9 +94,9 @@ export function GlobalSearchPalette() {
             />
             <Input
               autoFocus
-              aria-label="Search routes"
+              aria-label={t("routeSearch")}
               className="h-10 border-0 bg-transparent pl-8 shadow-none focus-visible:ring-0"
-              placeholder="Search by name, group, route or feature ID"
+              placeholder={t("searchPlaceholder")}
               value={query}
               onChange={(event) => setQuery(event.currentTarget.value)}
               onKeyDown={(event) => {
@@ -112,10 +111,10 @@ export function GlobalSearchPalette() {
           <div className="max-h-[min(60vh,24rem)] overflow-y-auto p-2">
             {results.length === 0 ? (
               <p role="status" className="px-3 py-8 text-center text-sm text-muted-foreground">
-                No routes found.
+                {t("noRoutesFound")}
               </p>
             ) : (
-              <ul aria-label="Route results" className="grid gap-1">
+              <ul aria-label={t("routeResults")} className="grid gap-1">
                 {results.map((route) => (
                   <li key={route.path}>
                     {route.implemented ? (
@@ -126,17 +125,17 @@ export function GlobalSearchPalette() {
                       >
                         <span className="min-w-0">
                           <span className="block truncate font-medium text-foreground">
-                            {route.label}
+                            {t(route.labelKey)}
                           </span>
                           <span className="block truncate text-xs text-muted-foreground">
-                            {route.group} · {route.path}
+                            {t(`groups.${route.groupKey}`)} · {route.path}
                           </span>
                         </span>
                         {route.previewOnly ? (
-                          <Badge variant="outline" className="shrink-0">Preview</Badge>
+                          <Badge variant="outline" className="shrink-0">{t("preview")}</Badge>
                         ) : (
                           <span className="shrink-0 text-xs text-muted-foreground">
-                            Open
+                            {t("open")}
                           </span>
                         )}
                       </a>
@@ -148,14 +147,14 @@ export function GlobalSearchPalette() {
                       >
                         <span className="min-w-0">
                           <span className="block truncate font-medium text-foreground">
-                            {route.label}
+                            {t(route.labelKey)}
                           </span>
                           <span className="block truncate text-xs text-muted-foreground">
-                            {route.group} · {route.path}
+                            {t(`groups.${route.groupKey}`)} · {route.path}
                           </span>
                         </span>
                         <Badge variant="outline" className="shrink-0">
-                          Not implemented
+                          {t("notImplemented")}
                         </Badge>
                       </button>
                     )}

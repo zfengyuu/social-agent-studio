@@ -1,16 +1,16 @@
 export type RouteGroup =
-  | "Workspace"
-  | "Profiles"
-  | "Operations"
-  | "Social"
-  | "Intelligence"
-  | "Growth"
-  | "System";
+  | "workspace"
+  | "profiles"
+  | "operations"
+  | "social"
+  | "intelligence"
+  | "growth"
+  | "system";
 
 export type RouteDefinition = {
   path: string;
-  label: string;
-  group: RouteGroup;
+  labelKey: `routes.${string}`;
+  groupKey: RouteGroup;
   featureIds: readonly string[];
   /** True when a screen is navigable; functional feature status lives in docs/ROADMAP.md. */
   implemented: boolean;
@@ -22,64 +22,64 @@ export type RouteDefinition = {
 export const routeRegistry: readonly RouteDefinition[] = [
   {
     path: "/",
-    label: "Dashboard",
-    group: "Workspace",
+    labelKey: "routes.dashboard",
+    groupKey: "workspace",
     featureIds: ["F04-14"],
     implemented: true,
     navigation: true,
   },
   {
     path: "/profiles",
-    label: "Accounts",
-    group: "Profiles",
+    labelKey: "routes.profiles",
+    groupKey: "profiles",
     featureIds: ["F01-01"],
     implemented: true,
     navigation: true,
   },
   {
     path: "/profiles/:id",
-    label: "Profile details",
-    group: "Profiles",
+    labelKey: "routes.profileDetails",
+    groupKey: "profiles",
     featureIds: ["F01-07"],
     implemented: true,
     navigation: false,
   },
   {
     path: "/automation",
-    label: "Automation",
-    group: "Operations",
+    labelKey: "routes.automation",
+    groupKey: "operations",
     featureIds: ["F02-03", "F02-06", "F02-08"],
     implemented: true,
     navigation: true,
   },
   {
     path: "/automation/recorder/:id",
-    label: "Local workflow recorder",
-    group: "Operations",
+    labelKey: "routes.recorder",
+    groupKey: "operations",
     featureIds: ["F02-08"],
     implemented: true,
     navigation: false,
   },
   {
     path: "/jobs",
-    label: "Job queue",
-    group: "Operations",
+    labelKey: "routes.jobs",
+    groupKey: "operations",
     featureIds: ["F02-04"],
     implemented: true,
     navigation: true,
   },
   {
     path: "/activity",
-    label: "Activity",
-    group: "Operations",
+    labelKey: "routes.activity",
+    groupKey: "operations",
     featureIds: ["F02-07"],
     implemented: true,
     navigation: true,
   },
   {
     path: "/inbox",
-    label: "Inbox",
-    group: "Social",
+    labelKey: "routes.inbox",
+    groupKey: "social",
     featureIds: ["F04-10", "F04-11"],
     implemented: true,
     previewOnly: true,
@@ -87,16 +87,16 @@ export const routeRegistry: readonly RouteDefinition[] = [
   },
   {
     path: "/approvals",
-    label: "Approvals",
-    group: "Social",
+    labelKey: "routes.approvals",
+    groupKey: "social",
     featureIds: ["F02-05", "F04-06"],
     implemented: true,
     navigation: true,
   },
   {
     path: "/content",
-    label: "Content",
-    group: "Social",
+    labelKey: "routes.content",
+    groupKey: "social",
     featureIds: ["F04-04", "F05-01"],
     implemented: true,
     previewOnly: true,
@@ -104,8 +104,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
   },
   {
     path: "/posts",
-    label: "Posts",
-    group: "Social",
+    labelKey: "routes.posts",
+    groupKey: "social",
     featureIds: ["F04-09"],
     implemented: true,
     previewOnly: true,
@@ -113,16 +113,16 @@ export const routeRegistry: readonly RouteDefinition[] = [
   },
   {
     path: "/targets",
-    label: "Targets",
-    group: "Social",
+    labelKey: "routes.targets",
+    groupKey: "social",
     featureIds: ["F04-01", "F04-02"],
     implemented: true,
     navigation: true,
   },
   {
     path: "/analysis",
-    label: "Analysis",
-    group: "Social",
+    labelKey: "routes.analysis",
+    groupKey: "social",
     featureIds: ["F04-03"],
     implemented: true,
     previewOnly: true,
@@ -130,8 +130,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
   },
   {
     path: "/agent",
-    label: "Agent",
-    group: "Intelligence",
+    labelKey: "routes.agent",
+    groupKey: "intelligence",
     featureIds: ["F03-06"],
     implemented: true,
     previewOnly: true,
@@ -139,8 +139,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
   },
   {
     path: "/office",
-    label: "Office",
-    group: "Intelligence",
+    labelKey: "routes.office",
+    groupKey: "intelligence",
     featureIds: ["F06-02"],
     implemented: true,
     previewOnly: true,
@@ -148,8 +148,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
   },
   {
     path: "/brain",
-    label: "Brain",
-    group: "Intelligence",
+    labelKey: "routes.brain",
+    groupKey: "intelligence",
     featureIds: ["F03-02", "F06-01"],
     implemented: true,
     previewOnly: true,
@@ -157,8 +157,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
   },
   {
     path: "/products",
-    label: "Products",
-    group: "Intelligence",
+    labelKey: "routes.products",
+    groupKey: "intelligence",
     featureIds: ["F03-03"],
     implemented: true,
     previewOnly: true,
@@ -166,8 +166,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
   },
   {
     path: "/skills",
-    label: "Skills",
-    group: "Intelligence",
+    labelKey: "routes.skills",
+    groupKey: "intelligence",
     featureIds: ["F03-08"],
     implemented: true,
     previewOnly: true,
@@ -175,8 +175,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
   },
   {
     path: "/ads",
-    label: "Ads",
-    group: "Growth",
+    labelKey: "routes.ads",
+    groupKey: "growth",
     featureIds: ["F05-09"],
     implemented: true,
     previewOnly: true,
@@ -184,48 +184,48 @@ export const routeRegistry: readonly RouteDefinition[] = [
   },
   {
     path: "/network",
-    label: "Network",
-    group: "System",
+    labelKey: "routes.network",
+    groupKey: "system",
     featureIds: ["F01-08"],
     implemented: true,
     navigation: true,
   },
   {
     path: "/extensions",
-    label: "Extensions",
-    group: "System",
+    labelKey: "routes.extensions",
+    groupKey: "system",
     featureIds: ["F01-09"],
     implemented: true,
     navigation: true,
   },
   {
     path: "/integrations",
-    label: "Integrations",
-    group: "System",
+    labelKey: "routes.integrations",
+    groupKey: "system",
     featureIds: ["F03-01", "F05-06"],
     implemented: true,
     navigation: true,
   },
   {
     path: "/settings",
-    label: "Settings",
-    group: "System",
+    labelKey: "routes.settings",
+    groupKey: "system",
     featureIds: ["F00-05", "F06-03"],
     implemented: true,
     navigation: true,
   },
   {
     path: "/diagnostics",
-    label: "Diagnostics",
-    group: "System",
+    labelKey: "routes.diagnostics",
+    groupKey: "system",
     featureIds: ["F00-07"],
     implemented: true,
     navigation: true,
   },
   {
     path: "/design-system",
-    label: "Design system",
-    group: "System",
+    labelKey: "routes.designSystem",
+    groupKey: "system",
     featureIds: ["F00-02"],
     implemented: true,
     navigation: true,

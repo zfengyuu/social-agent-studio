@@ -1,4 +1,4 @@
-const SAFE_ERROR_MESSAGES: Record<string, string> = {
+export const SAFE_ERROR_MESSAGES: Record<string, string> = {
   database_unavailable:
     "The local database is unavailable. Check app data access and retry.",
   workflow_recording_invalid: "The local fixture recording contains an unsupported step.",
@@ -101,6 +101,30 @@ const SAFE_ERROR_MESSAGES: Record<string, string> = {
   provider_key_remove_failed:
     "The provider key could not be removed from Keychain.",
 };
+
+export const SAFE_ERROR_KEYS: Readonly<Record<string, string>> = Object.freeze(
+  Object.fromEntries(
+    Object.keys(SAFE_ERROR_MESSAGES).map((code) => [code, `backend.${code}`]),
+  ),
+);
+
+export function appErrorKey(
+  error: unknown,
+  fallbackKey = "operationFailed",
+): string {
+  try {
+    if (typeof error !== "object" || error === null || !Object.prototype.hasOwnProperty.call(error, "code")) {
+      return fallbackKey;
+    }
+    const code = (error as { code?: unknown }).code;
+    if (typeof code !== "string" || !Object.prototype.hasOwnProperty.call(SAFE_ERROR_KEYS, code)) {
+      return fallbackKey;
+    }
+    return SAFE_ERROR_KEYS[code] ?? fallbackKey;
+  } catch {
+    return fallbackKey;
+  }
+}
 
 export function appErrorMessage(
   error: unknown,

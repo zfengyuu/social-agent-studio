@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { I18nextProvider } from "react-i18next";
+import { I18nextProvider, useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 import { AppShell } from "@/components/app-shell";
 import { AppErrorBoundary } from "@/components/app-error-boundary";
@@ -44,24 +44,27 @@ const SkillsPage = lazy(() => import("@/features/preview/intelligence/SkillsPage
 const AdsPage = lazy(() => import("@/features/preview/ads/AdsPage"));
 
 function RouteLoading({ route }: { route: RouteDefinition | undefined }) {
-  const pageName = route?.label.toLowerCase() ?? "page";
+  const { t: navigationT } = useTranslation("navigation");
+  const { t } = useTranslation("common");
+  const pageName = route ? navigationT(route.labelKey).toLowerCase() : t("page");
   return (
     <section className="mx-auto w-full max-w-6xl p-5 lg:p-8" aria-live="polite">
-      <p role="status">Loading {pageName}…</p>
+      <p role="status">{t("loadingPage", { page: pageName })}</p>
     </section>
   );
 }
 
 function RouteContent({ route, path }: { route: RouteDefinition | undefined; path: string }) {
+  const { t } = useTranslation("navigation");
   if (!route) {
     return (
       <section className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-5 lg:p-8">
         <Badge variant="destructive" className="w-fit">
-          Not found
+          {t("notFoundBadge")}
         </Badge>
-        <h1 className="text-3xl font-semibold tracking-tight">Page not found</h1>
+        <h1 className="text-3xl font-semibold tracking-tight">{t("pageNotFound")}</h1>
         <p className="text-sm text-muted-foreground">
-          This route is not registered in the application.
+          {t("routeNotFoundMessage")}
         </p>
       </section>
     );
@@ -144,9 +147,9 @@ function RouteContent({ route, path }: { route: RouteDefinition | undefined; pat
 
   return (
     <section className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-5 lg:p-8">
-      <Badge variant="destructive" className="w-fit">Route unavailable</Badge>
-      <h1 className="text-3xl font-semibold tracking-tight">{route.label}</h1>
-      <p className="text-sm text-muted-foreground">This registered route has no screen component.</p>
+      <Badge variant="destructive" className="w-fit">{t("routeUnavailableBadge")}</Badge>
+      <h1 className="text-3xl font-semibold tracking-tight">{t(route.labelKey)}</h1>
+      <p className="text-sm text-muted-foreground">{t("routeUnavailableMessage")}</p>
     </section>
   );
 }

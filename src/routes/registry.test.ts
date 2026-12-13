@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 const registryModules = import.meta.glob("./registry.ts");
 
 type RegistryModule = {
-  routeRegistry: Array<{ path: string; featureIds: string[]; implemented: boolean; previewOnly?: boolean }>;
+  routeRegistry: Array<{ path: string; labelKey: string; groupKey: string; featureIds: string[]; implemented: boolean; previewOnly?: boolean }>;
   resolveRoute: (path: string) => { path: string } | undefined;
   routePathFromLocation: (location: { pathname: string; hash: string }) => string;
   routeHref: (path: string) => string;
@@ -59,6 +59,13 @@ describe("typed route registry", () => {
       const concretePath = path === "/profiles/:id" ? "/profiles/42" : path;
       expect(resolveRoute(concretePath)?.path).toBe(path);
     }
+  });
+
+  it("uses stable translation keys for every route without changing route identity", async () => {
+    const { routeRegistry } = await loadRegistry();
+    expect(routeRegistry.every((route) => route.labelKey.startsWith("routes."))).toBe(true);
+    expect(routeRegistry.every((route) => route.groupKey.length > 0)).toBe(true);
+    expect(routeRegistry.map((route) => route.path)).toEqual(expectedFeatureRoutes.concat("/design-system"));
   });
 
   it("uses a hash route for Tauri-safe links and honors hash or pathname entry", async () => {
