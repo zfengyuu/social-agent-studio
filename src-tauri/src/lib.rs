@@ -7,6 +7,7 @@ mod diagnostics;
 mod errors;
 mod evidence;
 mod extensions;
+mod facebook_reader;
 mod facebook_targets;
 mod job_queue;
 mod network_configs;
@@ -715,6 +716,56 @@ async fn list_facebook_targets(
     facebook_targets::list_facebook_targets(&database)
         .await
         .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn read_facebook_page_posts(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    reader_state: tauri::State<'_, facebook_reader::FacebookReaderState>,
+    mapping_id: String,
+    access_token: String,
+    limit: u8,
+) -> Result<
+    facebook_reader::FacebookReadBatch<facebook_reader::FacebookObservedPost>,
+    errors::AppError,
+> {
+    let database = state.database().await?;
+    facebook_reader::read_page_posts(
+        reader_state.inner(),
+        &database,
+        &mapping_id,
+        zeroize::Zeroizing::new(access_token),
+        limit,
+    )
+    .await
+    .map_err(errors::AppError::from)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn read_facebook_post_comments(
+    state: tauri::State<'_, diagnostics::DatabaseState>,
+    reader_state: tauri::State<'_, facebook_reader::FacebookReaderState>,
+    mapping_id: String,
+    read_id: String,
+    post_external_id: String,
+    access_token: String,
+    limit: u8,
+) -> Result<
+    facebook_reader::FacebookReadBatch<facebook_reader::FacebookObservedComment>,
+    errors::AppError,
+> {
+    let database = state.database().await?;
+    facebook_reader::read_post_comments(
+        reader_state.inner(),
+        &database,
+        &mapping_id,
+        &read_id,
+        &post_external_id,
+        zeroize::Zeroizing::new(access_token),
+        limit,
+    )
+    .await
+    .map_err(errors::AppError::from)
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -1778,6 +1829,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(secrets::SecretVault::from_system_keychain())
+        .manage(facebook_reader::FacebookReaderState::default())
         .invoke_handler(tauri::generate_handler![
             get_database_info,
             list_workspaces,
@@ -1829,6 +1881,8 @@ pub fn run() {
             remove_identity_target,
             set_identity_target_permission,
             list_facebook_targets,
+            read_facebook_page_posts,
+            read_facebook_post_comments,
             create_facebook_target,
             confirm_facebook_page_url,
             record_facebook_target_review,

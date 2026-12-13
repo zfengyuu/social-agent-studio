@@ -21,7 +21,7 @@ The application route registry follows the groups and feature ownership in the t
 | /approvals | Exact action approvals; approving a record never executes it | F02-05 / F04-06 |
 | /content | Content library | F04-04 / F05-01 |
 | /posts | Published posts/calendar | F04-09 |
-| /targets | Workspace-scoped Facebook Page/group allowlist, manual access review and group membership notes | F04-01 |
+| /targets | Workspace-scoped Facebook Page/group allowlist, manual access review, group membership notes and transient Page post/comment reader | F04-01 / F04-02 |
 | /analysis | Sources and analysis | F04-03 |
 | /agent | Chat and tools | F03-06 |
 | /office | Agent roles | F06-02 |
@@ -52,3 +52,5 @@ F02-08 adds a distinct local recorder-draft section in `/automation`; those draf
 F02-07's `/activity` screen lists the selected workspace's redacted queue, run, step and direct user-action history, newest first, with profile/event/outcome filters and a filtered CSV download. Run detail distinguishes success, failure and `unknown_result`, shows durable timestamps/duration and bounded step metadata, and offers an explicit source-page button backed by Rust URL validation. Keep page content, screenshots, credentials, raw source URLs and unrestricted opener access out of this screen.
 
 F03-01's `/integrations` screen shows the configured provider/model, safe connection state, selected workspace and recent token counts/latency. Reuse the existing Keychain-only API-key panel; never render a key or its opaque reference. Before a user-triggered connection test, explain that the fixed small probe sends no workspace content and may incur token charges. Keep loading, missing-key, invalid-key, rate-limit, timeout and provider/network error states visible without raw provider messages. Do not make provider calls during app startup or workspace switching.
+
+F04-02 extends `/targets` only for manually read-ready Pages. The masked access-token field is transient, with a per-session authorization checkbox and explicit read buttons; no request occurs on load. Results are untrusted text held in view memory, with partial-read labels and raw requested fields in disclosure panels. Groups have no reader.

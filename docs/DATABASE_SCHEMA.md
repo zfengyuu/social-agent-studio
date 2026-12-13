@@ -58,3 +58,6 @@ F04-01 migration 21 adds workspace-scoped `facebook_target_reviews(identity_targ
 
 ## Migration rules
 Physical DDL is not frozen until the responsible feature is implemented. Add constraints and indexes with each migration; test clean database and previous version, never reset user data to fix an error. FTS indexes scoped and updated transactionally. All monetary amounts integer minor units with currency code and explicit provider-unit conversion. Unavailable numeric metrics NULL, not 0. Store only authorized minimal personal data and support retention/deletion. Never store passwords, raw cookies or 2FA seeds in app tables.
+
+## F04-02 observations
+F04-02 adds no database migration. Page posts and top-level comments exist only as transient response DTOs in the reader view. Backend comment-read grants bind a post ID to the same Page feed read in process memory for 10 minutes, with a maximum of 32 active grants. Do not persist social content until F04-11 resolves consent, retention and export scope. Access tokens are never stored in SQLite or the OS keychain by this feature.

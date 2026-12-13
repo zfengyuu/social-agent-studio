@@ -149,7 +149,7 @@ describe("typed route registry", () => {
     const { routeRegistry } = await loadRegistry();
 
     expect(routeRegistry.find((route) => route.path === "/targets")).toMatchObject({
-      featureIds: ["F04-01"],
+      featureIds: ["F04-01", "F04-02"],
       implemented: true,
     });
   });
