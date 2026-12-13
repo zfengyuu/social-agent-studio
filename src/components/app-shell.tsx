@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { GlobalSearchPalette } from "@/components/global-search-palette";
 import {
   Sidebar,
@@ -241,6 +242,7 @@ export function AppShell({
           </div>
           <div className="flex items-center gap-2">
             <GlobalSearchPalette />
+            <LanguageSwitcher />
             <ThemeToggle />
           </div>
         </header>

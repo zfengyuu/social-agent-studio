@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { I18nextProvider } from "react-i18next";
+import i18n from "@/i18n";
 import { AppShell } from "@/components/app-shell";
 import { AppErrorBoundary } from "@/components/app-error-boundary";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -181,18 +183,20 @@ function App() {
   }, []);
 
   return (
-    <ThemeProvider>
-      <AppErrorBoundary key={path} resetKey={path}>
-        <TooltipProvider>
-          <AppShell route={route}>
-            <Suspense fallback={<RouteLoading route={route} />}>
-              <RouteContent route={route} path={path} />
-            </Suspense>
-          </AppShell>
-          <Toaster position="bottom-right" />
-        </TooltipProvider>
-      </AppErrorBoundary>
-    </ThemeProvider>
+    <I18nextProvider i18n={i18n}>
+      <ThemeProvider>
+        <AppErrorBoundary key={path} resetKey={path}>
+          <TooltipProvider>
+            <AppShell route={route}>
+              <Suspense fallback={<RouteLoading route={route} />}>
+                <RouteContent route={route} path={path} />
+              </Suspense>
+            </AppShell>
+            <Toaster position="bottom-right" />
+          </TooltipProvider>
+        </AppErrorBoundary>
+      </ThemeProvider>
+    </I18nextProvider>
   );
 }
 
