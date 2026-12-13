@@ -13,6 +13,11 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 const invokeMock = vi.mocked(invoke);
 
+function expandNavigationGroup(label: string) {
+  const groupButton = screen.getByRole("button", { name: label });
+  if (groupButton.getAttribute("aria-expanded") === "false") fireEvent.click(groupButton);
+}
+
 beforeEach(() => {
   invokeMock.mockReset();
   localStorage.clear();
@@ -190,15 +195,11 @@ describe("application route shell", () => {
     const navigation = screen.getByRole("navigation", {
       name: "Main navigation",
     });
-    expect(
-      within(navigation).getByRole("link", { name: "Accounts" }),
-    ).toHaveAttribute("href", "#/profiles");
-    expect(
-      within(navigation).getByRole("link", { name: "Automation" }),
-    ).toHaveAttribute("href", "#/automation");
-    expect(
-      within(navigation).getByRole("link", { name: "Job queue" }),
-    ).toHaveAttribute("href", "#/jobs");
+    expandNavigationGroup("Manage");
+    expect(within(navigation).getByRole("link", { name: "Accounts" })).toHaveAttribute("href", "#/profiles");
+    expect(within(navigation).getByRole("link", { name: "Automation" })).toHaveAttribute("href", "#/automation");
+    expect(within(navigation).getByRole("link", { name: "Job queue" })).toHaveAttribute("href", "#/jobs");
+    expandNavigationGroup("System");
     expect(
       within(navigation).getByRole("link", { name: "Design system" }),
     ).toHaveAttribute("href", "#/design-system");
@@ -223,6 +224,7 @@ describe("application route shell", () => {
     });
     render(<App />);
 
+    expandNavigationGroup("Manage");
     fireEvent.click(screen.getByRole("link", { name: "Accounts" }));
 
     expect(
@@ -247,6 +249,7 @@ describe("application route shell", () => {
     });
     render(<App />);
 
+    expandNavigationGroup("System");
     fireEvent.click(screen.getByRole("link", { name: "Diagnostics" }));
 
     expect(
@@ -267,6 +270,7 @@ describe("application route shell", () => {
     });
     render(<App />);
 
+    expandNavigationGroup("System");
     fireEvent.click(screen.getByRole("link", { name: "Network" }));
 
     expect(await screen.findByRole("heading", { name: "Network settings" })).toBeInTheDocument();
@@ -282,6 +286,7 @@ describe("application route shell", () => {
     });
     render(<App />);
 
+    expandNavigationGroup("Social");
     fireEvent.click(screen.getByRole("link", { name: "Targets" }));
 
     expect(await screen.findByRole("heading", { name: "Facebook targets" })).toBeInTheDocument();
@@ -313,6 +318,7 @@ describe("application route shell", () => {
     });
     render(<App />);
 
+    expandNavigationGroup("System");
     fireEvent.click(screen.getByRole("link", { name: "Extensions" }));
 
     expect(

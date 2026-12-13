@@ -5,7 +5,9 @@ import {
   Boxes,
   CalendarDays,
   ChartNoAxesCombined,
+  ChevronDown,
   CircleCheck,
+  Database,
   FileText,
   HeartPulse,
   Inbox,
@@ -25,6 +27,7 @@ import {
   Workflow,
   type LucideIcon,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { GlobalSearchPalette } from "@/components/global-search-palette";
 import {
@@ -70,13 +73,50 @@ const routeIcons: Record<string, LucideIcon> = {
   "/design-system": Palette,
 };
 
-function navigableGroups() {
-  const routes = routeRegistry.filter((route) => route.navigation);
-  const groups = [...new Set(routes.map((route) => route.group))];
-  return groups.map((group) => ({
-    group,
-    routes: routes.filter((route) => route.group === group),
-  }));
+const navSections = [
+  { id: "manage", label: "Manage", groups: ["Profiles", "Operations"] },
+  { id: "social", label: "Social", groups: ["Social"] },
+  { id: "intelligence", label: "AI Studio", groups: ["Intelligence"] },
+  { id: "growth", label: "Growth", groups: ["Growth"] },
+  { id: "system", label: "System", groups: ["System"] },
+] as const;
+const homeRoute = routeRegistry.find((route) => route.path === "/" && route.navigation);
+
+function navigableSections() {
+  const routes = routeRegistry.filter((route) => route.navigation && route.path !== "/");
+  return navSections
+    .map((section) => ({
+      ...section,
+      routes: routes.filter((route) => section.groups.some((group) => group === route.group)),
+    }))
+    .filter((section) => section.routes.length > 0);
+}
+
+function sectionForRoute(route: RouteDefinition | undefined): string | null {
+  if (!route || route.path === "/") return null;
+  return navSections.find((section) => section.groups.some((group) => group === route.group))?.id ?? null;
+}
+
+function NavigationItem({ item, active }: { item: RouteDefinition; active: boolean }) {
+  const Icon = routeIcons[item.path] ?? LayoutDashboard;
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        isActive={active}
+        render={
+          <a
+            href={routeHref(item.path)}
+            aria-label={item.label}
+            aria-current={active ? "page" : undefined}
+          />
+        }
+        tooltip={item.label}
+      >
+        <Icon aria-hidden="true" />
+        <span>{item.label}</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
 }
 
 export function AppShell({
@@ -86,64 +126,99 @@ export function AppShell({
   route: RouteDefinition | undefined;
   children: ReactNode;
 }) {
-  const groups = navigableGroups();
+  const sections = navigableSections();
+  const activeSection = sectionForRoute(route);
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(
+    () => new Set(activeSection ? [activeSection] : []),
+  );
+
+  useEffect(() => {
+    if (activeSection) {
+      setExpandedSections((current) => new Set(current).add(activeSection));
+    }
+  }, [activeSection]);
+
+  function toggleSection(sectionId: string) {
+    setExpandedSections((current) => {
+      const next = new Set(current);
+      if (next.has(sectionId)) next.delete(sectionId);
+      else next.add(sectionId);
+      return next;
+    });
+  }
 
   return (
     <SidebarProvider className="min-h-svh bg-background text-foreground">
       <Sidebar collapsible="icon">
-        <SidebarHeader className="gap-4 px-4 py-5">
+        <SidebarHeader className="gap-3 px-4 py-4">
           <div className="flex items-center gap-3">
             <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-sidebar-primary text-sidebar-primary-foreground">
               <Boxes aria-hidden="true" className="size-5" />
             </div>
             <div className="min-w-0 group-data-[collapsible=icon]:hidden">
               <p className="truncate text-sm font-semibold">Social Agent Studio</p>
-              <p className="text-xs text-muted-foreground">Local workspace</p>
+              <p className="text-xs text-muted-foreground">Local-first studio</p>
             </div>
           </div>
         </SidebarHeader>
 
         <SidebarContent className="px-2">
           <nav aria-label="Main navigation">
-            {groups.map(({ group, routes }) => (
-              <SidebarGroup key={group}>
-                <SidebarGroupLabel>{group}</SidebarGroupLabel>
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {routes.map((item) => {
-                      const Icon = routeIcons[item.path] ?? LayoutDashboard;
-                      const active = item.path === route?.path;
+            <SidebarGroup className="pb-1">
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {homeRoute ? (
+                    <NavigationItem
+                      key={homeRoute.path}
+                      item={homeRoute}
+                      active={homeRoute.path === route?.path}
+                    />
+                  ) : null}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
 
-                      return (
-                        <SidebarMenuItem key={item.path}>
-                          <SidebarMenuButton
-                            isActive={active}
-                            render={
-                              <a
-                                href={routeHref(item.path)}
-                                aria-label={item.label}
-                                aria-current={active ? "page" : undefined}
-                              />
-                            }
-                            tooltip={item.label}
-                          >
-                            <Icon aria-hidden="true" />
-                            <span>{item.label}</span>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      );
-                    })}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            ))}
+            {sections.map(({ id, label, routes }) => {
+              const expanded = expandedSections.has(id);
+              const panelId = `navigation-${id}`;
+              return (
+                <SidebarGroup key={id} className="py-1">
+                  <SidebarGroupLabel className="px-2 text-[11px] uppercase tracking-[0.1em]">
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      aria-controls={panelId}
+                      onClick={() => toggleSection(id)}
+                      className="flex h-8 w-full items-center justify-between rounded-md text-left hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:hidden"
+                    >
+                      <span>{label}</span>
+                      <ChevronDown
+                        aria-hidden="true"
+                        className={`size-3.5 transition-transform ${expanded ? "rotate-0" : "-rotate-90"}`}
+                      />
+                    </button>
+                  </SidebarGroupLabel>
+                  <SidebarGroupContent id={panelId} hidden={!expanded}>
+                    <SidebarMenu>
+                      {routes.map((item) => (
+                        <NavigationItem
+                          key={item.path}
+                          item={item}
+                          active={item.path === route?.path}
+                        />
+                      ))}
+                    </SidebarMenu>
+                  </SidebarGroupContent>
+                </SidebarGroup>
+              );
+            })}
           </nav>
         </SidebarContent>
 
-        <SidebarFooter className="px-4 py-4">
+        <SidebarFooter className="px-4 py-3">
           <div className="flex items-center gap-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-            <span aria-hidden="true" className="size-2 rounded-full bg-emerald-600" />
-            Local-first workspace
+            <Database aria-hidden="true" className="size-3.5 shrink-0" />
+            Workspace database stored on this device
           </div>
         </SidebarFooter>
       </Sidebar>

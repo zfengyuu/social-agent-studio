@@ -69,11 +69,12 @@ describe("DashboardPage", () => {
       ["get_selected_workspace", "list_profiles", "list_activity_events"].includes(command),
     )).toBe(true);
 
-    expect(screen.getAllByRole("link", { name: "Manage profiles" })).toHaveLength(2);
-    expect(screen.getAllByRole("link", { name: "Manage profiles" }).every((link) => link.getAttribute("href") === "#/profiles")).toBe(true);
-    expect(screen.getByRole("link", { name: "Open activity" })).toHaveAttribute("href", "#/activity");
-    expect(screen.getByRole("link", { name: "Open automation" })).toHaveAttribute("href", "#/automation");
-    expect(screen.getByRole("link", { name: "Open integrations" })).toHaveAttribute("href", "#/integrations");
+    const shortcuts = screen.getByRole("navigation", { name: "Workspace shortcuts" });
+    expect(within(shortcuts).getByRole("link", { name: "Open accounts" })).toHaveAttribute("href", "#/profiles");
+    expect(within(shortcuts).getByRole("link", { name: "Automation" })).toHaveAttribute("href", "#/automation");
+    expect(within(shortcuts).getByRole("link", { name: "Job queue" })).toHaveAttribute("href", "#/jobs");
+    expect(within(shortcuts).getByRole("link", { name: "Approvals" })).toHaveAttribute("href", "#/approvals");
+    expect(screen.getByRole("link", { name: /View all/ })).toHaveAttribute("href", "#/activity");
   });
 
   it("does not query profile or activity rows when no workspace is selected", async () => {

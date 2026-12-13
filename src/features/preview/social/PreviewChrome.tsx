@@ -15,12 +15,12 @@ export function PreviewPage({
   children: ReactNode;
 }) {
   return (
-    <main className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-5 lg:p-8">
+    <main className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6">
       <header className="flex flex-wrap items-start justify-between gap-5">
         <div className="max-w-3xl">
           <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">{eyebrow}</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">{title}</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{description}</p>
+          <h1 className="mt-1.5 text-2xl font-semibold tracking-tight">{title}</h1>
+          <p className="mt-1.5 max-w-2xl text-sm leading-5 text-muted-foreground">{description}</p>
         </div>
       </header>
       <PreviewNotice featureIds={featureIds} />

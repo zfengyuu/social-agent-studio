@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import {
+  Activity,
+  ArrowRight,
+  CircleCheck,
+  Database,
+  ListTodo,
+  UsersRound,
+  Workflow,
+} from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,19 +37,6 @@ function readable(value: string): string {
 function formattedDate(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
-}
-
-function QuickLink({ href, title, description }: { href: string; title: string; description: string }) {
-  return (
-    <a
-      aria-label={`Open ${title.toLowerCase()}`}
-      className="group flex min-h-24 flex-col justify-between rounded-xl border bg-card p-4 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      href={routeHref(href)}
-    >
-      <span className="font-medium group-hover:text-accent-foreground">{title}</span>
-      <span className="mt-2 text-sm text-muted-foreground">{description}</span>
-    </a>
-  );
 }
 
 export default function DashboardPage() {
@@ -86,9 +82,7 @@ export default function DashboardPage() {
         setEvents([]);
         setError(appErrorMessage(loadError, "Workspace data is unavailable."));
       } finally {
-        if (active) {
-          setLoading(false);
-        }
+        if (active) setLoading(false);
       }
     }
 
@@ -98,110 +92,159 @@ export default function DashboardPage() {
 
   if (loading) {
     return (
-      <section className="mx-auto w-full max-w-6xl p-5 lg:p-8" aria-live="polite" aria-busy="true">
-        Loading workspace overview…
-      </section>
+      <main className="mx-auto w-full max-w-7xl p-4 lg:p-6" aria-live="polite" aria-busy="true">
+        <p role="status" className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">
+          Loading workspace overview…
+        </p>
+      </main>
     );
   }
 
   if (error) {
     return (
-      <section className="mx-auto w-full max-w-6xl p-5 lg:p-8" aria-busy={loading}>
-        <Alert variant="destructive">
+      <main className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6" aria-busy={loading}>
+        <header>
+          <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">Workspace</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Workspace overview</h1>
+        </header>
+        <Alert variant="destructive" className="rounded-lg">
           <AlertTitle>Workspace data could not be loaded</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
             <span>{error}</span>
-            <Button variant="outline" onClick={() => setReloadKey((value) => value + 1)} disabled={loading}>
-              Retry
-            </Button>
+            <div className="flex items-center gap-2">
+              <a className="text-sm font-medium underline underline-offset-4" href={routeHref("/diagnostics")}>
+                Open diagnostics
+              </a>
+              <Button variant="outline" onClick={() => setReloadKey((value) => value + 1)} disabled={loading}>
+                Retry
+              </Button>
+            </div>
           </AlertDescription>
         </Alert>
-      </section>
+      </main>
     );
   }
 
   if (!workspace) {
     return (
-      <section className="mx-auto w-full max-w-6xl p-5 lg:p-8">
-        <Empty className="min-h-[50vh] rounded-2xl border bg-card px-6 py-12">
+      <main className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6">
+        <header>
+          <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">Workspace</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Workspace overview</h1>
+        </header>
+        <Empty className="min-h-[42vh] rounded-xl border bg-card px-6 py-10">
           <EmptyHeader>
+            <span className="mx-auto grid size-11 place-items-center rounded-xl bg-accent text-accent-foreground">
+              <Database aria-hidden="true" className="size-5" />
+            </span>
             <EmptyTitle>Choose a workspace</EmptyTitle>
             <EmptyDescription>Select a workspace to see its local overview.</EmptyDescription>
           </EmptyHeader>
-          <a className="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={routeHref("/settings")}>
+          <a
+            className="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            href={routeHref("/settings")}
+          >
             Open workspace settings
           </a>
         </Empty>
-      </section>
+      </main>
     );
   }
 
   return (
-    <section className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-5 lg:p-8" aria-busy={loading}>
-      <header className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border bg-gradient-to-br from-accent/80 via-card to-card p-6 lg:p-8">
-        <div className="max-w-2xl">
-          <Badge variant="outline" className="mb-4">Local workspace</Badge>
-          <h1 className="text-3xl font-semibold tracking-tight">Workspace overview</h1>
-          <p className="mt-2 text-lg text-muted-foreground">{workspace.name}</p>
-          <p className="mt-4 text-sm leading-6 text-muted-foreground">
-            A clear view of the workspace data stored on this device and the places to continue.
+    <main className="mx-auto flex w-full max-w-7xl flex-col gap-5 p-4 lg:gap-6 lg:p-6" aria-busy={loading}>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">Workspace</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Workspace overview</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            <span>{workspace.name}</span> <span aria-hidden="true">·</span> Stored on this device
           </p>
         </div>
-        <a className="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={routeHref("/profiles")}>
-          Manage profiles
-        </a>
+        <Badge variant="outline" className="h-7 gap-1.5 rounded-full px-2.5 text-xs font-medium">
+          <Database aria-hidden="true" className="size-3.5" /> Local workspace
+        </Badge>
       </header>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(16rem,0.8fr)_minmax(0,1.7fr)]">
-        <section
-          className="flex flex-col justify-between gap-6 rounded-2xl border bg-card p-5"
-          aria-labelledby="dashboard-profiles-title"
+      <nav aria-label="Workspace shortcuts" className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
+        <a
+          className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          href={routeHref("/profiles")}
         >
-          <div>
-            <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Workspace setup</p>
-            <h2 id="dashboard-profiles-title" className="mt-3 text-lg font-semibold">Active browser profiles</h2>
-            <p className="mt-5 text-5xl font-semibold tracking-tight">{activeProfileCount}</p>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {activeProfileCount === 1 ? "profile in this workspace" : "profiles in this workspace"}
-            </p>
+          <UsersRound aria-hidden="true" className="size-4" /> Open accounts
+        </a>
+        <a className="inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={routeHref("/automation")}>
+          <Workflow aria-hidden="true" className="size-4" /> Automation
+        </a>
+        <a className="inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={routeHref("/jobs")}>
+          <ListTodo aria-hidden="true" className="size-4" /> Job queue
+        </a>
+        <a className="inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={routeHref("/approvals")}>
+          <CircleCheck aria-hidden="true" className="size-4" /> Approvals
+        </a>
+      </nav>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(17rem,0.75fr)_minmax(0,1.65fr)]">
+        <section className="rounded-xl border bg-card" aria-labelledby="dashboard-profiles-title">
+          <div className="flex items-start justify-between gap-3 border-b px-4 py-3.5">
+            <div>
+              <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">Workspace setup</p>
+              <h2 id="dashboard-profiles-title" className="mt-1 text-sm font-semibold">Active browser profiles</h2>
+            </div>
+            <UsersRound aria-hidden="true" className="mt-0.5 size-4 text-muted-foreground" />
           </div>
-          <div>
+          <div className="px-4 py-5">
+            <p className="text-4xl font-semibold tracking-tight tabular-nums">{activeProfileCount}</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {activeProfileCount === 1 ? "active profile" : "active profiles"} in this workspace
+            </p>
             {activeProfileCount === 0 && (
-              <p className="mb-3 text-sm text-muted-foreground">No active profiles yet. Add one when you are ready.</p>
+              <p className="mt-4 rounded-md bg-muted/50 px-3 py-2 text-xs leading-5 text-muted-foreground">
+                No active profiles yet. Open Accounts to create a local profile.
+              </p>
             )}
-            <a className="text-sm font-medium text-primary underline-offset-4 hover:underline" href={routeHref("/profiles")}>
-              Manage profiles
+          </div>
+          <div className="border-t px-4 py-3">
+            <a className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline" href={routeHref("/profiles")}>
+              Manage accounts <ArrowRight aria-hidden="true" className="size-3.5" />
             </a>
           </div>
         </section>
 
-        <section className="rounded-2xl border bg-card p-5" aria-labelledby="dashboard-activity-title">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Local operations</p>
-              <h2 id="dashboard-activity-title" className="mt-2 text-lg font-semibold">Recent activity</h2>
+        <section className="overflow-hidden rounded-xl border bg-card" aria-labelledby="dashboard-activity-title">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <Activity aria-hidden="true" className="size-4 text-muted-foreground" />
+              <h2 id="dashboard-activity-title" className="text-sm font-semibold">Recent activity</h2>
             </div>
-            <a className="text-sm font-medium text-primary underline-offset-4 hover:underline" href={routeHref("/activity")}>
-              Open activity
+            <a className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline" href={routeHref("/activity")}>
+              View all <ArrowRight aria-hidden="true" className="size-3.5" />
             </a>
           </div>
 
           {events.length === 0 ? (
-            <div className="mt-5 rounded-xl border border-dashed p-5">
-              <p className="font-medium">No activity recorded yet.</p>
-              <p className="mt-1 text-sm text-muted-foreground">Persisted local job events will appear here.</p>
+            <div className="flex min-h-36 flex-col justify-center px-4 py-6">
+              <p className="text-sm font-medium">No activity recorded yet.</p>
+              <p className="mt-1 text-xs text-muted-foreground">Persisted local job events will appear here.</p>
             </div>
           ) : (
-            <ul className="mt-4 divide-y">
+            <ul className="divide-y px-4">
               {events.map((event) => (
-                <li key={event.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1">
-                  <div className="min-w-0">
-                    <p className="font-medium">{readable(event.eventType)}</p>
-                    <p className="mt-1 truncate text-sm text-muted-foreground">{event.profileName}</p>
+                <li key={event.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
+                      <Activity aria-hidden="true" className="size-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{readable(event.eventType)}</p>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">{event.profileName}</p>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <Badge variant="outline">{readable(event.toState)}</Badge>
-                    <time className="text-xs text-muted-foreground" dateTime={event.occurredAt}>
+                  <div className="ml-11 flex items-center gap-3 sm:ml-0">
+                    <Badge variant={event.toState === "failed" ? "destructive" : "outline"} className="h-5 rounded-full px-2 text-[10px]">
+                      {readable(event.toState)}
+                    </Badge>
+                    <time className="text-xs tabular-nums text-muted-foreground" dateTime={event.occurredAt}>
                       {formattedDate(event.occurredAt)}
                     </time>
                   </div>
@@ -212,18 +255,6 @@ export default function DashboardPage() {
         </section>
       </div>
 
-      <section aria-labelledby="dashboard-next-steps-title">
-        <div className="mb-3">
-          <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Continue</p>
-          <h2 id="dashboard-next-steps-title" className="mt-1 text-lg font-semibold">Open a workspace area</h2>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <QuickLink href="/profiles" title="Profiles" description="Review local browser profiles and accounts." />
-          <QuickLink href="/automation" title="Automation" description="Browse the available local workflows." />
-          <QuickLink href="/jobs" title="Job queue" description="Review queued and completed local work." />
-          <QuickLink href="/integrations" title="Integrations" description="View AI provider setup and saved status." />
-        </div>
-      </section>
-    </section>
+    </main>
   );
 }

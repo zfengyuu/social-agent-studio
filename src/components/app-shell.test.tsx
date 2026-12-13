@@ -36,7 +36,25 @@ describe("global route search", () => {
     renderAppShell();
 
     expect(screen.queryByText("Desktop workspace")).not.toBeInTheDocument();
-    expect(screen.getByText("Local workspace")).toBeInTheDocument();
+    expect(screen.getByText("Local-first studio")).toBeInTheDocument();
+    expect(screen.getByText("Workspace database stored on this device")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
+  });
+
+  it("groups secondary routes behind accessible collapsible sections", () => {
+    renderAppShell();
+
+    expect(screen.getByRole("button", { name: "System" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByRole("link", { name: "Accounts" })).not.toBeInTheDocument();
+
+    const manageSection = screen.getByRole("button", { name: "Manage" });
+    expect(manageSection).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(manageSection);
+    expect(screen.getByRole("link", { name: "Accounts" })).toHaveAttribute("href", "#/profiles");
+    expect(screen.getByRole("link", { name: "Automation" })).toHaveAttribute("href", "#/automation");
+
+    fireEvent.click(manageSection);
+    expect(screen.queryByRole("link", { name: "Accounts" })).not.toBeInTheDocument();
   });
 
   it("opens with Ctrl/Cmd+K or the header button and closes with Escape", () => {
