@@ -170,7 +170,7 @@ describe("ExtensionsPage", () => {
         extensionIds: [extension.id],
       });
     });
-    expect(await screen.findByText("Assigned to Market profile"))
+    expect(await screen.findByText("Assigned to Market profile."))
       .toBeInTheDocument();
   });
 

@@ -56,3 +56,5 @@ F03-01 migration 20 adds the workspace-independent curated `ai_models(model_id,p
 
 ## Migration rules
 Physical DDL is not frozen until the responsible feature is implemented. Add constraints and indexes with each migration; test clean database and previous version, never reset user data to fix an error. FTS indexes scoped and updated transactionally. All monetary amounts integer minor units with currency code and explicit provider-unit conversion. Unavailable numeric metrics NULL, not 0. Store only authorized minimal personal data and support retention/deletion. Never store passwords, raw cookies or 2FA seeds in app tables.
+
+F04-14 adds no tables or migrations. Its selected-workspace overview uses the existing `workspaces`, `profiles`, and F02-07 redacted activity-log read surfaces; it stores no aggregate or dashboard state.

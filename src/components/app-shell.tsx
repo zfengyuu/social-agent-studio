@@ -27,7 +27,6 @@ import {
 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { GlobalSearchPalette } from "@/components/global-search-palette";
-import { Badge } from "@/components/ui/badge";
 import {
   Sidebar,
   SidebarContent,
@@ -102,9 +101,6 @@ export function AppShell({
               <p className="text-xs text-muted-foreground">Local workspace</p>
             </div>
           </div>
-          <Badge variant="outline" className="w-fit group-data-[collapsible=icon]:hidden">
-            Desktop workspace
-          </Badge>
         </SidebarHeader>
 
         <SidebarContent className="px-2">

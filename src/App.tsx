@@ -19,6 +19,7 @@ import ActionApprovalsPage from "@/features/approvals/ActionApprovalsPage";
 import ActivityPage from "@/features/activity/ActivityPage";
 import WorkflowRecorderPage from "@/features/automation/WorkflowRecorderPage";
 import IntegrationsPage from "@/features/integrations/IntegrationsPage";
+import DashboardPage from "@/features/dashboard/DashboardPage";
 import {
   resolveRoute,
   routePathFromLocation,
@@ -69,6 +70,10 @@ function RouteContent({ route, path }: { route: RouteDefinition | undefined; pat
 
   if (route.implemented && route.path === "/design-system") {
     return <DesignSystemPreview />;
+  }
+
+  if (route.path === "/") {
+    return <DashboardPage />;
   }
 
   if (route.path === "/settings") {
