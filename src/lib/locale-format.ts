@@ -14,8 +14,15 @@ export function formatDate(
 ): string {
   const date = parsedDate(value);
   if (!date) return "—";
+  const hasDateComponents = [
+    options.day,
+    options.era,
+    options.month,
+    options.weekday,
+    options.year,
+  ].some((component) => component !== undefined);
   return new Intl.DateTimeFormat(localeForIntl(locale), {
-    dateStyle: "medium",
+    ...(hasDateComponents ? {} : { dateStyle: "medium" as const }),
     ...options,
   }).format(date);
 }

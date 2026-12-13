@@ -20,6 +20,16 @@ describe("locale-aware app formatting", () => {
     expect(formatDateTime("invalid", "en")).toBe("—");
   });
 
+  it("supports localized month and year labels for calendar views", () => {
+    const month = new Date("2026-12-01T12:00:00.000Z");
+    expect(formatDate(month, "vi", { month: "long", year: "numeric", timeZone: "UTC" })).toBe(
+      new Intl.DateTimeFormat("vi-VN", { month: "long", year: "numeric", timeZone: "UTC" }).format(month),
+    );
+    expect(formatDate(month, "en", { month: "long", year: "numeric", timeZone: "UTC" })).toBe(
+      new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(month),
+    );
+  });
+
   it("formats numbers and currency in the selected locale", () => {
     expect(formatNumber(1234.5, "vi")).toBe("1.234,5");
     expect(formatNumber(1234.5, "en")).toBe("1,234.5");

@@ -226,10 +226,10 @@ export function formatDateTime(value: string, locale: UiLocale, timeZone?: strin
 
 **Interfaces:** Preview screens use namespaces `social`, `intelligence`, `growth`, and `common`; route `previewOnly`, safety disclosure, disabled action controls, and feature status remain unchanged.
 
-- [ ] **Step 1: Add preview assertions for each of the ten routes.** For `/inbox`, `/content`, `/posts`, `/analysis`, `/agent`, `/office`, `/brain`, `/products`, `/skills`, and `/ads`, render with `vi` and `en` and assert the page heading, persistent preview disclosure, representative empty state, and disabled external-action labels.
-- [ ] **Step 2: Translate all static preview copy.** Localize labels, metrics-unavailable copy, dialogs, form controls, aria text, design-system primitive labels, and preview disclosures. Keep temporary user input unchanged; do not add fake sample metrics or enable any preview-only social/ads actions.
-- [ ] **Step 3: Verify previews.** Run `npm test -- --reporter=dot src/features/preview src/components/design-system-preview.test.tsx`, then `npm run typecheck`.
-- [ ] **Step 4: Commit the preview screens.** Commit changes as `feat(i18n): localize preview tabs in Vietnamese and English`.
+- [x] **Step 1: Add preview assertions for each of the ten routes.** For `/inbox`, `/content`, `/posts`, `/analysis`, `/agent`, `/office`, `/brain`, `/products`, `/skills`, and `/ads`, render with `vi` and `en` and assert the page heading, persistent preview disclosure, representative empty state, and disabled external-action labels.
+- [x] **Step 2: Translate all static preview copy.** Localize labels, metrics-unavailable copy, dialogs, form controls, aria text, design-system primitive labels, and preview disclosures. Keep temporary user input unchanged; do not add fake sample metrics or enable any preview-only social/ads actions.
+- [x] **Step 3: Verify previews.** Run `npm test -- --reporter=dot src/features/preview src/components/design-system-preview.test.tsx`, then `npm run typecheck`.
+- [x] **Step 4: Commit the preview screens.** Commit changes as `feat(i18n): localize preview tabs in Vietnamese and English`.
 
 ## Task 8: Complete F00-10 acceptance and update project status
 

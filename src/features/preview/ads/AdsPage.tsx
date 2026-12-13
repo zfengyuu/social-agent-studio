@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ArrowUpRight,
   BarChart3,
@@ -19,9 +20,17 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { uiLocaleFromLanguage } from "@/i18n/locale";
+import { formatCurrency, formatNumber } from "@/lib/locale-format";
 import { PreviewNotice } from "@/features/preview/PreviewNotice";
 
-const objectives = ["Awareness", "Traffic", "Engagement", "Leads", "Sales"];
+const objectives = [
+  ["Awareness", "ads.objectives.awareness"],
+  ["Traffic", "ads.objectives.traffic"],
+  ["Engagement", "ads.objectives.engagement"],
+  ["Leads", "ads.objectives.leads"],
+  ["Sales", "ads.objectives.sales"],
+] as const;
 const currencies = ["USD", "VND", "EUR"];
 
 function FieldLabel({ children, htmlFor }: { children: ReactNode; htmlFor: string }) {
@@ -60,6 +69,8 @@ function SectionHeading({
 }
 
 export default function AdsPreviewPage() {
+  const { t, i18n } = useTranslation("growth");
+  const locale = uiLocaleFromLanguage(i18n.resolvedLanguage ?? i18n.language);
   const [campaignName, setCampaignName] = useState("");
   const [objective, setObjective] = useState("");
   const [accountName, setAccountName] = useState("");
@@ -72,28 +83,19 @@ export default function AdsPreviewPage() {
   const [headline, setHeadline] = useState("");
   const [destination, setDestination] = useState("");
 
-  const missingFields = useMemo(() => [
-    !campaignName.trim() && "Campaign name",
-    !objective && "Objective",
-    !accountName.trim() && "Ad account",
-    !audience.trim() && "Audience",
-    !dailyBudget && "Daily budget",
-    !startDate && "Start date",
-    !primaryText.trim() && "Primary text",
-    !headline.trim() && "Headline",
-  ].filter(Boolean) as string[], [
-    accountName,
-    audience,
-    campaignName,
-    dailyBudget,
-    headline,
-    objective,
-    primaryText,
-    startDate,
-  ]);
+  const missingFields = [
+    !campaignName.trim() && t("ads.fields.campaignName"),
+    !objective && t("ads.fields.objective"),
+    !accountName.trim() && t("ads.fields.adAccount"),
+    !audience.trim() && t("ads.fields.audience"),
+    !dailyBudget && t("ads.fields.dailyBudget"),
+    !startDate && t("ads.fields.startDate"),
+    !primaryText.trim() && t("ads.fields.primaryText"),
+    !headline.trim() && t("ads.fields.headline"),
+  ].filter(Boolean) as string[];
 
   const formattedBudget = dailyBudget
-    ? new Intl.NumberFormat(undefined, { style: "currency", currency }).format(Number(dailyBudget))
+    ? formatCurrency(Number(dailyBudget), locale, currency)
     : null;
 
   return (
@@ -101,28 +103,28 @@ export default function AdsPreviewPage() {
       <header className="flex flex-col justify-between gap-4 border-b border-border pb-4 xl:flex-row xl:items-end">
         <div className="space-y-1.5">
           <div>
-            <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">Growth / Advertising</p>
-            <h1 className="mt-1.5 text-2xl font-semibold tracking-tight">Ads studio</h1>
+            <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">{t("ads.eyebrow")}</p>
+            <h1 className="mt-1.5 text-2xl font-semibold tracking-tight">{t("ads.title")}</h1>
             <p className="mt-1.5 max-w-2xl text-sm leading-5 text-muted-foreground">
-              Shape a campaign and review the creative layout. Changes stay in this screen and are not saved or sent to an ad platform.
+              {t("ads.description")}
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" disabled title="Local draft persistence is not implemented">
-            Save draft
+          <Button variant="outline" disabled title={t("ads.disabled.saveDraft")}>
+            {t("ads.saveDraft")}
           </Button>
-          <Button disabled title="Campaign activation is unavailable in preview mode">
+          <Button disabled title={t("ads.disabled.activateCampaign")}>
             <Megaphone aria-hidden="true" />
-            Activate campaign
+            {t("ads.activateCampaign")}
           </Button>
         </div>
       </header>
 
       <PreviewNotice
-        label="Ads studio"
+        label={t("ads.title")}
         featureIds={["F05-09", "F05-10", "F05-11"]}
-        detail="Campaign values stay in this screen session. Account connection, draft persistence, reporting, and activation are not available."
+        detail={t("ads.previewDisclosure")}
       />
 
       <section className="overflow-hidden rounded-xl border border-border bg-card" aria-labelledby="ads-reporting-heading">
@@ -133,30 +135,30 @@ export default function AdsPreviewPage() {
             </span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 id="ads-reporting-heading" className="text-lg font-semibold tracking-tight">Meta Ads reporting & paused resources</h2>
-                <Badge variant="outline">Not connected</Badge>
+                <h2 id="ads-reporting-heading" className="text-lg font-semibold tracking-tight">{t("ads.reporting.title")}</h2>
+                <Badge variant="outline">{t("ads.notConnected")}</Badge>
               </div>
               <p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">
-                Reporting data and paused campaign resources are unavailable until a permitted ad account is connected and verified.
+                {t("ads.reporting.description")}
               </p>
             </div>
           </div>
-          <Button variant="outline" disabled title="Meta Ads account connection is not implemented">
-            Connect ad account
+          <Button variant="outline" disabled title={t("ads.disabled.connectAccount")}>
+            {t("ads.reporting.connectAccount")}
           </Button>
         </div>
         <div className="grid divide-y divide-border lg:grid-cols-[0.8fr_1.2fr] lg:divide-x lg:divide-y-0">
           <section className="p-4 sm:p-5" aria-labelledby="reporting-state-heading">
             <div className="flex items-center gap-2">
               <BarChart3 className="size-4 text-muted-foreground" aria-hidden="true" />
-              <h3 id="reporting-state-heading" className="text-sm font-semibold">Reporting</h3>
+              <h3 id="reporting-state-heading" className="text-sm font-semibold">{t("ads.reporting.section")}</h3>
             </div>
             <div className="mt-4 rounded-lg border border-dashed border-border bg-muted p-4">
-              <p className="text-sm font-medium">No metrics loaded</p>
+              <p className="text-sm font-medium">{t("ads.reporting.noMetrics")}</p>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                Spend, delivery, and results are unavailable. No zero values or sample metrics are being shown.
+                {t("ads.reporting.noMetricsDescription")}
               </p>
-              <Badge className="mt-3" variant="secondary">Unavailable · account not connected</Badge>
+              <Badge className="mt-3" variant="secondary">{t("ads.reporting.unavailableBadge")}</Badge>
             </div>
           </section>
 
@@ -164,14 +166,14 @@ export default function AdsPreviewPage() {
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div className="flex items-center gap-2">
                 <Layers3 className="size-4 text-muted-foreground" aria-hidden="true" />
-                <h3 id="paused-resources-heading" className="text-sm font-semibold">Paused resources</h3>
+                <h3 id="paused-resources-heading" className="text-sm font-semibold">{t("ads.pausedResources.title")}</h3>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" disabled title="There is no connected account to query">
-                  Refresh list
+                <Button variant="outline" size="sm" disabled title={t("ads.disabled.refreshResources")}>
+                  {t("ads.pausedResources.refresh")}
                 </Button>
-                <Button size="sm" disabled title="Creating a paused resource requires an authorized account">
-                  Create paused resource
+                <Button size="sm" disabled title={t("ads.disabled.createPausedResource")}>
+                  {t("ads.pausedResources.create")}
                 </Button>
               </div>
             </div>
@@ -179,9 +181,9 @@ export default function AdsPreviewPage() {
               <span className="flex size-9 items-center justify-center rounded-lg bg-background text-muted-foreground">
                 <Layers3 className="size-4" aria-hidden="true" />
               </span>
-              <p className="mt-2 text-sm font-medium">Paused resource list unavailable</p>
+              <p className="mt-2 text-sm font-medium">{t("ads.pausedResources.unavailableTitle")}</p>
               <p className="mt-1 max-w-xl text-xs leading-5 text-muted-foreground">
-                The account is disconnected, so resources could not be queried. This is not a confirmed empty list; no resources have been created or changed.
+                {t("ads.pausedResources.unavailableDescription")}
               </p>
             </div>
           </section>
@@ -194,21 +196,21 @@ export default function AdsPreviewPage() {
             <SectionHeading
               number="01"
               icon={Megaphone}
-              title="Campaign setup"
-              description="Set the planning context. Account and campaign data are not connected."
+              title={t("ads.campaignSetup.title")}
+              description={t("ads.campaignSetup.description")}
             />
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
-                <FieldLabel htmlFor="campaign-name">Campaign name</FieldLabel>
+                <FieldLabel htmlFor="campaign-name">{t("ads.fields.campaignName")}</FieldLabel>
                 <Input
                   id="campaign-name"
-                  placeholder="For example, Summer collection launch"
+                  placeholder={t("ads.placeholders.campaignName")}
                   value={campaignName}
                   onChange={(event) => setCampaignName(event.target.value)}
                 />
               </div>
               <div className="space-y-2">
-                <FieldLabel htmlFor="campaign-objective">Objective</FieldLabel>
+                <FieldLabel htmlFor="campaign-objective">{t("ads.fields.objective")}</FieldLabel>
                 <div className="relative">
                   <select
                     id="campaign-objective"
@@ -216,18 +218,18 @@ export default function AdsPreviewPage() {
                     value={objective}
                     onChange={(event) => setObjective(event.target.value)}
                   >
-                    <option value="">Choose an objective</option>
-                    {objectives.map((item) => <option key={item} value={item}>{item}</option>)}
+                    <option value="">{t("ads.placeholders.objective")}</option>
+                    {objectives.map(([value, key]) => <option key={value} value={value}>{t(key)}</option>)}
                   </select>
                   <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                 </div>
-                <p className="text-xs text-muted-foreground">Planning labels only; no platform objective is created.</p>
+                <p className="text-xs text-muted-foreground">{t("ads.objectiveDisclosure")}</p>
               </div>
               <div className="space-y-2">
-                <FieldLabel htmlFor="ad-account">Ad account</FieldLabel>
+                <FieldLabel htmlFor="ad-account">{t("ads.fields.adAccount")}</FieldLabel>
                 <Input
                   id="ad-account"
-                  placeholder="Choose an account after connection"
+                  placeholder={t("ads.placeholders.adAccount")}
                   value={accountName}
                   onChange={(event) => setAccountName(event.target.value)}
                 />
@@ -239,21 +241,21 @@ export default function AdsPreviewPage() {
             <SectionHeading
               number="02"
               icon={CircleDollarSign}
-              title="Audience & budget"
-              description="Draft the intended audience and spend boundaries for review."
+              title={t("ads.audienceBudget.title")}
+              description={t("ads.audienceBudget.description")}
             />
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
-                <FieldLabel htmlFor="campaign-audience">Audience</FieldLabel>
+                <FieldLabel htmlFor="campaign-audience">{t("ads.fields.audience")}</FieldLabel>
                 <Input
                   id="campaign-audience"
-                  placeholder="Describe who this campaign is for"
+                  placeholder={t("ads.placeholders.audience")}
                   value={audience}
                   onChange={(event) => setAudience(event.target.value)}
                 />
               </div>
               <div className="space-y-2">
-                <FieldLabel htmlFor="daily-budget">Daily budget</FieldLabel>
+                <FieldLabel htmlFor="daily-budget">{t("ads.fields.dailyBudget")}</FieldLabel>
                 <Input
                   id="daily-budget"
                   type="number"
@@ -265,7 +267,7 @@ export default function AdsPreviewPage() {
                 />
               </div>
               <div className="space-y-2">
-                <FieldLabel htmlFor="budget-currency">Currency</FieldLabel>
+                <FieldLabel htmlFor="budget-currency">{t("ads.fields.currency")}</FieldLabel>
                 <div className="relative">
                   <select
                     id="budget-currency"
@@ -279,18 +281,18 @@ export default function AdsPreviewPage() {
                 </div>
               </div>
               <div className="space-y-2">
-                <FieldLabel htmlFor="campaign-start">Start date</FieldLabel>
+                <FieldLabel htmlFor="campaign-start">{t("ads.fields.startDate")}</FieldLabel>
                 <Input id="campaign-start" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} />
               </div>
               <div className="space-y-2">
-                <FieldLabel htmlFor="campaign-end">End date <span className="font-normal text-muted-foreground">(optional)</span></FieldLabel>
+                <FieldLabel htmlFor="campaign-end">{t("ads.fields.endDate")} <span className="font-normal text-muted-foreground">{t("ads.optional")}</span></FieldLabel>
                 <Input id="campaign-end" type="date" min={startDate || undefined} value={endDate} onChange={(event) => setEndDate(event.target.value)} />
               </div>
             </div>
             <div className="mt-5 flex items-start gap-3 rounded-lg border border-border bg-muted p-3.5">
               <CircleAlert className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <p className="text-xs leading-5 text-muted-foreground">
-                Budget values are a local planning preview only. No payment method, spending limit, or campaign is connected.
+                {t("ads.budgetDisclosure")}
               </p>
             </div>
           </section>
@@ -299,28 +301,28 @@ export default function AdsPreviewPage() {
             <SectionHeading
               number="03"
               icon={ImagePlus}
-              title="Creative"
-              description="Enter copy and a destination to see how a single-image ad could be arranged."
+              title={t("ads.creative.title")}
+              description={t("ads.creative.description")}
             />
             <div className="mt-4 space-y-4">
               <div className="space-y-2">
-                <FieldLabel htmlFor="primary-text">Primary text</FieldLabel>
+                <FieldLabel htmlFor="primary-text">{t("ads.fields.primaryText")}</FieldLabel>
                 <textarea
                   id="primary-text"
                   className="min-h-24 w-full resize-y rounded-lg border border-input bg-transparent px-3 py-2 text-sm outline-none transition placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                  placeholder="Write the main message for your ad…"
+                  placeholder={t("ads.placeholders.primaryText")}
                   value={primaryText}
                   onChange={(event) => setPrimaryText(event.target.value)}
                 />
-                <p className="text-right text-xs text-muted-foreground">{primaryText.length} characters · local only</p>
+                <p className="text-right text-xs text-muted-foreground">{t("ads.characterCount", { count: primaryText.length, formattedCount: formatNumber(primaryText.length, locale) })}</p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <FieldLabel htmlFor="creative-headline">Headline</FieldLabel>
-                  <Input id="creative-headline" placeholder="A short, clear headline" value={headline} onChange={(event) => setHeadline(event.target.value)} />
+                  <FieldLabel htmlFor="creative-headline">{t("ads.fields.headline")}</FieldLabel>
+                  <Input id="creative-headline" placeholder={t("ads.placeholders.headline")} value={headline} onChange={(event) => setHeadline(event.target.value)} />
                 </div>
                 <div className="space-y-2">
-                  <FieldLabel htmlFor="creative-destination">Destination URL</FieldLabel>
+                  <FieldLabel htmlFor="creative-destination">{t("ads.fields.destinationUrl")}</FieldLabel>
                   <Input id="creative-destination" type="url" placeholder="https://example.com" value={destination} onChange={(event) => setDestination(event.target.value)} />
                 </div>
               </div>
@@ -328,29 +330,29 @@ export default function AdsPreviewPage() {
                 <span className="flex size-10 items-center justify-center rounded-lg bg-background text-muted-foreground">
                   <ImagePlus className="size-5" aria-hidden="true" />
                 </span>
-                <p className="mt-3 text-sm font-medium">Creative asset slot</p>
+                <p className="mt-3 text-sm font-medium">{t("ads.creative.assetSlot")}</p>
                 <p className="mt-1 max-w-sm text-xs leading-5 text-muted-foreground">
-                  Image upload and media validation are not connected. This preview uses no uploaded or stored media.
+                  {t("ads.creative.assetDisclosure")}
                 </p>
-                <Button className="mt-4" variant="outline" size="sm" disabled title="Media upload is not implemented">
-                  Add image
+                <Button className="mt-4" variant="outline" size="sm" disabled title={t("ads.disabled.addImage")}>
+                  {t("ads.creative.addImage")}
                 </Button>
               </div>
             </div>
           </section>
         </div>
 
-        <aside className="space-y-4 2xl:sticky 2xl:top-4 2xl:self-start" aria-label="Campaign review">
+        <aside className="space-y-4 2xl:sticky 2xl:top-4 2xl:self-start" aria-label={t("ads.review.ariaLabel")}>
           <section className="overflow-hidden rounded-xl border border-border bg-card" aria-labelledby="preview-heading">
             <div className="flex items-start justify-between gap-4 border-b border-border p-4">
               <div>
                 <div className="flex items-center gap-2">
                   <Eye className="size-4 text-muted-foreground" aria-hidden="true" />
-                  <h2 id="preview-heading" className="font-semibold tracking-tight">Creative preview</h2>
+                  <h2 id="preview-heading" className="font-semibold tracking-tight">{t("ads.review.creativePreview")}</h2>
                 </div>
-                <p className="mt-1 text-sm text-muted-foreground">Updates as you type. Nothing is published.</p>
+                <p className="mt-1 text-sm text-muted-foreground">{t("ads.review.previewUpdates")}</p>
               </div>
-              <Badge variant="outline" className="shrink-0">Local preview</Badge>
+              <Badge variant="outline" className="shrink-0">{t("ads.localPreview")}</Badge>
             </div>
             <div className="bg-muted p-3 sm:p-4">
               <div className="mx-auto max-w-[440px] overflow-hidden rounded-lg border border-border bg-background">
@@ -359,36 +361,36 @@ export default function AdsPreviewPage() {
                     <Megaphone className="size-5" aria-hidden="true" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{accountName.trim() || "Your ad account"}</p>
-                    <p className="flex items-center gap-1 text-xs text-muted-foreground">Sponsored <span aria-hidden="true">·</span> Preview</p>
+                    <p className="truncate text-sm font-semibold">{accountName.trim() || t("ads.preview.adAccountFallback")}</p>
+                    <p className="flex items-center gap-1 text-xs text-muted-foreground">{t("ads.preview.sponsored")} <span aria-hidden="true">·</span> {t("ads.localPreview")}</p>
                   </div>
-                  <MonitorSmartphone className="size-4 text-muted-foreground" aria-label="Mobile feed format" />
+                  <MonitorSmartphone className="size-4 text-muted-foreground" aria-label={t("ads.preview.mobileFeedFormat")} />
                 </div>
                 <div className="px-4 pb-3">
                   <p className="min-h-10 whitespace-pre-wrap break-words text-sm leading-5">
-                    {primaryText.trim() || <span className="text-muted-foreground">Your primary text will appear here.</span>}
+                    {primaryText.trim() || <span className="text-muted-foreground">{t("ads.preview.primaryTextPlaceholder")}</span>}
                   </p>
                 </div>
                 <div className="flex aspect-[1.25/1] flex-col items-center justify-center border-y border-border bg-muted px-8 text-center">
                   <div className="flex size-12 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground">
                     <ImagePlus className="size-5" aria-hidden="true" />
                   </div>
-                  <p className="mt-3 text-sm font-medium">Image preview area</p>
-                  <p className="mt-1 text-xs text-muted-foreground">No asset selected</p>
+                  <p className="mt-3 text-sm font-medium">{t("ads.preview.imageArea")}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{t("ads.preview.noAsset")}</p>
                 </div>
                 <div className="flex items-center gap-3 bg-muted p-4">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs uppercase tracking-wide text-muted-foreground">{destination.trim() || "your-website.com"}</p>
-                    <p className="mt-1 truncate text-sm font-semibold">{headline.trim() || "Your headline"}</p>
+                    <p className="truncate text-xs uppercase tracking-wide text-muted-foreground">{destination.trim() || t("ads.preview.destinationFallback")}</p>
+                    <p className="mt-1 truncate text-sm font-semibold">{headline.trim() || t("ads.preview.headlineFallback")}</p>
                   </div>
-                  <Button variant="secondary" size="sm" disabled aria-label="Preview call to action">
-                    Learn more
+                  <Button variant="secondary" size="sm" disabled aria-label={t("ads.preview.callToAction")}>
+                    {t("ads.preview.learnMore")}
                     <ArrowUpRight aria-hidden="true" />
                   </Button>
                 </div>
               </div>
               <p className="mx-auto mt-3 max-w-[440px] text-center text-xs leading-5 text-muted-foreground">
-                Illustrative layout only. Final placement, policies, and rendering depend on the connected platform.
+                {t("ads.preview.illustrativeDisclosure")}
               </p>
             </div>
           </section>
@@ -396,25 +398,25 @@ export default function AdsPreviewPage() {
           <section className="rounded-xl border border-border bg-card p-4" aria-labelledby="review-heading">
             <div className="flex items-center gap-2">
               <ShieldCheck className="size-4 text-muted-foreground" aria-hidden="true" />
-              <h2 id="review-heading" className="font-semibold tracking-tight">Review before launch</h2>
+              <h2 id="review-heading" className="font-semibold tracking-tight">{t("ads.review.beforeLaunch")}</h2>
             </div>
-            <p className="mt-1 text-sm text-muted-foreground">A campaign cannot be activated from this preview.</p>
+            <p className="mt-1 text-sm text-muted-foreground">{t("ads.review.activationUnavailable")}</p>
             <div className="mt-4 space-y-3">
               <div className="flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2.5 text-sm">
-                <span className="flex items-center gap-2 text-muted-foreground"><CircleDollarSign className="size-4" aria-hidden="true" />Daily budget</span>
-                <span className="font-medium">{formattedBudget ?? "Not set"}</span>
+                <span className="flex items-center gap-2 text-muted-foreground"><CircleDollarSign className="size-4" aria-hidden="true" />{t("ads.fields.dailyBudget")}</span>
+                <span className="font-medium">{formattedBudget ?? t("ads.notSet")}</span>
               </div>
               <div className="flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2.5 text-sm">
-                <span className="flex items-center gap-2 text-muted-foreground"><CalendarDays className="size-4" aria-hidden="true" />Schedule</span>
-                <span className="font-medium">{startDate || "Not set"}{endDate ? ` – ${endDate}` : ""}</span>
+                <span className="flex items-center gap-2 text-muted-foreground"><CalendarDays className="size-4" aria-hidden="true" />{t("ads.fields.schedule")}</span>
+                <span className="font-medium">{startDate || t("ads.notSet")}{endDate ? ` – ${endDate}` : ""}</span>
               </div>
             </div>
             <div className="mt-4 rounded-lg border border-border p-3.5">
               <p className="flex items-center gap-2 text-sm font-medium">
                 <span className="flex size-5 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                  {missingFields.length === 0 ? <Check className="size-3" aria-hidden="true" /> : <span className="text-xs">{missingFields.length}</span>}
+                  {missingFields.length === 0 ? <Check className="size-3" aria-hidden="true" /> : <span className="text-xs">{formatNumber(missingFields.length, locale)}</span>}
                 </span>
-                {missingFields.length === 0 ? "Planning fields filled" : "Planning fields to complete"}
+                {missingFields.length === 0 ? t("ads.review.planningFieldsFilled") : t("ads.review.planningFieldsToComplete")}
               </p>
               {missingFields.length > 0 ? (
                 <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 pl-7 text-xs text-muted-foreground">
@@ -422,25 +424,25 @@ export default function AdsPreviewPage() {
                 </ul>
               ) : (
                 <p className="mt-2 pl-7 text-xs leading-5 text-muted-foreground">
-                  This only reflects fields on this screen. It is not an approval or platform validation.
+                  {t("ads.review.planningFieldsDisclosure")}
                 </p>
               )}
             </div>
-            <Button className="mt-4 w-full" disabled title="Activation requires the connected, reviewed spend and account guard">
+            <Button className="mt-4 w-full" disabled title={t("ads.disabled.activationGuard")}>
               <Megaphone aria-hidden="true" />
-              Activate campaign
+              {t("ads.activateCampaign")}
             </Button>
             <div className="mt-3 flex items-start gap-2 text-xs leading-5 text-muted-foreground">
               <Sparkles className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              F05-10 reporting and F05-11 spend approval are not available yet.
+              {t("ads.review.featureStatus")}
             </div>
           </section>
         </aside>
       </section>
 
       <footer className="flex flex-col gap-2 rounded-lg border border-border bg-muted px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-        <p>Preview values exist only in the current screen session and will reset when you leave this page.</p>
-        <p className="flex items-center gap-1.5"><ShieldCheck className="size-3.5" aria-hidden="true" /> No external request or spend is made.</p>
+        <p>{t("ads.footer.localSession")}</p>
+        <p className="flex items-center gap-1.5"><ShieldCheck className="size-3.5" aria-hidden="true" /> {t("ads.footer.noExternalRequest")}</p>
       </footer>
     </main>
   );

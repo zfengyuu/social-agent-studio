@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   PanelTop,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,13 +44,14 @@ import {
 import { toast } from "sonner";
 
 export function DesignSystemPreview() {
+  const { t } = useTranslation("common");
   return (
     <div className="mx-auto w-full max-w-6xl space-y-8 p-5 lg:space-y-10 lg:p-8">
-      <nav aria-label="Preview sections" className="flex flex-wrap gap-2">
+      <nav aria-label={t("designSystemPreview.sections")} className="flex flex-wrap gap-2">
         {[
-          ["foundations", "Foundations"],
-          ["components", "Components"],
-          ["states", "States"],
+          ["foundations", t("designSystemPreview.nav.foundations")],
+          ["components", t("designSystemPreview.nav.components")],
+          ["states", t("designSystemPreview.nav.states")],
         ].map(([id, label]) => (
           <a
             key={id}
@@ -67,7 +69,7 @@ export function DesignSystemPreview() {
       >
         <div className="flex items-center gap-2 text-sm font-medium text-primary">
           <PanelTop aria-hidden="true" className="size-4" />
-          Visual foundation
+          {t("designSystemPreview.visualFoundation")}
         </div>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="max-w-2xl space-y-2">
@@ -75,14 +77,13 @@ export function DesignSystemPreview() {
               id="page-title"
               className="text-3xl font-semibold tracking-tight sm:text-4xl"
             >
-              Design system foundation
+              {t("designSystemPreview.title")}
             </h1>
             <p className="text-sm leading-6 text-muted-foreground sm:text-base">
-              Reusable, keyboard-friendly building blocks for the local
-              workspace. This page previews interface components only.
+              {t("designSystemPreview.description")}
             </p>
           </div>
-          <Badge variant="secondary">No social actions</Badge>
+          <Badge variant="secondary">{t("designSystemPreview.noSocialActions")}</Badge>
         </div>
       </section>
 
@@ -98,21 +99,21 @@ export function DesignSystemPreview() {
                 id="components-title"
                 className="text-lg font-semibold tracking-tight"
               >
-                Buttons and status
+                {t("designSystemPreview.buttonsAndStatus")}
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Variants use semantic colors and visible keyboard focus.
+                {t("designSystemPreview.variantsDescription")}
               </p>
             </div>
-            <Badge variant="outline">Local preview</Badge>
+            <Badge variant="outline">{t("designSystemPreview.localPreview")}</Badge>
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Button>Primary</Button>
-            <Button variant="secondary">Secondary</Button>
-            <Button variant="outline">Outline</Button>
-            <Button variant="ghost">Quiet</Button>
-            <Button variant="destructive">Destructive</Button>
+            <Button>{t("designSystemPreview.button.primary")}</Button>
+            <Button variant="secondary">{t("designSystemPreview.button.secondary")}</Button>
+            <Button variant="outline">{t("designSystemPreview.button.outline")}</Button>
+            <Button variant="ghost">{t("designSystemPreview.button.quiet")}</Button>
+            <Button variant="destructive">{t("designSystemPreview.button.destructive")}</Button>
           </div>
 
           <div className="mt-6 grid gap-3 sm:grid-cols-2">
@@ -124,13 +125,13 @@ export function DesignSystemPreview() {
                     className="size-4 text-muted-foreground"
                   />
                   <span className="text-sm font-medium">
-                    Workspace shell
+                    {t("designSystemPreview.workspaceShell")}
                   </span>
                 </div>
-                <Badge>Preview</Badge>
+                <Badge>{t("designSystemPreview.preview")}</Badge>
               </div>
               <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                This status describes the local interface only.
+                {t("designSystemPreview.workspaceShellDescription")}
               </p>
             </div>
             <div className="rounded-lg border border-border bg-background p-4">
@@ -140,12 +141,12 @@ export function DesignSystemPreview() {
                     aria-hidden="true"
                     className="size-4 text-muted-foreground"
                   />
-                  <span className="text-sm font-medium">Integrations</span>
+                    <span className="text-sm font-medium">{t("designSystemPreview.integrations")}</span>
                 </div>
-                <Badge variant="secondary">Not connected</Badge>
+                <Badge variant="secondary">{t("designSystemPreview.notConnected")}</Badge>
               </div>
               <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                No account or provider data is loaded in this preview.
+                {t("designSystemPreview.integrationsDescription")}
               </p>
             </div>
           </div>
@@ -153,37 +154,34 @@ export function DesignSystemPreview() {
           <div className="mt-6 flex flex-wrap gap-2 border-t border-border pt-5">
             <Dialog>
               <DialogTrigger
-                render={<Button variant="outline">Open dialog</Button>}
+                render={<Button variant="outline">{t("designSystemPreview.openDialog")}</Button>}
               />
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>Dialog preview</DialogTitle>
+                  <DialogTitle>{t("designSystemPreview.dialogTitle")}</DialogTitle>
                   <DialogDescription>
-                    Escape closes this local dialog and returns focus to
-                    its trigger.
+                    {t("designSystemPreview.dialogDescription")}
                   </DialogDescription>
                 </DialogHeader>
                 <div className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">
-                  This is a component behavior preview; it does not save
-                  or send data.
+                  {t("designSystemPreview.dialogBody")}
                 </div>
               </DialogContent>
             </Dialog>
 
             <Sheet>
               <SheetTrigger
-                render={<Button variant="secondary">Open detail sheet</Button>}
+                render={<Button variant="secondary">{t("designSystemPreview.openSheet")}</Button>}
               />
               <SheetContent side="right">
                 <SheetHeader>
-                  <SheetTitle>Detail sheet preview</SheetTitle>
+                  <SheetTitle>{t("designSystemPreview.sheetTitle")}</SheetTitle>
                   <SheetDescription>
-                    A local side panel for future reviewed detail views.
+                    {t("designSystemPreview.sheetDescription")}
                   </SheetDescription>
                 </SheetHeader>
                 <div className="px-4 text-sm leading-6 text-muted-foreground">
-                  The panel closes with Escape and keeps keyboard focus
-                  contained.
+                  {t("designSystemPreview.sheetBody")}
                 </div>
               </SheetContent>
             </Sheet>
@@ -191,10 +189,10 @@ export function DesignSystemPreview() {
             <Button
               variant="ghost"
               onClick={() =>
-                toast("This preview notification stays in this window.")
+                toast(t("designSystemPreview.toastMessage"))
               }
             >
-              Show local toast
+              {t("designSystemPreview.showToast")}
             </Button>
           </div>
         </div>
@@ -202,46 +200,40 @@ export function DesignSystemPreview() {
         <div className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
           <div className="mb-4">
             <h2 className="text-lg font-semibold tracking-tight">
-              Component table
+              {t("designSystemPreview.componentTable")}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Rows describe components in this page, not user records.
+              {t("designSystemPreview.componentTableDescription")}
             </p>
           </div>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Component</TableHead>
-                <TableHead>Behavior</TableHead>
-                <TableHead className="text-right">Theme</TableHead>
+                <TableHead>{t("designSystemPreview.columns.component")}</TableHead>
+                <TableHead>{t("designSystemPreview.columns.behavior")}</TableHead>
+                <TableHead className="text-right">{t("designSystemPreview.columns.theme")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               <TableRow>
                 <TableCell className="font-medium">Dialog</TableCell>
-                <TableCell>Keyboard focus</TableCell>
-                <TableCell className="text-right text-muted-foreground">
-                  Semantic
-                </TableCell>
+                <TableCell>{t("designSystemPreview.rows.dialog")}</TableCell>
+                <TableCell className="text-right text-muted-foreground">{t("designSystemPreview.semantic")}</TableCell>
               </TableRow>
               <TableRow>
                 <TableCell className="font-medium">Sidebar</TableCell>
-                <TableCell>Section links</TableCell>
-                <TableCell className="text-right text-muted-foreground">
-                  Semantic
-                </TableCell>
+                <TableCell>{t("designSystemPreview.rows.sidebar")}</TableCell>
+                <TableCell className="text-right text-muted-foreground">{t("designSystemPreview.semantic")}</TableCell>
               </TableRow>
               <TableRow>
                 <TableCell className="font-medium">Toast</TableCell>
-                <TableCell>Local notice</TableCell>
-                <TableCell className="text-right text-muted-foreground">
-                  Semantic
-                </TableCell>
+                <TableCell>{t("designSystemPreview.rows.toast")}</TableCell>
+                <TableCell className="text-right text-muted-foreground">{t("designSystemPreview.semantic")}</TableCell>
               </TableRow>
             </TableBody>
           </Table>
           <p className="mt-3 text-xs text-muted-foreground">
-            Example component descriptions; no project data is stored here.
+            {t("designSystemPreview.tableFooter")}
           </p>
         </div>
       </section>
@@ -256,11 +248,10 @@ export function DesignSystemPreview() {
             id="states-title"
             className="text-lg font-semibold tracking-tight"
           >
-            Empty, loading, and error states
+            {t("designSystemPreview.statesTitle")}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Reusable state patterns explain what the interface knows and
-            what happens next.
+            {t("designSystemPreview.statesDescription")}
           </p>
         </div>
 
@@ -270,21 +261,21 @@ export function DesignSystemPreview() {
               <EmptyMedia variant="icon">
                 <Blocks aria-hidden="true" />
               </EmptyMedia>
-              <EmptyTitle>No connected data</EmptyTitle>
+              <EmptyTitle>{t("designSystemPreview.noConnectedData")}</EmptyTitle>
               <EmptyDescription>
-                This component preview reads and stores no account data.
+                {t("designSystemPreview.noConnectedDataDescription")}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
 
           <div
             role="status"
-            aria-label="Loading state preview"
+            aria-label={t("designSystemPreview.loadingStatePreview")}
             className="flex min-h-52 flex-col justify-center gap-4 rounded-xl border border-border bg-card p-5"
           >
             <div className="flex items-center gap-2 text-sm font-medium">
-              <Spinner aria-label="Loading preview" />
-              Loading state preview
+              <Spinner aria-label={t("designSystemPreview.loadingPreview")} />
+              {t("designSystemPreview.loadingStatePreview")}
             </div>
             <Skeleton className="h-3 w-4/5" />
             <Skeleton className="h-3 w-3/5" />
@@ -292,18 +283,17 @@ export function DesignSystemPreview() {
           </div>
 
           <Alert variant="destructive" className="min-h-52 content-center">
-            <AlertTitle>Example error presentation</AlertTitle>
+            <AlertTitle>{t("designSystemPreview.errorTitle")}</AlertTitle>
             <AlertDescription>
-              This is a static visual example. No request was made and no
-              data was lost.
+              {t("designSystemPreview.errorDescription")}
             </AlertDescription>
           </Alert>
         </div>
       </section>
 
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5 text-xs text-muted-foreground">
-        <span>Local-first interface foundation</span>
-        <span>Design system preview · No external actions</span>
+        <span>{t("designSystemPreview.footerTitle")}</span>
+        <span>{t("designSystemPreview.footerDescription")}</span>
       </footer>
     </div>
   );

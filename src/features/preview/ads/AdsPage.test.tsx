@@ -1,11 +1,17 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdsPage from "./AdsPage";
+import { renderWithLocale } from "@/test/i18n-test-utils";
+import i18n from "@/i18n";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 describe("AdsPreviewPage", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+
   it("renders a disconnected preview and keeps activation unavailable", () => {
     render(<AdsPage />);
 
@@ -47,6 +53,35 @@ describe("AdsPreviewPage", () => {
     expect(screen.getByRole("button", { name: "Connect ad account" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Refresh list" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Create paused resource" })).toBeDisabled();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("localizes the preview while preserving form values and unavailable action gates", async () => {
+    await renderWithLocale(<AdsPage />, "vi");
+
+    expect(await screen.findByRole("heading", { name: "Studio quảng cáo" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Tình trạng bản xem trước" })).toHaveTextContent("Chỉ xem trước");
+    expect(screen.getByRole("heading", { name: "Báo cáo Meta Ads và tài nguyên tạm dừng" })).toBeInTheDocument();
+    expect(screen.getByText("Chưa tải số liệu")).toBeInTheDocument();
+    expect(screen.getByText(/Không hiển thị giá trị bằng không hoặc số liệu mẫu/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Tên chiến dịch" }), {
+      target: { value: "Summer launch" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Mục tiêu" }), {
+      target: { value: "Traffic" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Văn bản chính" }), {
+      target: { value: "Meet the new collection." },
+    });
+
+    await act(async () => { await i18n.changeLanguage("en"); });
+    expect(await screen.findByRole("heading", { name: "Ads studio" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Campaign name" })).toHaveValue("Summer launch");
+    expect(screen.getByRole("combobox", { name: "Objective" })).toHaveValue("Traffic");
+    expect(within(screen.getByRole("complementary", { name: "Campaign review" })).getByText("Meet the new collection.")).toBeInTheDocument();
+    screen.getAllByRole("button", { name: /Activate campaign/i }).forEach((button) => expect(button).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
     expect(invoke).not.toHaveBeenCalled();
   });
 });

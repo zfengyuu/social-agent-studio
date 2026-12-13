@@ -1,91 +1,93 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { BookOpenText, Check, Code2, FileCheck2, Filter, LockKeyhole, Search, Shield, Sparkles, WandSparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PreviewIntro, PreviewPage, SectionTitle } from "./PreviewPrimitives";
 import { PreviewNotice } from "@/features/preview/PreviewNotice";
 
-type SkillCategory = "All examples" | "Research" | "Content" | "Review";
-type SkillExample = { id: string; name: string; category: Exclude<SkillCategory, "All examples">; icon: ReactNode; summary: string; guidance: string[] };
+type SkillCategory = "all" | "research" | "content" | "review";
+type SkillExample = { id: string; nameKey: string; category: Exclude<SkillCategory, "all">; icon: ReactNode; summaryKey: string; guidanceKeys: string[] };
 
 const examples: SkillExample[] = [
   {
     id: "research-outline",
-    name: "Research outline",
-    category: "Research",
+    nameKey: "skills.examples.researchOutline.name",
+    category: "research",
     icon: <BookOpenText />,
-    summary: "Example structure for organizing a research brief and its sources.",
-    guidance: ["Cite supplied sources", "Mark unknown information", "Request human review"],
+    summaryKey: "skills.examples.researchOutline.summary",
+    guidanceKeys: ["skills.examples.researchOutline.guidance.citeSources", "skills.examples.researchOutline.guidance.markUnknown", "skills.examples.researchOutline.guidance.requestReview"],
   },
   {
     id: "content-draft",
-    name: "Content draft checklist",
-    category: "Content",
+    nameKey: "skills.examples.contentDraft.name",
+    category: "content",
     icon: <WandSparkles />,
-    summary: "Example checklist for reviewing a draft before a person approves it.",
-    guidance: ["Use only approved facts", "Keep claims traceable", "Never publish automatically"],
+    summaryKey: "skills.examples.contentDraft.summary",
+    guidanceKeys: ["skills.examples.contentDraft.guidance.approvedFacts", "skills.examples.contentDraft.guidance.traceableClaims", "skills.examples.contentDraft.guidance.noAutoPublish"],
   },
   {
     id: "answer-review",
-    name: "Answer quality review",
-    category: "Review",
+    nameKey: "skills.examples.answerReview.name",
+    category: "review",
     icon: <FileCheck2 />,
-    summary: "Example rubric for checking whether a reply needs more information.",
-    guidance: ["Escalate missing facts", "Respect customer consent", "Require a human handoff"],
+    summaryKey: "skills.examples.answerReview.summary",
+    guidanceKeys: ["skills.examples.answerReview.guidance.escalateMissing", "skills.examples.answerReview.guidance.customerConsent", "skills.examples.answerReview.guidance.humanHandoff"],
   },
 ];
 
 export default function SkillsPreviewPage() {
-  const [category, setCategory] = useState<SkillCategory>("All examples");
+  const { t, i18n } = useTranslation("intelligence");
+  const [category, setCategory] = useState<SkillCategory>("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string>(examples[0].id);
 
   const visibleSkills = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     return examples.filter((skill) => {
-      const matchesCategory = category === "All examples" || skill.category === category;
-      const matchesQuery = !normalized || `${skill.name} ${skill.category} ${skill.summary}`.toLowerCase().includes(normalized);
+      const matchesCategory = category === "all" || skill.category === category;
+      const matchesQuery = !normalized || `${t(skill.nameKey)} ${t(`skills.categories.${skill.category}`)} ${t(skill.summaryKey)}`.toLowerCase().includes(normalized);
       return matchesCategory && matchesQuery;
     });
-  }, [category, query]);
+  }, [category, i18n.resolvedLanguage, query, t]);
   const selectedSkill = examples.find((skill) => skill.id === selectedId);
 
   return (
     <PreviewPage>
       <PreviewIntro
-        eyebrow="Intelligence / Skills"
-        title="Skills library"
-        description="Review reusable guidance as versioned content. A skill can guide an agent, but it cannot grant permissions or expand the tool scope."
+        eyebrow={t("skills.eyebrow")}
+        title={t("skills.title")}
+        description={t("skills.description")}
         featureIds={["F03-08", "F03-07"]}
-        action={<Button disabled><Sparkles /> Create skill</Button>}
+        action={<Button disabled><Sparkles /> {t("skills.createSkill")}</Button>}
       />
       <PreviewNotice featureIds={["F03-08"]} />
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <StatusTile icon={<BookOpenText />} label="Skill store" value="Not connected" />
-        <StatusTile icon={<Shield />} label="Approval state" value="Unavailable" />
-        <StatusTile icon={<Code2 />} label="Tool execution" value="Not enabled" />
+        <StatusTile icon={<BookOpenText />} label={t("skills.skillStore")} value={t("skills.notConnected")} />
+        <StatusTile icon={<Shield />} label={t("skills.approvalState")} value={t("skills.unavailable")} />
+        <StatusTile icon={<Code2 />} label={t("skills.toolExecution")} value={t("skills.notEnabled")} />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(19rem,0.72fr)]">
-        <section className="rounded-xl border bg-card p-4" aria-label="Skills examples">
+        <section className="rounded-xl border bg-card p-4" aria-label={t("skills.examplesRegion")}>
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <SectionTitle title="Example guidance" description="Fixtures illustrate the library layout; none are installed or executable." trailing={<Badge variant="outline">Examples only</Badge>} />
+            <SectionTitle title={t("skills.exampleGuidance")} description={t("skills.exampleGuidanceDescription")} trailing={<Badge variant="outline">{t("skills.examplesOnly")}</Badge>} />
           </div>
           <div className="mt-4 flex flex-col gap-2 sm:flex-row">
             <label className="relative block flex-1">
               <Search aria-hidden="true" className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <input type="search" aria-label="Search example skills" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search example skills…" className="h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50" />
+              <input type="search" aria-label={t("skills.searchLabel")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("skills.searchPlaceholder")} className="h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50" />
             </label>
             <label className="flex h-9 items-center gap-2 rounded-lg border border-input bg-background px-3 text-sm">
               <Filter aria-hidden="true" className="size-4 text-muted-foreground" />
-              <span className="sr-only">Filter skill category</span>
-              <select aria-label="Filter skill category" className="bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-ring" value={category} onChange={(event) => setCategory(event.target.value as SkillCategory)}>
-                <option>All examples</option>
-                <option>Research</option>
-                <option>Content</option>
-                <option>Review</option>
+              <span className="sr-only">{t("skills.filterCategory")}</span>
+              <select aria-label={t("skills.filterCategory")} className="bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-ring" value={category} onChange={(event) => setCategory(event.target.value as SkillCategory)}>
+                <option value="all">{t("skills.categories.all")}</option>
+                <option value="research">{t("skills.categories.research")}</option>
+                <option value="content">{t("skills.categories.content")}</option>
+                <option value="review">{t("skills.categories.review")}</option>
               </select>
             </label>
           </div>
@@ -95,49 +97,49 @@ export default function SkillsPreviewPage() {
                 <span className="flex items-start gap-3">
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">{skill.icon}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-2"><span className="font-medium">{skill.name}</span><Badge variant="outline">Example · not installed</Badge></span>
-                    <span className="mt-1 block text-xs text-muted-foreground">{skill.category} · illustrative text</span>
-                    <span className="mt-2 block text-sm leading-5 text-muted-foreground">{skill.summary}</span>
+                    <span className="flex flex-wrap items-center gap-2"><span className="font-medium">{t(skill.nameKey)}</span><Badge variant="outline">{t("skills.exampleNotInstalled")}</Badge></span>
+                    <span className="mt-1 block text-xs text-muted-foreground">{t(`skills.categories.${skill.category}`)} · {t("skills.illustrativeText")}</span>
+                    <span className="mt-2 block text-sm leading-5 text-muted-foreground">{t(skill.summaryKey)}</span>
                   </span>
                 </span>
               </button>
             )) : (
               <div className="flex min-h-40 flex-col items-center justify-center rounded-xl border border-dashed px-5 text-center">
                 <Search aria-hidden="true" className="size-5 text-muted-foreground" />
-                <p className="mt-2 text-sm font-medium">No example skills found</p>
-                <p className="mt-1 text-xs text-muted-foreground">Try another search or category.</p>
+                <p className="mt-2 text-sm font-medium">{t("skills.noExamplesFound")}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{t("skills.tryAnotherFilter")}</p>
               </div>
             )}
           </div>
         </section>
 
-        <aside className="rounded-xl border bg-card p-4 sm:p-5" aria-label="Selected skill preview">
+        <aside className="rounded-xl border bg-card p-4 sm:p-5" aria-label={t("skills.selectedSkillPreview")}>
           {selectedSkill ? (
             <>
               <div className="flex items-start justify-between gap-3">
                 <div className="flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">{selectedSkill.icon}</div>
-                <Badge variant="outline">Example only</Badge>
+                <Badge variant="outline">{t("skills.exampleOnly")}</Badge>
               </div>
-              <p className="mt-5 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">{selectedSkill.category}</p>
-              <h2 className="mt-1 text-xl font-semibold">{selectedSkill.name}</h2>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">{selectedSkill.summary}</p>
+              <p className="mt-5 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">{t(`skills.categories.${selectedSkill.category}`)}</p>
+              <h2 className="mt-1 text-xl font-semibold">{t(selectedSkill.nameKey)}</h2>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">{t(selectedSkill.summaryKey)}</p>
               <div className="mt-4 rounded-xl border bg-muted/20 p-3">
-                <h3 className="text-sm font-semibold">Guidance preview</h3>
+                <h3 className="text-sm font-semibold">{t("skills.guidancePreview")}</h3>
                 <ul className="mt-3 space-y-2.5 text-sm text-muted-foreground">
-                  {selectedSkill.guidance.map((item) => <li key={item} className="flex items-start gap-2"><Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />{item}</li>)}
+                  {selectedSkill.guidanceKeys.map((key) => <li key={key} className="flex items-start gap-2"><Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />{t(key)}</li>)}
                 </ul>
               </div>
               <div className="mt-4 space-y-3 rounded-xl border p-3">
-                <p className="flex items-center gap-2 text-sm font-medium"><LockKeyhole aria-hidden="true" className="size-4 text-muted-foreground" />Permissions</p>
-                <p className="text-xs leading-5 text-muted-foreground">This example declares no tools and grants no account, browser, or network access. Permission review is not connected.</p>
+                <p className="flex items-center gap-2 text-sm font-medium"><LockKeyhole aria-hidden="true" className="size-4 text-muted-foreground" />{t("skills.permissions")}</p>
+                <p className="text-xs leading-5 text-muted-foreground">{t("skills.permissionDisclosure")}</p>
               </div>
               <div className="mt-5 flex flex-wrap gap-2">
-                <Button disabled aria-label="Enable selected skill">Enable selected skill</Button>
-                <Button variant="outline" disabled>Compare versions</Button>
+                <Button disabled aria-label={t("skills.enableSkill")}>{t("skills.enableSkill")}</Button>
+                <Button variant="outline" disabled>{t("skills.compareVersions")}</Button>
               </div>
             </>
           ) : (
-            <div className="flex min-h-56 flex-col items-center justify-center text-center"><BookOpenText className="size-6 text-muted-foreground" /><h2 className="mt-3 font-semibold">Select an example</h2><p className="mt-1 text-sm text-muted-foreground">The example detail will appear here.</p></div>
+            <div className="flex min-h-56 flex-col items-center justify-center text-center"><BookOpenText className="size-6 text-muted-foreground" /><h2 className="mt-3 font-semibold">{t("skills.selectExample")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("skills.exampleDetailPlaceholder")}</p></div>
           )}
         </aside>
       </div>

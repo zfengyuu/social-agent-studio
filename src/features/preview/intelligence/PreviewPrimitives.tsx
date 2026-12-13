@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
@@ -23,13 +24,14 @@ export function PreviewIntro({
   featureIds: string[];
   action?: ReactNode;
 }) {
+  const { t } = useTranslation("intelligence");
   return (
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="max-w-3xl">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">{eyebrow}</p>
         <h1 className="mt-1.5 text-2xl font-semibold tracking-tight">{title}</h1>
         <p className="mt-1.5 max-w-2xl text-sm leading-5 text-muted-foreground">{description}</p>
-        <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Owning features">
+        <div className="mt-3 flex flex-wrap gap-1.5" aria-label={t("primitives.owningFeatures")}>
           {featureIds.map((featureId) => (
             <Badge key={featureId} variant="secondary" className="h-5 rounded-md px-1.5 text-[10px]">{featureId}</Badge>
           ))}
