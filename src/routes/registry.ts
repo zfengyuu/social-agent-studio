@@ -12,7 +12,10 @@ export type RouteDefinition = {
   label: string;
   group: RouteGroup;
   featureIds: readonly string[];
+  /** True when a screen is navigable; functional feature status lives in docs/ROADMAP.md. */
   implemented: boolean;
+  /** The screen is a UI-only preview and does not imply backend feature completion. */
+  previewOnly?: boolean;
   navigation: boolean;
 };
 
@@ -78,7 +81,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Inbox",
     group: "Social",
     featureIds: ["F04-10", "F04-11"],
-    implemented: false,
+    implemented: true,
+    previewOnly: true,
     navigation: true,
   },
   {
@@ -94,7 +98,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Content",
     group: "Social",
     featureIds: ["F04-04", "F05-01"],
-    implemented: false,
+    implemented: true,
+    previewOnly: true,
     navigation: true,
   },
   {
@@ -102,7 +107,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Posts",
     group: "Social",
     featureIds: ["F04-09"],
-    implemented: false,
+    implemented: true,
+    previewOnly: true,
     navigation: true,
   },
   {
@@ -118,7 +124,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Analysis",
     group: "Social",
     featureIds: ["F04-03"],
-    implemented: false,
+    implemented: true,
+    previewOnly: true,
     navigation: true,
   },
   {
@@ -126,7 +133,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Agent",
     group: "Intelligence",
     featureIds: ["F03-06"],
-    implemented: false,
+    implemented: true,
+    previewOnly: true,
     navigation: true,
   },
   {
@@ -134,7 +142,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Office",
     group: "Intelligence",
     featureIds: ["F06-02"],
-    implemented: false,
+    implemented: true,
+    previewOnly: true,
     navigation: true,
   },
   {
@@ -142,7 +151,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Brain",
     group: "Intelligence",
     featureIds: ["F03-02", "F06-01"],
-    implemented: false,
+    implemented: true,
+    previewOnly: true,
     navigation: true,
   },
   {
@@ -150,7 +160,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Products",
     group: "Intelligence",
     featureIds: ["F03-03"],
-    implemented: false,
+    implemented: true,
+    previewOnly: true,
     navigation: true,
   },
   {
@@ -158,7 +169,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Skills",
     group: "Intelligence",
     featureIds: ["F03-08"],
-    implemented: false,
+    implemented: true,
+    previewOnly: true,
     navigation: true,
   },
   {
@@ -166,7 +178,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
     label: "Ads",
     group: "Growth",
     featureIds: ["F05-09"],
-    implemented: false,
+    implemented: true,
+    previewOnly: true,
     navigation: true,
   },
   {

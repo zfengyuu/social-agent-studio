@@ -94,7 +94,7 @@ describe("global route search", () => {
     expect(screen.queryByRole("dialog", { name: "Search routes" })).toBeNull();
   });
 
-  it("opens implemented Dashboard and keeps planned destinations disabled", () => {
+  it("opens implemented screens and labels functionally blocked destinations as previews", () => {
     renderAppShell();
     openPaletteWithShortcut();
 
@@ -109,6 +109,7 @@ describe("global route search", () => {
 
     openPaletteWithShortcut();
     fireEvent.change(screen.getByRole("textbox", { name: "Search routes" }), { target: { value: "ads" } });
-    expect(screen.getByRole("button", { name: /Ads.*not implemented/i })).toBeDisabled();
+    expect(screen.getByRole("link", { name: /Ads/ })).toHaveAttribute("href", "#/ads");
+    expect(screen.getByText("Preview")).toBeInTheDocument();
   });
 });

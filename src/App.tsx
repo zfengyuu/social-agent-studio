@@ -30,39 +30,22 @@ const ActionApprovalsPage = lazy(() => import("@/features/approvals/ActionApprov
 const ActivityPage = lazy(() => import("@/features/activity/ActivityPage"));
 const WorkflowRecorderPage = lazy(() => import("@/features/automation/WorkflowRecorderPage"));
 const IntegrationsPage = lazy(() => import("@/features/integrations/IntegrationsPage"));
+const InboxPage = lazy(() => import("@/features/preview/social/InboxPage"));
+const ContentPage = lazy(() => import("@/features/preview/social/ContentPage"));
+const PostsPage = lazy(() => import("@/features/preview/social/PostsPage"));
+const AnalysisPage = lazy(() => import("@/features/preview/social/AnalysisPage"));
+const AgentPage = lazy(() => import("@/features/preview/intelligence/AgentPage"));
+const OfficePage = lazy(() => import("@/features/preview/intelligence/OfficePage"));
+const BrainPage = lazy(() => import("@/features/preview/intelligence/BrainPage"));
+const ProductsPage = lazy(() => import("@/features/preview/intelligence/ProductsPage"));
+const SkillsPage = lazy(() => import("@/features/preview/intelligence/SkillsPage"));
+const AdsPage = lazy(() => import("@/features/preview/ads/AdsPage"));
 
 function RouteLoading({ route }: { route: RouteDefinition | undefined }) {
   const pageName = route?.label.toLowerCase() ?? "page";
   return (
     <section className="mx-auto w-full max-w-6xl p-5 lg:p-8" aria-live="polite">
       <p role="status">Loading {pageName}…</p>
-    </section>
-  );
-}
-
-function RoutePlaceholder({ route }: { route: RouteDefinition }) {
-  return (
-    <section className="mx-auto flex w-full max-w-4xl flex-col gap-5 p-5 lg:p-8">
-      <div className="space-y-3">
-        <Badge variant="outline" className="w-fit">
-          Not implemented
-        </Badge>
-        <h1 className="text-3xl font-semibold tracking-tight">{route.label}</h1>
-        <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-          This screen is planned but not implemented. It has no actions or connected data.
-        </p>
-      </div>
-
-      <div className="rounded-xl border border-border bg-card p-5">
-        <h2 className="text-sm font-medium">Owning features</h2>
-        <div className="mt-3 flex flex-wrap gap-2" aria-label="Owning feature IDs">
-          {route.featureIds.map((featureId) => (
-            <Badge key={featureId} variant="secondary">
-              {featureId}
-            </Badge>
-          ))}
-        </div>
-      </div>
     </section>
   );
 }
@@ -142,11 +125,28 @@ function RouteContent({ route, path }: { route: RouteDefinition | undefined; pat
     return <IntegrationsPage />;
   }
 
+  if (route.path === "/inbox") return <InboxPage />;
+  if (route.path === "/content") return <ContentPage />;
+  if (route.path === "/posts") return <PostsPage />;
+  if (route.path === "/analysis") return <AnalysisPage />;
+  if (route.path === "/agent") return <AgentPage />;
+  if (route.path === "/office") return <OfficePage />;
+  if (route.path === "/brain") return <BrainPage />;
+  if (route.path === "/products") return <ProductsPage />;
+  if (route.path === "/skills") return <SkillsPage />;
+  if (route.path === "/ads") return <AdsPage />;
+
   if (route.path === "/targets") {
     return <TargetsPage />;
   }
 
-  return <RoutePlaceholder route={route} />;
+  return (
+    <section className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-5 lg:p-8">
+      <Badge variant="destructive" className="w-fit">Route unavailable</Badge>
+      <h1 className="text-3xl font-semibold tracking-tight">{route.label}</h1>
+      <p className="text-sm text-muted-foreground">This registered route has no screen component.</p>
+    </section>
+  );
 }
 
 function useRoutePath() {

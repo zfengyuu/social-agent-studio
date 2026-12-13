@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 const registryModules = import.meta.glob("./registry.ts");
 
 type RegistryModule = {
-  routeRegistry: Array<{ path: string; featureIds: string[]; implemented: boolean }>;
+  routeRegistry: Array<{ path: string; featureIds: string[]; implemented: boolean; previewOnly?: boolean }>;
   resolveRoute: (path: string) => { path: string } | undefined;
   routePathFromLocation: (location: { pathname: string; hash: string }) => string;
   routeHref: (path: string) => string;
@@ -161,5 +161,24 @@ describe("typed route registry", () => {
       featureIds: ["F04-01", "F04-02"],
       implemented: true,
     });
+  });
+
+  it("makes every preview screen reachable without claiming its features are complete", async () => {
+    const { routeRegistry } = await loadRegistry();
+    const previewRoutes = routeRegistry.filter((route) => route.previewOnly);
+
+    expect(previewRoutes.map((route) => route.path)).toEqual([
+      "/inbox",
+      "/content",
+      "/posts",
+      "/analysis",
+      "/agent",
+      "/office",
+      "/brain",
+      "/products",
+      "/skills",
+      "/ads",
+    ]);
+    expect(previewRoutes.every((route) => route.implemented)).toBe(true);
   });
 });

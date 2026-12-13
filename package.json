@@ -25,7 +25,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "test:e2e:ui-previews": "npm run build && node scripts/e2e-ui-previews.mjs"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",

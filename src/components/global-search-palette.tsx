@@ -83,8 +83,8 @@ export function GlobalSearchPalette() {
           <DialogHeader className="border-b border-border px-4 py-4 pr-12">
             <DialogTitle>Search routes</DialogTitle>
             <DialogDescription>
-              Search registered routes. Planned destinations are disabled until
-              their feature is implemented.
+              Search every screen, including UI-only previews. A preview does
+              not mean its connected features are ready.
             </DialogDescription>
           </DialogHeader>
 
@@ -132,9 +132,13 @@ export function GlobalSearchPalette() {
                             {route.group} · {route.path}
                           </span>
                         </span>
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          Open
-                        </span>
+                        {route.previewOnly ? (
+                          <Badge variant="outline" className="shrink-0">Preview</Badge>
+                        ) : (
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            Open
+                          </span>
+                        )}
                       </a>
                     ) : (
                       <button
