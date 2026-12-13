@@ -320,8 +320,18 @@ try {
       jsEncodedBytes: resources
         .filter((resource) => resource.name.endsWith(".js"))
         .reduce((total, resource) => total + resource.encodedBodySize, 0),
+      jsResourceNames: resources
+        .filter((resource) => resource.name.endsWith(".js"))
+        .map((resource) => resource.name),
     };
   });
+  await page.getByRole("link", { name: "Extensions" }).click();
+  await page.getByRole("heading", { name: "Extension library" }).waitFor();
+  const jsAfterExtensions = await page.evaluate(() => performance.getEntriesByType("resource")
+    .filter((resource) => resource.name.endsWith(".js"))
+    .map((resource) => resource.name));
+  assert.ok(jsAfterExtensions.length > metrics.jsResourceNames.length,
+    "the Extensions route should load its JavaScript chunk only after navigation");
   metrics.targetReady = targetReadyMs;
   process.stdout.write(`Production Facebook targets E2E passed: local allowlist, manual states, pending gate, no external requests; DCL=${metrics.dcl} ms, FCP=${metrics.fcp} ms, LCP=${metrics.lcp} ms, target-ready=${metrics.targetReady} ms, JS encoded=${Math.round(metrics.jsEncodedBytes / 1024)} KiB.\n`);
 } finally {

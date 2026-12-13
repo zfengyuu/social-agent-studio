@@ -21,12 +21,12 @@ beforeEach(() => {
 });
 
 describe("design system preview", () => {
-  it("shows a labeled sidebar, component preview, and accessible theme control", () => {
+  it("shows a labeled sidebar, component preview, and accessible theme control", async () => {
     window.location.hash = "#/design-system";
     render(<App />);
 
     expect(
-      screen.getByRole("heading", { name: "Design system foundation" }),
+      await screen.findByRole("heading", { name: "Design system foundation" }),
     ).toBeInTheDocument();
 
     const navigation = screen.getByRole("navigation", {
@@ -82,7 +82,7 @@ describe("design system preview", () => {
     window.location.hash = "#/design-system";
     render(<App />);
 
-    const trigger = screen.getByRole("button", { name: "Open dialog" });
+    const trigger = await screen.findByRole("button", { name: "Open dialog" });
     fireEvent.click(trigger);
     const dialog = await screen.findByRole("dialog");
 
@@ -102,7 +102,7 @@ describe("design system preview", () => {
     window.location.hash = "#/design-system";
     render(<App />);
 
-    const trigger = screen.getByRole("button", { name: "Open detail sheet" });
+    const trigger = await screen.findByRole("button", { name: "Open detail sheet" });
     fireEvent.click(trigger);
     const sheet = await screen.findByRole("dialog");
 
@@ -121,7 +121,7 @@ describe("design system preview", () => {
   it("shows a local toast without claiming an external action", async () => {
     window.location.hash = "#/design-system";
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Show local toast" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show local toast" }));
 
     expect(
       await screen.findByText(
@@ -132,6 +132,26 @@ describe("design system preview", () => {
 });
 
 describe("application route shell", () => {
+  it("renders the workspace overview immediately on the default route", () => {
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "get_selected_workspace") {
+        return {
+          id: "workspace-dashboard",
+          name: "Dashboard workspace",
+          timezone: "Asia/Ho_Chi_Minh",
+          contentLanguage: "vi",
+        } as never;
+      }
+      if (command === "list_profiles" || command === "list_activity_events") return [] as never;
+      return undefined as never;
+    });
+
+    render(<App />);
+
+    expect(screen.getByText("Loading workspace overview…")).toBeInTheDocument();
+    expect(screen.queryByText("Loading dashboard…")).not.toBeInTheDocument();
+  });
+
   it("shows the local workspace overview and grouped navigation", async () => {
     invokeMock.mockImplementation(async (command) => {
       if (command === "get_selected_workspace") {
@@ -528,7 +548,7 @@ describe("application route shell", () => {
       await screen.findByRole("heading", { name: "Workspace settings" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Create your first workspace to get started."),
+      await screen.findByText("Create your first workspace to get started."),
     ).toBeInTheDocument();
     expect(screen.queryByText("Not implemented")).not.toBeInTheDocument();
   });

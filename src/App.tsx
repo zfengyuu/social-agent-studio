@@ -1,31 +1,44 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AppShell } from "@/components/app-shell";
 import { AppErrorBoundary } from "@/components/app-error-boundary";
-import { DesignSystemPreview } from "@/components/design-system-preview";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Badge } from "@/components/ui/badge";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import WorkspaceSettingsPage from "@/features/workspace/WorkspaceSettingsPage";
-import ProfilesPage from "@/features/profiles/ProfilesPage";
-import ProfileDetailsPage from "@/features/profiles/ProfileDetailsPage";
-import DiagnosticsPage from "@/features/diagnostics/DiagnosticsPage";
-import ExtensionsPage from "@/features/extensions/ExtensionsPage";
-import NetworkSettingsPage from "@/features/network/NetworkSettingsPage";
-import AutomationPage from "@/features/automation/AutomationPage";
-import JobQueuePage from "@/features/jobs/JobQueuePage";
-import ActionApprovalsPage from "@/features/approvals/ActionApprovalsPage";
-import ActivityPage from "@/features/activity/ActivityPage";
-import WorkflowRecorderPage from "@/features/automation/WorkflowRecorderPage";
-import IntegrationsPage from "@/features/integrations/IntegrationsPage";
-import TargetsPage from "@/features/targets/TargetsPage";
 import DashboardPage from "@/features/dashboard/DashboardPage";
 import {
   resolveRoute,
   routePathFromLocation,
   type RouteDefinition,
 } from "@/routes/registry";
+
+const DesignSystemPreview = lazy(async () => {
+  const module = await import("@/components/design-system-preview");
+  return { default: module.DesignSystemPreview };
+});
+const WorkspaceSettingsPage = lazy(() => import("@/features/workspace/WorkspaceSettingsPage"));
+const ProfilesPage = lazy(() => import("@/features/profiles/ProfilesPage"));
+const ProfileDetailsPage = lazy(() => import("@/features/profiles/ProfileDetailsPage"));
+const DiagnosticsPage = lazy(() => import("@/features/diagnostics/DiagnosticsPage"));
+const ExtensionsPage = lazy(() => import("@/features/extensions/ExtensionsPage"));
+const NetworkSettingsPage = lazy(() => import("@/features/network/NetworkSettingsPage"));
+const AutomationPage = lazy(() => import("@/features/automation/AutomationPage"));
+const JobQueuePage = lazy(() => import("@/features/jobs/JobQueuePage"));
+const ActionApprovalsPage = lazy(() => import("@/features/approvals/ActionApprovalsPage"));
+const ActivityPage = lazy(() => import("@/features/activity/ActivityPage"));
+const WorkflowRecorderPage = lazy(() => import("@/features/automation/WorkflowRecorderPage"));
+const IntegrationsPage = lazy(() => import("@/features/integrations/IntegrationsPage"));
+const TargetsPage = lazy(() => import("@/features/targets/TargetsPage"));
+
+function RouteLoading({ route }: { route: RouteDefinition | undefined }) {
+  const pageName = route?.label.toLowerCase() ?? "page";
+  return (
+    <section className="mx-auto w-full max-w-6xl p-5 lg:p-8" aria-live="polite">
+      <p role="status">Loading {pageName}…</p>
+    </section>
+  );
+}
 
 function RoutePlaceholder({ route }: { route: RouteDefinition }) {
   return (
@@ -172,7 +185,9 @@ function App() {
       <AppErrorBoundary key={path} resetKey={path}>
         <TooltipProvider>
           <AppShell route={route}>
-            <RouteContent route={route} path={path} />
+            <Suspense fallback={<RouteLoading route={route} />}>
+              <RouteContent route={route} path={path} />
+            </Suspense>
           </AppShell>
           <Toaster position="bottom-right" />
         </TooltipProvider>
