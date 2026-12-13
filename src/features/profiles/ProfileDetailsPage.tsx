@@ -282,8 +282,14 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
                   {incident.userReported && <Badge variant="outline">{t("details.userReported")}</Badge>}
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  {t("details.openedAt", { date: dateLabel(incident.openedAt) })}
-                  {incident.resolvedAt ? t("details.resolvedAt", { date: dateLabel(incident.resolvedAt) }) : null}
+                  <time dateTime={incident.openedAt}>
+                    {t("details.openedAt", { date: dateLabel(incident.openedAt) })}
+                  </time>
+                  {incident.resolvedAt ? (
+                    <time dateTime={incident.resolvedAt}>
+                      {t("details.resolvedAt", { date: dateLabel(incident.resolvedAt) })}
+                    </time>
+                  ) : null}
                 </p>
                 {incident.status === "open" && !incident.canResolve && (
                   <p className="text-sm text-muted-foreground">

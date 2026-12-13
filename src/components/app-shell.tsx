@@ -233,7 +233,7 @@ export function AppShell({
         <header className="flex min-h-16 items-center justify-between gap-4 border-b border-border px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <SidebarTrigger aria-label={t("toggleNavigation")} />
-            <nav aria-label={t("breadcrumb")}>
+            <nav className="sr-only sm:not-sr-only" aria-label={t("breadcrumb")}>
               <ol className="flex min-w-0 items-center gap-2 text-sm">
                 <li className="shrink-0 text-muted-foreground">{t("workspace")}</li>
                 <li aria-hidden="true" className="shrink-0 text-muted-foreground">

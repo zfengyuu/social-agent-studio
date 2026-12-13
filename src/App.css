@@ -127,7 +127,7 @@
 }
 
 body {
-  min-width: 760px;
+  min-width: 320px;
   min-height: 100vh;
   margin: 0;
   background: var(--background);

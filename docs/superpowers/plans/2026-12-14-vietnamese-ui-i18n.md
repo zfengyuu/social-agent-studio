@@ -237,25 +237,25 @@ export function formatDateTime(value: string, locale: UiLocale, timeZone?: strin
 
 **Interfaces:** The full app must have one global, persisted `UiLocale`; the route tree and feature ownership are unchanged. F00-10 transitions from `TODO` to `DONE` only after its required acceptance checks pass.
 
-- [ ] **Step 1: Run the full test and build suite.** Run `npm test -- --reporter=dot`, `npm run typecheck`, and `npm run build`. Record exact totals/results in F00-10.
-- [ ] **Step 2: Run two-locale browser checks.** Extend the Playwright UI preview smoke to select Vietnamese, visit every one of the 25 navigation/detail routes, open the route search and representative dialogs, verify `document.documentElement.lang`, then switch to English and repeat. Assert route-specific translated headings, no route/app error states, preview action disablement, and no network requests to external hosts.
-- [ ] **Step 3: Check localization coverage.** Run the recursive dictionary parity/empty-key tests. Review all source screens in the file map for hard-coded user-facing English, check no untranslated literal is visible in Vietnamese, and verify raw external/user content remains unchanged. Record a zero-missing-key result for both locale resources.
-- [ ] **Step 4: Review preference and compatibility behavior.** Verify fresh install defaults to `vi`; saved `en`/`vi` restores after restart; invalid storage safely falls back; switching workspaces does not change the app locale; saving workspace content language does not change the app locale; theme persistence remains independent; no SQL migration is added; no external requests occur on startup or language change.
-- [ ] **Step 5: Review UI and native scope.** Use browser screenshots in both locales at the current viewport and one narrow/mobile viewport; inspect text clipping, longer Vietnamese labels, focus, contrast, and accessible names. If running the native build, record only the macOS 27.2 arm64 result; do not claim native visual inspection if no window is available.
-- [ ] **Step 6: Record all results and regenerate roadmap.** Remove the deprecated `appErrorMessage` once no call sites remain. Update F00-10 evidence, `updated` date, and status only after all acceptance criteria pass; run `python3 scripts/track.py`, `python3 scripts/track.py --check`, and `git diff --check`. Preserve any failed checks, their cause, remediation, and retest in F00-10.
-- [ ] **Step 7: Commit the final acceptance record.** Commit docs, E2E, and roadmap as `docs(f00-10): record Vietnamese localization acceptance`.
+- [x] **Step 1: Run the full test and build suite.** `npm test -- --reporter=dot` passed 36 files/287 tests. `npm run typecheck` and the production build in the E2E command passed.
+- [x] **Step 2: Run two-locale browser checks.** `SOCIAL_AGENT_E2E_PORT=1439 npm run test:e2e:ui-previews` checked all 25 routes and 10 previews in both locales, locale persistence, translated route search, Dialog/Sheet close names, mobile sidebar name/description, focus return, disabled writes, no browser errors and zero external requests.
+- [x] **Step 3: Check localization coverage.** Recursive locale resource parity/empty-key tests passed; the source-copy review found and fixed the shared Dialog/Sheet/Sidebar/Spinner accessibility labels. External/user content remains unchanged.
+- [x] **Step 4: Review preference and compatibility behavior.** Fresh VI default, saved VI/EN restoration, storage fallback, theme independence, workspace content-language isolation and absence of workspace writes/migrations are covered by tests and E2E; no external locale requests occurred.
+- [x] **Step 5: Review UI and native scope.** Reviewed generated screenshots for both locales, both themes and 390px mobile. No copy clipping or horizontal overflow was found; mobile sheet name/description and dialog close labels are asserted. Native macOS build/window inspection was not run and is not claimed.
+- [x] **Step 6: Record all results and regenerate roadmap.** Removed the deprecated `appErrorMessage` helper with no remaining call sites; recorded verification failures and retests; updated F00-10 and generated roadmap; final tracker and diff checks passed.
+- [x] **Step 7: Commit the final acceptance record.** Committed the F00-10 implementation follow-ups, tests, E2E, feature evidence, plan, and generated roadmap as `feat(i18n): complete Vietnamese UI localization`.
 
 ## Acceptance Checklist
 
-- [ ] First launch shows Vietnamese; choosing English or Vietnamese changes the entire UI without reload and persists across app restart.
-- [ ] The selected UI locale is independent from theme, selected workspace, and workspace default content language; no database migration exists.
-- [ ] Every registered route, including hidden detail/recorder routes and all ten UI previews, has translated static UI in both languages.
-- [ ] Route names/groups, breadcrumbs, route search, accessible names, validation, toasts, empty/loading/error states, dialogs, and previews are translated.
-- [ ] All fixed safe backend error codes have Vietnamese and English messages; raw errors/provider messages never render.
-- [ ] App-owned dates, times, numbers, durations, and currency use the chosen locale while domain time-zone and export contracts remain intact.
-- [ ] English and Vietnamese resource keys match exactly with no empty strings or missing-key output.
-- [ ] All frontend tests, typecheck, production build, tracker, and two-locale route E2E pass; browser logs have no errors and no external requests occur during locale initialization/switching.
-- [ ] UI screenshot review confirms no clipped Vietnamese text at supported tested viewports and no loss of keyboard access, contrast, or safety disclosures.
+- [x] First launch shows Vietnamese; choosing English or Vietnamese changes the entire UI without reload and persists across app restart.
+- [x] The selected UI locale is independent from theme, selected workspace, and workspace default content language; no database migration exists.
+- [x] Every registered route, including hidden detail/recorder routes and all ten UI previews, has translated static UI in both languages.
+- [x] Route names/groups, breadcrumbs, route search, accessible names, validation, toasts, empty/loading/error states, dialogs, and previews are translated.
+- [x] All fixed safe backend error codes have Vietnamese and English messages; raw errors/provider messages never render.
+- [x] App-owned dates, times, numbers, durations, and currency use the chosen locale while domain time-zone and export contracts remain intact.
+- [x] English and Vietnamese resource keys match exactly with no empty strings or missing-key output.
+- [x] All frontend tests, typecheck, production build, tracker, and two-locale route E2E pass; browser logs have no errors and no external requests occur during locale initialization/switching.
+- [x] UI screenshot review confirms no clipped Vietnamese text at supported tested viewports and no loss of keyboard access, contrast, or safety disclosures.
 
 ## Self-review
 

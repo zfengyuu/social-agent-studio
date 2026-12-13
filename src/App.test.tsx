@@ -416,8 +416,8 @@ describe("application route shell", () => {
     expect(screen.getByLabelText("Current browser status")).toHaveTextContent(
       "Browser closed",
     );
-    expect(screen.getByText("User-reported")).toBeInTheDocument();
-    expect(screen.getByText(/Record a new manual verified health check/)).toBeInTheDocument();
+    expect(screen.getByText("Reported by user")).toBeInTheDocument();
+    expect(screen.getByText("Confirm account health before resolving this incident.")).toBeInTheDocument();
     expect(screen.getByText("running")).toBeInTheDocument();
     expect(
       container.querySelector('time[datetime="2026-12-03T10:00:00.000Z"]'),
@@ -484,7 +484,7 @@ describe("application route shell", () => {
     );
     expect(screen.queryByRole("button", { name: "Save notes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Resolve incident" })).not.toBeInTheDocument();
-    expect(screen.getByText("User-reported")).toBeInTheDocument();
+    expect(screen.getByText("Reported by user")).toBeInTheDocument();
   });
 
   it("resolves an incident only through the explicit command after it is marked eligible", async () => {
@@ -538,7 +538,7 @@ describe("application route shell", () => {
     render(<App />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Resolve incident" }));
-    expect(await screen.findByText("resolved")).toBeInTheDocument();
+    expect(await screen.findByText("Resolved")).toBeInTheDocument();
     expect(invokeMock).toHaveBeenCalledWith("resolve_profile_incident", {
       incidentId: "incident-ready",
     });

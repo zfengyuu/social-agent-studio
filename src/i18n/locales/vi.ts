@@ -16,6 +16,8 @@ export const viResources = {
     appName: "Social Agent Studio",
     localFirstStudio: "Studio ưu tiên dữ liệu cục bộ",
     loadingPage: "Đang tải {{page}}…",
+    mobileNavigation: "Điều hướng chính",
+    mobileNavigationDescription: "Duyệt các trang trong ứng dụng.",
     switchToTheme: "Chuyển sang giao diện {{theme}}",
     lightTheme: "sáng",
     darkTheme: "tối",

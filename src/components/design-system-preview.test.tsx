@@ -1,12 +1,21 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DesignSystemPreview } from "@/components/design-system-preview";
+import { Spinner } from "@/components/ui/spinner";
 import i18n from "@/i18n";
 import { renderWithLocale } from "@/test/i18n-test-utils";
 
 describe("DesignSystemPreview", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("en");
+  });
+
+  it.each([
+    ["vi", "Đang tải…"],
+    ["en", "Loading…"],
+  ] as const)("localizes the shared spinner accessible name in %s", async (locale, loading) => {
+    await renderWithLocale(<Spinner />, locale);
+    expect(screen.getByRole("status", { name: loading })).toBeInTheDocument();
   });
 
   it("localizes the component and state examples in Vietnamese", async () => {
@@ -22,6 +31,23 @@ describe("DesignSystemPreview", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Mở hộp thoại" }));
     expect(await screen.findByRole("dialog", { name: "Xem trước hộp thoại" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["vi", "Mở hộp thoại", "Xem trước hộp thoại", "Đóng", "Mở bảng chi tiết", "Xem trước bảng chi tiết"],
+    ["en", "Open dialog", "Dialog preview", "Close", "Open detail sheet", "Detail sheet preview"],
+  ] as const)("localizes dialog and sheet close controls in %s", async (locale, openDialog, dialogTitle, close, openSheet, sheetTitle) => {
+    await renderWithLocale(<DesignSystemPreview />, locale);
+
+    fireEvent.click(screen.getByRole("button", { name: openDialog }));
+    const dialog = await screen.findByRole("dialog", { name: dialogTitle });
+    fireEvent.click(screen.getByRole("button", { name: close }));
+    expect(dialog).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: openSheet }));
+    const sheet = await screen.findByRole("dialog", { name: sheetTitle });
+    fireEvent.click(within(sheet).getByRole("button", { name: close }));
+    expect(sheet).not.toBeInTheDocument();
   });
 
   it("updates copy live when the locale changes", async () => {

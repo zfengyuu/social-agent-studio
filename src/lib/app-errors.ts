@@ -125,15 +125,3 @@ export function appErrorKey(
     return fallbackKey;
   }
 }
-
-export function appErrorMessage(
-  error: unknown,
-  fallback = "The requested operation could not be completed.",
-): string {
-  if (typeof error !== "object" || error === null || !("code" in error)) {
-    return fallback;
-  }
-  const { code } = error;
-  if (typeof code !== "string") return fallback;
-  return SAFE_ERROR_MESSAGES[code] ?? fallback;
-}

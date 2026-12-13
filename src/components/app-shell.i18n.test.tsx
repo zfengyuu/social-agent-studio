@@ -59,6 +59,23 @@ describe("localized application shell", () => {
     expect(screen.getByRole("status")).toHaveTextContent(emptyMessage);
   });
 
+  it.each([
+    ["vi", "Bật/tắt điều hướng", "Điều hướng chính", "Duyệt các trang trong ứng dụng."],
+    ["en", "Toggle navigation", "Main navigation", "Browse application pages."],
+  ] as const)("localizes the mobile navigation sheet name and description in %s", async (locale, toggleName, navigationTitle, navigationDescription) => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    try {
+      await renderShell(locale);
+      fireEvent.click(screen.getByRole("button", { name: toggleName }));
+      const dialog = await screen.findByRole("dialog", { name: navigationTitle });
+      expect(dialog).toHaveAccessibleDescription(navigationDescription);
+      expect(within(dialog).getByRole("navigation", { name: navigationTitle })).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+    }
+  });
+
   it("switches shell, theme, route search, and accessible names without a reload", async () => {
     await renderShell("vi");
     fireEvent.click(screen.getByRole("button", { name: "Chuyển ngôn ngữ sang Tiếng Anh" }));

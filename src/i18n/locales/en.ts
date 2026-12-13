@@ -24,6 +24,8 @@ export const enResources = {
     appName: "Social Agent Studio",
     localFirstStudio: "Local-first studio",
     loadingPage: "Loading {{page}}…",
+    mobileNavigation: "Main navigation",
+    mobileNavigationDescription: "Browse application pages.",
     switchToTheme: "Switch to {{theme}} theme",
     lightTheme: "light",
     darkTheme: "dark",
