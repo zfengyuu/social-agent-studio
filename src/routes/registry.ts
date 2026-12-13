@@ -21,8 +21,8 @@ export const routeRegistry: readonly RouteDefinition[] = [
     path: "/",
     label: "Dashboard",
     group: "Workspace",
-    featureIds: ["F04-12"],
-    implemented: false,
+    featureIds: ["F04-14"],
+    implemented: true,
     navigation: true,
   },
   {

@@ -61,3 +61,5 @@ Physical DDL is not frozen until the responsible feature is implemented. Add con
 
 ## F04-02 observations
 F04-02 adds no database migration. Page posts and top-level comments exist only as transient response DTOs in the reader view. Backend comment-read grants bind a post ID to the same Page feed read in process memory for 10 minutes, with a maximum of 32 active grants. Do not persist social content until F04-11 resolves consent, retention and export scope. Access tokens are never stored in SQLite or the OS keychain by this feature.
+
+F04-14 adds no tables or migrations. Its selected-workspace overview uses the existing `workspaces`, `profiles`, and F02-07 redacted activity-log read surfaces; it stores no aggregate or dashboard state.

@@ -88,6 +88,15 @@ describe("typed route registry", () => {
     });
   });
 
+  it("marks the local workspace overview as implemented separately from analytics", async () => {
+    const { routeRegistry } = await loadRegistry();
+
+    expect(routeRegistry.find((route) => route.path === "/")).toMatchObject({
+      featureIds: ["F04-14"],
+      implemented: true,
+    });
+  });
+
   it("marks provider configuration as implemented on the integrations route", async () => {
     const { routeRegistry } = await loadRegistry();
 

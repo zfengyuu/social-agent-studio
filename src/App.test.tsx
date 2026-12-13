@@ -132,14 +132,27 @@ describe("design system preview", () => {
 });
 
 describe("application route shell", () => {
-  it("shows grouped navigation and an honest Dashboard placeholder", () => {
+  it("shows the local workspace overview and grouped navigation", async () => {
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "get_selected_workspace") {
+        return {
+          id: "workspace-dashboard",
+          name: "Dashboard workspace",
+          timezone: "Asia/Ho_Chi_Minh",
+          contentLanguage: "vi",
+        } as never;
+      }
+      if (command === "list_profiles" || command === "list_activity_events") return [] as never;
+      return undefined as never;
+    });
     render(<App />);
 
     expect(
-      screen.getByRole("heading", { name: "Dashboard" }),
+      await screen.findByRole("heading", { name: "Workspace overview" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Not implemented")).toBeInTheDocument();
-    expect(screen.getByText("F04-12")).toBeInTheDocument();
+    expect(await screen.findByText("Dashboard workspace")).toBeInTheDocument();
+    expect(screen.queryByText("Not implemented")).not.toBeInTheDocument();
+    expect(screen.getByText("No activity recorded yet.")).toBeInTheDocument();
 
     const navigation = screen.getByRole("navigation", {
       name: "Main navigation",
@@ -187,12 +200,18 @@ describe("application route shell", () => {
   });
 
   it("opens local diagnostics from the system navigation", async () => {
-    invokeMock.mockResolvedValueOnce({
-      appVersion: "0.1.0",
-      operatingSystem: "macos",
-      architecture: "aarch64",
-      database: { status: "available", schemaVersion: 4, journalMode: "wal" },
-    } as never);
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "get_selected_workspace") return null as never;
+      if (command === "get_diagnostics") {
+        return {
+          appVersion: "0.1.0",
+          operatingSystem: "macos",
+          architecture: "aarch64",
+          database: { status: "available", schemaVersion: 4, journalMode: "wal" },
+        } as never;
+      }
+      return undefined as never;
+    });
     render(<App />);
 
     fireEvent.click(screen.getByRole("link", { name: "Diagnostics" }));
@@ -206,7 +225,11 @@ describe("application route shell", () => {
   it("opens the implemented Network settings route", async () => {
     invokeMock.mockImplementation(async (command) => {
       if (command === "get_selected_workspace") return { id: "workspace-a" } as never;
-      if (command === "list_network_configs" || command === "list_profiles") return [] as never;
+      if (command === "list_network_configs") return {
+        configs: [],
+        credentialCleanupPending: false,
+      } as never;
+      if (command === "list_profiles") return [] as never;
       return undefined as never;
     });
     render(<App />);

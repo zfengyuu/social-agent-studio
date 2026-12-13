@@ -32,6 +32,13 @@ describe("global route search", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("does not display a placeholder as if it were the selected workspace", () => {
+    renderAppShell();
+
+    expect(screen.queryByText("Desktop workspace")).not.toBeInTheDocument();
+    expect(screen.getByText("Local workspace")).toBeInTheDocument();
+  });
+
   it("opens with Ctrl/Cmd+K or the header button and closes with Escape", () => {
     renderAppShell();
 
@@ -87,19 +94,21 @@ describe("global route search", () => {
     expect(screen.queryByRole("dialog", { name: "Search routes" })).toBeNull();
   });
 
-  it("labels planned destinations and keeps them disabled", () => {
+  it("opens implemented Dashboard and keeps planned destinations disabled", () => {
     renderAppShell();
     openPaletteWithShortcut();
 
     const input = screen.getByRole("textbox", { name: "Search routes" });
     fireEvent.change(input, { target: { value: "dashboard" } });
 
-    expect(
-      screen.getByRole("button", { name: /dashboard.*not implemented/i }),
-    ).toBeDisabled();
-    expect(screen.getByText("Not implemented")).toBeInTheDocument();
+    const dashboardResult = screen.getByRole("link", { name: /Dashboard/ });
+    expect(dashboardResult).toHaveAttribute("href", "#/");
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(window.location.hash).toBe("");
-    expect(screen.getByRole("dialog", { name: "Search routes" })).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/");
+    expect(screen.queryByRole("dialog", { name: "Search routes" })).toBeNull();
+
+    openPaletteWithShortcut();
+    fireEvent.change(screen.getByRole("textbox", { name: "Search routes" }), { target: { value: "ads" } });
+    expect(screen.getByRole("button", { name: /Ads.*not implemented/i })).toBeDisabled();
   });
 });
