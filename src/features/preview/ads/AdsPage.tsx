@@ -45,7 +45,7 @@ function SectionHeading({
 }) {
   return (
     <div className="flex items-start gap-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-sm font-semibold text-primary">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-sm font-semibold text-muted-foreground">
         {number}
       </span>
       <div className="min-w-0 flex-1">
@@ -128,7 +128,7 @@ export default function AdsPreviewPage() {
       <section className="overflow-hidden rounded-xl border border-border bg-card" aria-labelledby="ads-reporting-heading">
         <div className="flex flex-col justify-between gap-4 border-b border-border p-4 sm:flex-row sm:items-start sm:p-5">
           <div className="flex items-start gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
               <BarChart3 className="size-4" aria-hidden="true" />
             </span>
             <div>
@@ -151,7 +151,7 @@ export default function AdsPreviewPage() {
               <BarChart3 className="size-4 text-muted-foreground" aria-hidden="true" />
               <h3 id="reporting-state-heading" className="text-sm font-semibold">Reporting</h3>
             </div>
-            <div className="mt-4 rounded-xl border border-dashed border-border bg-muted/20 p-4">
+            <div className="mt-4 rounded-lg border border-dashed border-border bg-muted p-4">
               <p className="text-sm font-medium">No metrics loaded</p>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
                 Spend, delivery, and results are unavailable. No zero values or sample metrics are being shown.
@@ -175,8 +175,8 @@ export default function AdsPreviewPage() {
                 </Button>
               </div>
             </div>
-            <div className="mt-4 flex min-h-28 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 px-5 py-5 text-center">
-              <span className="flex size-9 items-center justify-center rounded-lg bg-background text-muted-foreground shadow-sm">
+            <div className="mt-4 flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted px-5 py-5 text-center">
+              <span className="flex size-9 items-center justify-center rounded-lg bg-background text-muted-foreground">
                 <Layers3 className="size-4" aria-hidden="true" />
               </span>
               <p className="mt-2 text-sm font-medium">Paused resource list unavailable</p>
@@ -287,7 +287,7 @@ export default function AdsPreviewPage() {
                 <Input id="campaign-end" type="date" min={startDate || undefined} value={endDate} onChange={(event) => setEndDate(event.target.value)} />
               </div>
             </div>
-            <div className="mt-5 flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-3.5">
+            <div className="mt-5 flex items-start gap-3 rounded-lg border border-border bg-muted p-3.5">
               <CircleAlert className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <p className="text-xs leading-5 text-muted-foreground">
                 Budget values are a local planning preview only. No payment method, spending limit, or campaign is connected.
@@ -324,8 +324,8 @@ export default function AdsPreviewPage() {
                   <Input id="creative-destination" type="url" placeholder="https://example.com" value={destination} onChange={(event) => setDestination(event.target.value)} />
                 </div>
               </div>
-              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 px-6 py-8 text-center">
-                <span className="flex size-10 items-center justify-center rounded-xl bg-background text-muted-foreground shadow-sm">
+              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted px-6 py-8 text-center">
+                <span className="flex size-10 items-center justify-center rounded-lg bg-background text-muted-foreground">
                   <ImagePlus className="size-5" aria-hidden="true" />
                 </span>
                 <p className="mt-3 text-sm font-medium">Creative asset slot</p>
@@ -352,10 +352,10 @@ export default function AdsPreviewPage() {
               </div>
               <Badge variant="outline" className="shrink-0">Local preview</Badge>
             </div>
-            <div className="bg-muted/35 p-3 sm:p-4">
-              <div className="mx-auto max-w-[440px] overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+            <div className="bg-muted p-3 sm:p-4">
+              <div className="mx-auto max-w-[440px] overflow-hidden rounded-lg border border-border bg-background">
                 <div className="flex items-center gap-3 p-4">
-                  <div className="flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <div className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
                     <Megaphone className="size-5" aria-hidden="true" />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -369,14 +369,14 @@ export default function AdsPreviewPage() {
                     {primaryText.trim() || <span className="text-muted-foreground">Your primary text will appear here.</span>}
                   </p>
                 </div>
-                <div className="flex aspect-[1.25/1] flex-col items-center justify-center border-y border-border bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/10 via-muted/40 to-muted/60 px-8 text-center">
-                  <div className="flex size-12 items-center justify-center rounded-2xl border border-border/80 bg-background/80 text-muted-foreground shadow-sm">
+                <div className="flex aspect-[1.25/1] flex-col items-center justify-center border-y border-border bg-muted px-8 text-center">
+                  <div className="flex size-12 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground">
                     <ImagePlus className="size-5" aria-hidden="true" />
                   </div>
                   <p className="mt-3 text-sm font-medium">Image preview area</p>
                   <p className="mt-1 text-xs text-muted-foreground">No asset selected</p>
                 </div>
-                <div className="flex items-center gap-3 bg-muted/35 p-4">
+                <div className="flex items-center gap-3 bg-muted p-4">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs uppercase tracking-wide text-muted-foreground">{destination.trim() || "your-website.com"}</p>
                     <p className="mt-1 truncate text-sm font-semibold">{headline.trim() || "Your headline"}</p>
@@ -400,16 +400,16 @@ export default function AdsPreviewPage() {
             </div>
             <p className="mt-1 text-sm text-muted-foreground">A campaign cannot be activated from this preview.</p>
             <div className="mt-4 space-y-3">
-              <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2.5 text-sm">
+              <div className="flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2.5 text-sm">
                 <span className="flex items-center gap-2 text-muted-foreground"><CircleDollarSign className="size-4" aria-hidden="true" />Daily budget</span>
                 <span className="font-medium">{formattedBudget ?? "Not set"}</span>
               </div>
-              <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2.5 text-sm">
+              <div className="flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2.5 text-sm">
                 <span className="flex items-center gap-2 text-muted-foreground"><CalendarDays className="size-4" aria-hidden="true" />Schedule</span>
                 <span className="font-medium">{startDate || "Not set"}{endDate ? ` – ${endDate}` : ""}</span>
               </div>
             </div>
-            <div className="mt-4 rounded-xl border border-border p-3.5">
+            <div className="mt-4 rounded-lg border border-border p-3.5">
               <p className="flex items-center gap-2 text-sm font-medium">
                 <span className="flex size-5 items-center justify-center rounded-full bg-muted text-muted-foreground">
                   {missingFields.length === 0 ? <Check className="size-3" aria-hidden="true" /> : <span className="text-xs">{missingFields.length}</span>}
@@ -438,7 +438,7 @@ export default function AdsPreviewPage() {
         </aside>
       </section>
 
-      <footer className="flex flex-col gap-2 rounded-xl border border-border bg-muted/25 px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+      <footer className="flex flex-col gap-2 rounded-lg border border-border bg-muted px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
         <p>Preview values exist only in the current screen session and will reset when you leave this page.</p>
         <p className="flex items-center gap-1.5"><ShieldCheck className="size-3.5" aria-hidden="true" /> No external request or spend is made.</p>
       </footer>

@@ -64,7 +64,7 @@ export default function AgentPreviewPage() {
           </div>
 
           <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 text-center">
-            <div className="flex size-14 items-center justify-center rounded-2xl border bg-muted/60"><Sparkles className="size-6 text-muted-foreground" /></div>
+            <div className="flex size-14 items-center justify-center rounded-xl border bg-muted/60"><Sparkles className="size-6 text-muted-foreground" /></div>
             <Badge variant="outline" className="mt-4">{mode} mode selected locally</Badge>
             <h3 className="mt-3 text-lg font-semibold">Start with a question</h3>
             <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">

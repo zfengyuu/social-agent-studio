@@ -75,9 +75,9 @@ export default function ContentPreviewPage() {
             <p className="mt-1 text-sm text-muted-foreground">Layout only · not a platform preview</p>
           </div>
           <div className="p-4">
-            <div className="overflow-hidden rounded-2xl border bg-background shadow-sm">
+            <div className="overflow-hidden rounded-xl border bg-background">
               <div className="flex items-center gap-3 border-b p-4">
-                <div className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-primary"><Sparkles size={16} aria-hidden="true" /></div>
+                <div className="flex size-9 items-center justify-center rounded-full bg-muted text-muted-foreground"><Sparkles size={16} aria-hidden="true" /></div>
                 <div className="min-w-0"><p className="truncate text-sm font-semibold">Your workspace</p><p className="text-xs text-muted-foreground">Draft preview · private</p></div>
                 <Badge variant="secondary" className="ml-auto">Preview</Badge>
               </div>

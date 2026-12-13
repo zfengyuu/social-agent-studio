@@ -56,7 +56,7 @@ export default function PostsPreviewPage() {
       <PreviewPanel className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
           <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><CalendarDays size={18} aria-hidden="true" /></div>
+            <div className="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground"><CalendarDays size={18} aria-hidden="true" /></div>
             <div><SectionLabel>Schedule overview</SectionLabel><h2 className="mt-1 text-base font-semibold">{monthLabel(month)}</h2></div>
           </div>
           <div className="flex flex-wrap items-center gap-2">

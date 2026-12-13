@@ -40,7 +40,7 @@ export function PreviewPanel({
   children: ReactNode;
   className?: string;
 }) {
-  return <section className={`rounded-2xl border bg-card ${className}`}>{children}</section>;
+  return <section className={`rounded-xl border bg-card ${className}`}>{children}</section>;
 }
 
 export function UnavailableMessage({
@@ -52,7 +52,7 @@ export function UnavailableMessage({
 }) {
   return (
     <div className="flex min-h-52 flex-col items-center justify-center px-6 py-10 text-center">
-      <span className="mb-4 flex size-11 items-center justify-center rounded-2xl border bg-muted/50 text-muted-foreground" aria-hidden="true">
+      <span className="mb-4 flex size-11 items-center justify-center rounded-xl border bg-muted/50 text-muted-foreground" aria-hidden="true">
         <span className="size-2 rounded-full bg-muted-foreground/50" />
       </span>
       <h3 className="text-sm font-semibold">{title}</h3>

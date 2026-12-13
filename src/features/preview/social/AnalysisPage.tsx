@@ -37,7 +37,7 @@ export default function AnalysisPreviewPage() {
           <div className="flex flex-wrap items-start justify-between gap-3 border-b p-4"><div><SectionLabel>Performance overview</SectionLabel><h2 className="mt-1.5 text-base font-semibold">Post trends</h2><p className="mt-1 text-sm text-muted-foreground">{range} · no connected data</p></div><Badge variant="outline">No metrics loaded</Badge></div>
           <div className="relative flex min-h-60 items-center justify-center overflow-hidden bg-muted/[0.08] p-6">
             <div className="pointer-events-none absolute inset-6 flex flex-col justify-between" aria-hidden="true">{[0, 1, 2, 3].map((line) => <span key={line} className="border-t border-dashed" />)}</div>
-            <div className="relative max-w-sm text-center"><div className="mx-auto flex size-11 items-center justify-center rounded-2xl border bg-card text-muted-foreground"><BarChart3 size={19} aria-hidden="true" /></div><h3 className="mt-4 text-sm font-semibold">Insights will appear when source data is available</h3><p className="mt-1 text-sm leading-6 text-muted-foreground">This chart contains no sample or generated metrics. Connect an authorized source to see verified results.</p></div>
+            <div className="relative max-w-sm text-center"><div className="mx-auto flex size-11 items-center justify-center rounded-xl border bg-card text-muted-foreground"><BarChart3 size={19} aria-hidden="true" /></div><h3 className="mt-4 text-sm font-semibold">Insights will appear when source data is available</h3><p className="mt-1 text-sm leading-6 text-muted-foreground">This chart contains no sample or generated metrics. Connect an authorized source to see verified results.</p></div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3 text-xs text-muted-foreground"><span>Metrics are never estimated in this view.</span><span>Source and freshness details will accompany every result.</span></div>
         </PreviewPanel>
@@ -47,7 +47,7 @@ export default function AnalysisPreviewPage() {
           <div className="border-t p-4 text-xs leading-5 text-muted-foreground">Post reading, AI analysis, citations, uncertainty, and approved product facts are not connected.</div>
         </PreviewPanel>
       </div>
-      <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-4 text-sm leading-6 text-muted-foreground"><Badge variant="outline" className="mb-2">F04-03 · blocked dependencies</Badge><p>Analysis requires authorized post reads, product knowledge, and the configured AI provider. No external content or AI request is loaded by this screen.</p></div>
+      <div className="rounded-xl border border-border bg-muted/50 p-4 text-sm leading-6 text-muted-foreground"><Badge variant="outline" className="mb-2">F04-03 · blocked dependencies</Badge><p>Analysis requires authorized post reads, product knowledge, and the configured AI provider. No external content or AI request is loaded by this screen.</p></div>
     </PreviewPage>
   );
 }

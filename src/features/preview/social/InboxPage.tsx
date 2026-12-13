@@ -82,7 +82,7 @@ export default function InboxPreviewPage() {
               <Badge variant="outline">No owner</Badge>
             </div>
             <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
-              <div className="flex size-12 items-center justify-center rounded-2xl bg-muted/60 text-muted-foreground"><UserRoundCheck size={20} aria-hidden="true" /></div>
+              <div className="flex size-12 items-center justify-center rounded-xl bg-muted text-muted-foreground"><UserRoundCheck size={20} aria-hidden="true" /></div>
               <h3 className="mt-4 text-sm font-semibold">A focused place for every customer thread</h3>
               <p className="mt-1 max-w-sm text-sm leading-6 text-muted-foreground">Message history, AI drafts, consent, and handoff controls will be shown after the inbox features are connected.</p>
               <div className="mt-5 flex gap-2">

@@ -9,7 +9,6 @@ const roles = [
     name: "CEO",
     team: "Coordination",
     icon: Compass,
-    tone: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
     description: "Reviews the workspace brief and routes approved work to the right role.",
     boundary: "Cannot expand an approved plan or grant tools.",
   },
@@ -17,7 +16,6 @@ const roles = [
     name: "Media",
     team: "Content",
     icon: Newspaper,
-    tone: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
     description: "Prepares content drafts from approved company and product facts.",
     boundary: "Draft only; no publishing or media generation.",
   },
@@ -25,7 +23,6 @@ const roles = [
     name: "Marketing",
     team: "Research",
     icon: Megaphone,
-    tone: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
     description: "Organizes research questions and proposes a reviewable campaign brief.",
     boundary: "No audience targeting or external campaign actions.",
   },
@@ -33,7 +30,6 @@ const roles = [
     name: "CSKH",
     team: "Customer care",
     icon: MessageCircle,
-    tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
     description: "Drafts a response for a person to review when a supported inbox exists.",
     boundary: "Human review required; cannot send messages.",
   },
@@ -68,7 +64,7 @@ export default function OfficePreviewPage() {
             return (
               <article key={role.name} className="flex min-h-56 flex-col rounded-xl border bg-background p-4 transition-colors hover:bg-muted/20" aria-label={`${role.name} role preview`}>
                 <div className="flex items-start justify-between gap-3">
-                  <span className={`flex size-11 items-center justify-center rounded-xl ${role.tone}`}><Icon aria-hidden="true" className="size-5" /></span>
+                  <span className="flex size-11 items-center justify-center rounded-lg bg-muted text-muted-foreground"><Icon aria-hidden="true" className="size-5" /></span>
                   <Badge variant="outline">Not configured</Badge>
                 </div>
                 <p className="mt-4 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">{role.team}</p>

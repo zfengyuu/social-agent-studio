@@ -38,9 +38,9 @@ export default function ProductsPreviewPage() {
       <PreviewNotice featureIds={["F03-03"]} />
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <SummaryTile icon={<Package2 />} label="Product catalog" value="Not connected" tone="text-sky-700 bg-sky-500/10" />
-        <SummaryTile icon={<BookOpenCheck />} label="Approved facts" value="Unavailable" tone="text-emerald-700 bg-emerald-500/10" />
-        <SummaryTile icon={<FileQuestion />} label="Open questions" value="Unavailable" tone="text-amber-700 bg-amber-500/10" />
+        <SummaryTile icon={<Package2 />} label="Product catalog" value="Not connected" />
+        <SummaryTile icon={<BookOpenCheck />} label="Approved facts" value="Unavailable" />
+        <SummaryTile icon={<FileQuestion />} label="Open questions" value="Unavailable" />
       </div>
 
       <section className="overflow-hidden rounded-xl border bg-card" aria-label="Product knowledge browser">
@@ -80,8 +80,8 @@ export default function ProductsPreviewPage() {
                 <div><p className="text-xs font-medium uppercase tracking-[0.15em] text-muted-foreground">Product record</p><h2 className="mt-1 text-xl font-semibold">{selectedProductId ? demoProduct.name : "Select a product"}</h2></div>
                 <Badge variant="outline">Not approved</Badge>
               </div>
-              <div className="mt-5 rounded-xl border border-amber-300/60 bg-amber-50/50 p-4 dark:border-amber-900 dark:bg-amber-950/20">
-                <p className="flex items-center gap-2 text-sm font-semibold"><Sparkles aria-hidden="true" className="size-4" /> Example content only</p>
+              <div className="mt-5 rounded-lg border border-border bg-muted/30 p-4">
+                <p className="flex items-center gap-2 text-sm font-semibold"><Sparkles aria-hidden="true" className="size-4 text-muted-foreground" /> Example content only</p>
                 <p className="mt-1 text-sm leading-6 text-muted-foreground">Replace this fixture with verified product details. No actual name, price, or product claim is present.</p>
               </div>
               <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -110,8 +110,8 @@ export default function ProductsPreviewPage() {
   );
 }
 
-function SummaryTile({ icon, label, value, tone }: { icon: ReactNode; label: string; value: string; tone: string }) {
-  return <article className="rounded-xl border bg-card p-4"><span className={`flex size-9 items-center justify-center rounded-lg ${tone}`}>{icon}</span><p className="mt-3 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">{label}</p><p className="mt-1 text-lg font-semibold">{value}</p></article>;
+function SummaryTile({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
+  return <article className="rounded-lg border border-border bg-card p-4"><span className="flex size-9 items-center justify-center rounded-md bg-muted text-muted-foreground">{icon}</span><p className="mt-3 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">{label}</p><p className="mt-1 text-lg font-semibold">{value}</p></article>;
 }
 
 function FactTile({ index, text }: { index: number; text: string }) {
