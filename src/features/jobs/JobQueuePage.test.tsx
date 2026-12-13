@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import JobQueuePage from "./JobQueuePage";
+import { renderWithLocale } from "@/test/i18n-test-utils";
+import i18n from "@/i18n";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -88,8 +90,9 @@ function mockApi(options: ApiOptions = {}) {
 }
 
 describe("JobQueuePage", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     invokeMock.mockReset();
+    await i18n.changeLanguage("en");
   });
 
   it("loads the selected workspace, active profiles, and empty queue", async () => {
@@ -175,7 +178,7 @@ describe("JobQueuePage", () => {
     expect(requestKeys).toHaveLength(2);
     expect(requestKeys[1]).toBe(requestKeys[0]);
     expect(acceptedCount).toBe(1);
-    expect(screen.getAllByRole("article", { name: /Ambiguous request batch/ })).toHaveLength(1);
+    expect(screen.getAllByRole("article", { name: /Ambiguous request/ })).toHaveLength(1);
   });
 
   it("rotates the idempotency key when the create payload changes", async () => {
@@ -320,5 +323,57 @@ describe("JobQueuePage", () => {
     expect((await screen.findAllByText("Unknown result")).length).toBe(2);
     expect(screen.queryByRole("button", { name: "Run batch" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("localizes queue controls and states while keeping batch names, URLs, and IDs intact", async () => {
+    const completedBatch = {
+      ...batch,
+      state: "completed",
+      jobs: [{ ...baseJob, state: "succeeded" }],
+    };
+    mockApi({ batches: [completedBatch] });
+    await renderWithLocale(<JobQueuePage />, "vi");
+
+    expect(await screen.findByRole("heading", { name: "Hàng đợi tác vụ" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Thêm lô đọc" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Tên lô" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "URL nguồn" })).toBeInTheDocument();
+    const card = screen.getByRole("article", { name: new RegExp(`${batch.name} lô đọc`) });
+    expect(within(card).getByText(batch.name)).toBeInTheDocument();
+    expect(within(card).getByText((_, element) => element?.tagName === "P" && Boolean(element.textContent?.includes(profile.name)))).toBeInTheDocument();
+    expect(within(card).getByText(baseJob.sourceUrl)).toHaveAttribute("href", baseJob.sourceUrl);
+    expect(within(card).getByText("Đã hoàn tất")).toBeInTheDocument();
+    expect(within(card).getByText("Đã đọc thành công")).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith("run_job_batch", expect.anything());
+
+    await act(async () => { await i18n.changeLanguage("en"); });
+    expect(await screen.findByRole("heading", { name: "Job queue" })).toBeInTheDocument();
+    expect(within(card).getByText("Completed")).toBeInTheDocument();
+    expect(within(card).getByText("Succeeded")).toBeInTheDocument();
+    expect(within(card).getByText(baseJob.sourceUrl)).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith(expect.stringMatching(/publish|send|reply/i), expect.anything());
+  });
+
+  it("retranslates a queued notice after changing locale without changing the create command", async () => {
+    mockApi({ operations: { create_profile_read_batch: () => batch } });
+    await renderWithLocale(<JobQueuePage />, "en");
+    fireEvent.change(await screen.findByRole("textbox", { name: "Batch name" }), { target: { value: "Research" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Source URLs" }), {
+      target: { value: "https://www.facebook.com/groups/123" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add read batch" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Batch queued.");
+    expect(invokeMock).toHaveBeenCalledWith("create_profile_read_batch", {
+      input: {
+        workspaceId: workspace.id,
+        profileId: profile.id,
+        name: "Research",
+        idempotencyKey: expect.any(String),
+        sourceUrls: ["https://www.facebook.com/groups/123"],
+      },
+    });
+    await act(async () => { await i18n.changeLanguage("vi"); });
+    expect(await screen.findByRole("status")).toHaveTextContent("Đã thêm lô đọc vào hàng đợi.");
   });
 });

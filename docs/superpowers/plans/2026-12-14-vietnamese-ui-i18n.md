@@ -214,11 +214,11 @@ export function formatDateTime(value: string, locale: UiLocale, timeZone?: strin
 
 **Interfaces:** Screens use namespaces `workspace`, `operations`, and `errors`; all times/numbers use locale helpers while schedule instants preserve the selected workspace IANA time zone.
 
-- [ ] **Step 1: Add operational locale tests.** Assert dashboard sections, catalog filters, recorder steps, job queue controls, schedule states, activity filters/run states, CSV controls, and each user-facing empty/loading/error/result label in both locales.
-- [ ] **Step 2: Assert domain values remain stable.** Verify schedule UTC/local instants, run IDs, workflow names, URLs, CSV headers where the export contract is English, and untrusted page text are not corrupted or translated. Translate only UI labels around these values.
-- [ ] **Step 3: Implement translations and formatters.** Replace static strings and browser-default date formatting in these screens; migrate touched error call sites to `appErrorKey` with `errors.*` keys that preserve the existing contextual fallback copy; retain all queue, scheduler, approval, no-auto-launch, and no-social-write safeguards.
-- [ ] **Step 4: Verify operations.** Run `npm test -- --reporter=dot src/features/dashboard src/features/automation src/features/schedules src/features/jobs src/features/activity`, then `npm run typecheck`.
-- [ ] **Step 5: Commit the operational screens.** Commit changes as `feat(i18n): localize workspace and operations screens`.
+- [x] **Step 1: Add operational locale tests.** Assert dashboard sections, catalog filters, recorder steps, job queue controls, schedule states, activity filters/run states, CSV controls, and user-facing empty/loading/error/result labels in both locales.
+- [x] **Step 2: Assert domain values remain stable.** Verify schedule UTC/local instants, run IDs, workflow names from source catalog, URLs, CSV headers where the export contract is English, and untrusted page text are not corrupted or translated. Translate only UI labels around these values.
+- [x] **Step 3: Implement translations and formatters.** Replace static strings and browser-default date formatting in these screens; migrate touched error call sites to `appErrorKey` with `errors.*` keys that preserve the existing contextual fallback copy; retain all queue, scheduler, approval, no-auto-launch, and no-social-write safeguards.
+- [x] **Step 4: Verify operations.** `npm test -- --reporter=dot src/features/dashboard src/features/activity src/features/automation src/features/schedules src/features/jobs src/i18n/resources.test.ts`: 10 files and 86 tests passed; `npm run typecheck`, tracker and diff checks passed. Independent review and pluralization re-review found no remaining concerns.
+- [x] **Step 5: Commit the operational screens.** Commit as `feat(i18n): localize workspace and operations screens`.
 
 ## Task 7: Localize all UI-only previews and the design-system screen
 

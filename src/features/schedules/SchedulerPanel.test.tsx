@@ -2,6 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import SchedulerPanel from "./SchedulerPanel";
+import { renderWithLocale } from "@/test/i18n-test-utils";
+import i18n from "@/i18n";
+import { formatDateTime } from "@/lib/locale-format";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -79,7 +82,10 @@ function mockApi(options: ApiOptions = {}) {
 }
 
 describe("SchedulerPanel", () => {
-  beforeEach(() => invokeMock.mockReset());
+  beforeEach(async () => {
+    invokeMock.mockReset();
+    await i18n.changeLanguage("en");
+  });
 
   it("loads the selected workspace schedules and explains the worker and missed-run behavior", async () => {
     mockApi({ schedules: [schedule] });
@@ -112,7 +118,13 @@ describe("SchedulerPanel", () => {
       target: { value: "https://www.facebook.com/groups/123\nhttps://www.youtube.com/watch?v=abc" },
     });
 
-    expect(await screen.findByText(/2027-01-02T03:30:00\.000Z/)).toBeInTheDocument();
+    const utcPreview = await waitFor(() => {
+      const element = document.querySelector('time[aria-label="UTC time"]');
+      expect(element).not.toBeNull();
+      return element;
+    });
+    expect(utcPreview?.getAttribute("datetime")).toBe("2027-01-02T03:30:00.000Z");
+    expect(utcPreview).toHaveTextContent(formatDateTime("2027-01-02T03:30:00Z", "en", "UTC"));
     expect(screen.getByText(/Workspace timezone: Asia\/Ho_Chi_Minh/)).toBeInTheDocument();
     expect(document.getElementById("schedule-time-preview")).toHaveTextContent("Asia/Ho_Chi_Minh");
     expect(invokeMock).toHaveBeenCalledWith("preview_schedule_time", {
@@ -308,5 +320,58 @@ describe("SchedulerPanel", () => {
     });
     await waitFor(() => expect(screen.getByLabelText("Profile")).toHaveValue(otherProfile.id));
     expect(screen.queryByRole("button", { name: "Cancel schedule" })).not.toBeInTheDocument();
+  });
+
+  it("localizes schedule controls and status while preserving local and UTC instants", async () => {
+    mockApi({ schedules: [schedule] });
+    await renderWithLocale(<SchedulerPanel workspace={workspace} />, "vi");
+
+    expect(await screen.findByRole("heading", { name: "Lịch một lần" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Tên lịch")).toBeInTheDocument();
+    expect(screen.getByLabelText("Thời gian địa phương")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "URL nguồn" })).toBeInTheDocument();
+    const row = await screen.findByRole("group", { name: schedule.name });
+    expect(within(row).getByText("Đã lên lịch")).toBeInTheDocument();
+    const localTime = within(row).getByLabelText(/2027-01-02T10:30/);
+    expect(localTime).toHaveAttribute("dateTime", "2027-01-02T03:30:00.000Z");
+    expect(localTime).toHaveTextContent(formatDateTime(schedule.scheduledForUtc, "vi", workspace.timezone));
+    expect(within(row).getByLabelText("Giờ UTC")).toHaveAttribute("dateTime", "2027-01-02T03:30:00.000Z");
+    expect(row).toHaveTextContent("Asia/Ho_Chi_Minh (UTC+07:00)");
+    expect(row).toHaveTextContent("2 nguồn");
+    expect(within(row).getByRole("button", { name: "Hủy lịch" })).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith("create_one_time_schedule", expect.anything());
+
+    await act(async () => { await i18n.changeLanguage("en"); });
+    expect(await screen.findByRole("heading", { name: "One-time schedules" })).toBeInTheDocument();
+    expect(within(row).getByText("Scheduled")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Cancel schedule" })).toBeInTheDocument();
+    expect(within(row).getByLabelText(/2027-01-02T10:30/)).toHaveTextContent(formatDateTime(schedule.scheduledForUtc, "en", workspace.timezone));
+    expect(within(row).getByLabelText("UTC time")).toHaveAttribute("dateTime", "2027-01-02T03:30:00.000Z");
+    expect(screen.getByLabelText("Schedule name")).toBeInTheDocument();
+  });
+
+  it("retranslates schedule-created feedback without changing the selected time or timezone", async () => {
+    mockApi();
+    await renderWithLocale(<SchedulerPanel workspace={workspace} />, "en");
+    fireEvent.change(await screen.findByLabelText("Schedule name"), { target: { value: "Morning review" } });
+    fireEvent.change(screen.getByLabelText("Local date and time"), { target: { value: "2027-01-02T10:30" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Source URLs" }), {
+      target: { value: "https://www.facebook.com/groups/123" },
+    });
+
+    expect(await screen.findByLabelText("UTC time")).toHaveAttribute("dateTime", "2027-01-02T03:30:00.000Z");
+    fireEvent.click(screen.getByRole("button", { name: "Schedule once" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("One-time schedule created.");
+    expect(invokeMock).toHaveBeenCalledWith("create_one_time_schedule", {
+      workspaceId: workspace.id,
+      profileId: profile.id,
+      name: "Morning review",
+      expectedTimezone: workspace.timezone,
+      localDateTime: "2027-01-02T10:30",
+      sourceUrls: ["https://www.facebook.com/groups/123"],
+    });
+
+    await act(async () => { await i18n.changeLanguage("vi"); });
+    expect(await screen.findByRole("status")).toHaveTextContent("Đã tạo lịch một lần.");
   });
 });

@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { appErrorMessage } from "@/lib/app-errors";
+import { appErrorKey } from "@/lib/app-errors";
+import { uiLocaleFromLanguage } from "@/i18n/locale";
+import { formatNumber } from "@/lib/locale-format";
 import {
   MAX_RECORDED_STEPS,
   appendRecorderStep,
@@ -25,10 +29,6 @@ type WorkspaceSummary = {
   contentLanguage: "en" | "vi";
 };
 
-function errorMessage(error: unknown): string {
-  return appErrorMessage(error, "Workflow recorder is unavailable.");
-}
-
 function isVersionConflict(error: unknown): boolean {
   return Boolean(
     error
@@ -38,15 +38,32 @@ function isVersionConflict(error: unknown): boolean {
   );
 }
 
-function describeStep(step: WorkflowRecordingStepInput | WorkflowRecordingStep): string {
-  if (step.action === "fill_redacted") return "Fill Sample title · value redacted";
-  if (step.action === "select_option") {
-    return `Choose Sample category · ${step.optionKey === "review" ? "Review" : "Draft"}`;
+type LocalizedMessage = {
+  namespace: "operations" | "errors";
+  key: string;
+  values?: Record<string, string | number>;
+};
+
+function describeStep(
+  step: WorkflowRecordingStepInput | WorkflowRecordingStep,
+  t: TFunction<"operations">,
+): string {
+  if (step.action === "fill_redacted") {
+    return t("recorder.stepFillRedacted", { field: t("recorder.sampleTitle") });
   }
-  return "Click Save local sample";
+  if (step.action === "select_option") {
+    return t("recorder.stepSelectOption", {
+      field: t("recorder.sampleCategory"),
+      option: step.optionKey === "review" ? t("recorder.reviewOption") : t("recorder.draftOption"),
+    });
+  }
+  return t("recorder.stepClick", { button: t("recorder.saveLocalSample") });
 }
 
 export default function WorkflowRecorderPage({ recordingId }: { recordingId: string }) {
+  const { t, i18n } = useTranslation("operations");
+  const { t: errorsT } = useTranslation("errors");
+  const locale = uiLocaleFromLanguage(i18n.language);
   const [workspace, setWorkspace] = useState<WorkspaceSummary | null>(null);
   const [savedRecording, setSavedRecording] = useState<WorkflowRecording | null>(null);
   const [fixtureState, setFixtureState] = useState<FixtureState>(createInitialFixtureState);
@@ -57,9 +74,30 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [latestConflict, setLatestConflict] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<LocalizedMessage | null>(null);
+  const [statusMessage, setStatusMessage] = useState<LocalizedMessage | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+
+  function safeErrorMessage(error: unknown, fallbackKey: string): LocalizedMessage {
+    return { namespace: "errors", key: appErrorKey(error, fallbackKey) };
+  }
+
+  function renderMessage(message: LocalizedMessage): string {
+    const values = message.values && Object.fromEntries(
+      Object.entries(message.values).map(([key, value]) => [
+        key,
+        typeof value === "number" ? formatNumber(value, locale) : value,
+      ]),
+    );
+    if (message.namespace === "errors") {
+      return values
+        ? errorsT(message.key, values)
+        : errorsT(message.key);
+    }
+    return values
+      ? t(message.key, values)
+      : t(message.key);
+  }
 
   useEffect(() => {
     let active = true;
@@ -67,14 +105,15 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
     setLoadFailed(false);
     setSaveFailed(false);
     setLatestConflict(false);
-    setError(null);
+    setErrorMessage(null);
+    setStatusMessage(null);
     setSavedRecording(null);
     void invoke<WorkspaceSummary | null>("get_selected_workspace")
       .then(async (selectedWorkspace) => {
         if (!active) return;
         setWorkspace(selectedWorkspace);
         if (!selectedWorkspace) {
-          setError("Select a workspace before opening a local recorder draft.");
+          setErrorMessage({ namespace: "operations", key: "recorder.noWorkspaceSelected" });
           setLoadFailed(true);
           return;
         }
@@ -87,7 +126,7 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
           !isSafeWorkflowRecording(loaded)
           || loaded.id !== recordingId
         ) {
-          setError("This draft contains an unsupported local recording.");
+          setErrorMessage({ namespace: "errors", key: "unsupportedLocalRecording" });
           setLoadFailed(true);
           return;
         }
@@ -98,7 +137,7 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
       })
       .catch((loadError: unknown) => {
         if (active) {
-          setError(errorMessage(loadError));
+          setErrorMessage(safeErrorMessage(loadError, "workflowRecorderUnavailable"));
           setLoadFailed(true);
         }
       })
@@ -117,13 +156,17 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
     const nextSteps = appendRecorderStep(pendingSteps, step);
     if (nextSteps.length > MAX_RECORDED_STEPS) {
       setRecording(false);
-      setError(`Recording stopped at the ${MAX_RECORDED_STEPS}-step limit.`);
+      setErrorMessage({
+        namespace: "operations",
+        key: "recorder.stepLimitReached",
+        values: { limit: MAX_RECORDED_STEPS },
+      });
       setLoadFailed(false);
       setSaveFailed(false);
       return;
     }
     setPendingSteps(nextSteps);
-    setError(null);
+    setErrorMessage(null);
     setLoadFailed(false);
     setSaveFailed(false);
   }
@@ -131,8 +174,8 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
   function startRecording() {
     setPendingSteps([]);
     setFixtureState(createInitialFixtureState());
-    setStatus(null);
-    setError(null);
+    setStatusMessage(null);
+    setErrorMessage(null);
     setSaveFailed(false);
     setLatestConflict(false);
     setRecording(true);
@@ -141,10 +184,10 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
   async function saveRecording() {
     if (!workspace || !savedRecording || pendingSteps.length === 0) return;
     setSaving(true);
-    setError(null);
+    setErrorMessage(null);
     setLoadFailed(false);
     setSaveFailed(false);
-    setStatus(null);
+    setStatusMessage(null);
     try {
       const result: unknown = await invoke("save_workflow_recording", {
         workspaceId: workspace.id,
@@ -153,7 +196,7 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
         steps: pendingSteps,
       });
       if (!isSafeWorkflowRecording(result) || result.id !== savedRecording.id) {
-        setError("The recorder returned an unsupported local recording.");
+        setErrorMessage({ namespace: "errors", key: "workflowRecordingInvalidResponse" });
         setLatestConflict(true);
         return;
       }
@@ -162,9 +205,13 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
       setFixtureState(createInitialFixtureState());
       setLatestConflict(false);
       setSaveFailed(false);
-      setStatus(`Saved version ${result.version}`);
+      setStatusMessage({
+        namespace: "operations",
+        key: "recorder.savedVersion",
+        values: { version: result.version },
+      });
     } catch (saveError) {
-      setError(errorMessage(saveError));
+      setErrorMessage(safeErrorMessage(saveError, "workflowRecorderUnavailable"));
       setLatestConflict(isVersionConflict(saveError));
       setSaveFailed(!isVersionConflict(saveError));
     } finally {
@@ -175,24 +222,28 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
   async function loadLatestVersion() {
     if (!workspace || !savedRecording) return;
     setSaving(true);
-    setStatus(null);
+    setStatusMessage(null);
     try {
       const latest: unknown = await invoke("get_workflow_recording", {
         workspaceId: workspace.id,
         recordingId: savedRecording.id,
       });
       if (!isSafeWorkflowRecording(latest) || latest.id !== savedRecording.id) {
-        setError("The latest local recording version is unavailable.");
+        setErrorMessage({ namespace: "errors", key: "latestWorkflowRecordingUnavailable" });
         setLatestConflict(true);
         return;
       }
       setSavedRecording(latest);
-      setError(null);
+      setErrorMessage(null);
       setSaveFailed(false);
       setLatestConflict(false);
-      setStatus(`Loaded version ${latest.version} · pending review preserved`);
+      setStatusMessage({
+        namespace: "operations",
+        key: "recorder.loadedVersion",
+        values: { version: latest.version },
+      });
     } catch (loadError) {
-      setError(errorMessage(loadError));
+      setErrorMessage(safeErrorMessage(loadError, "latestWorkflowRecordingUnavailable"));
       setLatestConflict(true);
     } finally {
       setSaving(false);
@@ -205,8 +256,11 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
     }
     const nextState = replayRecorderSteps(createInitialFixtureState(), savedRecording.steps);
     setFixtureState(nextState);
-    setStatus(nextState.saved ? "Fixture saved locally" : "Fixture replay complete");
-    setError(null);
+    setStatusMessage({
+      namespace: "operations",
+      key: nextState.saved ? "recorder.fixtureSaved" : "recorder.fixtureReplayComplete",
+    });
+    setErrorMessage(null);
   }
 
   const reviewSteps = pendingSteps.length > 0 ? pendingSteps : [];
@@ -215,37 +269,39 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
   return (
     <section className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 lg:p-6">
       <a className="w-fit text-sm text-primary underline-offset-4 hover:underline" href="#/automation">
-        ← Automation
+        {t("recorder.backToAutomation")}
       </a>
       <header className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">Local workflow recorder</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("recorder.title")}</h1>
           <Badge variant="outline">F02-08</Badge>
-          {savedRecording ? <Badge variant="secondary">Version {savedRecording.version}</Badge> : null}
+          {savedRecording ? <Badge variant="secondary">{t("recorder.version", {
+            version: formatNumber(savedRecording.version, locale),
+          })}</Badge> : null}
         </div>
         <p className="max-w-3xl text-sm leading-5 text-muted-foreground">
-          Record and replay the local fixture only. This screen does not open a profile, website, browser worker, queue or social action.
+          {t("recorder.description")}
         </p>
       </header>
 
       <Alert>
         <p className="text-sm leading-6">
-          Local fixture only. Text values are replaced with a fixed sample before replay and are never saved. Password, one-time code, email, file, hidden, sensitive autocomplete and other unregistered controls are excluded.
+          {t("recorder.safetyDisclosure")}
         </p>
       </Alert>
 
-      {loading ? <p role="status">Loading local recording…</p> : null}
-      {error ? (
+      {loading ? <p role="status">{t("recorder.loading")}</p> : null}
+      {errorMessage ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-3" role="alert">
-          <p className="text-sm text-destructive">{error}</p>
+          <p className="text-sm text-destructive">{renderMessage(errorMessage)}</p>
           {loadFailed ? (
             <Button type="button" variant="outline" size="sm" onClick={() => setReloadKey((key) => key + 1)}>
-              Retry
+              {t("recorder.retry")}
             </Button>
           ) : null}
           {latestConflict ? (
             <Button type="button" variant="outline" size="sm" onClick={() => void loadLatestVersion()} disabled={saving}>
-              Load latest version
+              {t("recorder.loadLatestVersion")}
             </Button>
           ) : null}
         </div>
@@ -253,9 +309,9 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
 
       {savedRecording && !loading ? (
         <>
-          <section className="flex flex-wrap items-center gap-2" aria-label="Recording controls">
+          <section className="flex flex-wrap items-center gap-2" aria-label={t("recorder.controls")}>
             <Button type="button" onClick={startRecording} disabled={recording || saving}>
-              Start recording
+              {t("recorder.startRecording")}
             </Button>
             <Button
               type="button"
@@ -263,7 +319,7 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
               onClick={() => setRecording(false)}
               disabled={!recording || saving}
             >
-              Stop recording
+              {t("recorder.stopRecording")}
             </Button>
             <Button
               type="button"
@@ -271,27 +327,33 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
               onClick={replaySavedRecording}
               disabled={!canReplay || recording || saving}
             >
-              Replay saved version
+              {t("recorder.replaySavedVersion")}
             </Button>
             <span className="text-sm text-muted-foreground" aria-live="polite">
-              {recording ? `Recording · ${pendingSteps.length}/${MAX_RECORDED_STEPS} steps` : "Not recording"}
+              {recording
+                ? t("recorder.recordingState", {
+                    count: pendingSteps.length,
+                    formattedCount: formatNumber(pendingSteps.length, locale),
+                    formattedLimit: formatNumber(MAX_RECORDED_STEPS, locale),
+                  })
+                : t("recorder.notRecording")}
             </span>
           </section>
 
           <section
-            aria-label="Local fixture only"
+            aria-label={t("recorder.fixtureRegion")}
             className="space-y-4 rounded-xl border border-border bg-card p-4"
             onInputCapture={(event) => capture(event.target, "input")}
             onChangeCapture={(event) => capture(event.target, "change")}
             onClickCapture={(event) => capture(event.target, "click")}
           >
             <div>
-              <h2 className="text-lg font-semibold">Sample test page</h2>
-              <p className="text-sm text-muted-foreground">This fixture runs inside the app and never sends a request.</p>
+              <h2 className="text-lg font-semibold">{t("recorder.samplePageTitle")}</h2>
+              <p className="text-sm text-muted-foreground">{t("recorder.samplePageDescription")}</p>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <label className="text-sm font-medium" htmlFor="sample-title">Sample title</label>
+                <label className="text-sm font-medium" htmlFor="sample-title">{t("recorder.sampleTitle")}</label>
                 <Input
                   id="sample-title"
                   type="text"
@@ -303,7 +365,7 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-sm font-medium" htmlFor="sample-category">Sample category</label>
+                <label className="text-sm font-medium" htmlFor="sample-category">{t("recorder.sampleCategory")}</label>
                 <select
                   id="sample-category"
                   data-recorder-target="sample-category"
@@ -315,22 +377,22 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
                   }))}
                   className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
-                  <option value="draft">Draft</option>
-                  <option value="review">Review</option>
+                  <option value="draft">{t("recorder.draftOption")}</option>
+                  <option value="review">{t("recorder.reviewOption")}</option>
                 </select>
               </div>
             </div>
 
             <fieldset className="space-y-3 rounded-lg border border-border p-3">
-              <legend className="px-1 text-sm font-medium">Fields excluded from recording</legend>
-              <p className="text-xs leading-5 text-muted-foreground">Use dummy values only. These fields are never recorded or persisted.</p>
+              <legend className="px-1 text-sm font-medium">{t("recorder.excludedFieldsTitle")}</legend>
+              <p className="text-xs leading-5 text-muted-foreground">{t("recorder.excludedFieldsDescription")}</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <label className="text-sm" htmlFor="excluded-password">Password (excluded)</label>
+                  <label className="text-sm" htmlFor="excluded-password">{t("recorder.passwordExcluded")}</label>
                   <Input id="excluded-password" type="password" autoComplete="current-password" />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-sm" htmlFor="excluded-code">One-time code (excluded)</label>
+                  <label className="text-sm" htmlFor="excluded-code">{t("recorder.oneTimeCodeExcluded")}</label>
                   <Input id="excluded-code" type="text" autoComplete="one-time-code" />
                 </div>
               </div>
@@ -341,58 +403,62 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
               data-recorder-target="save-local-sample"
               onClick={() => setFixtureState((current) => ({ ...current, saved: true }))}
             >
-              Save local sample
+              {t("recorder.saveLocalSample")}
             </Button>
             {fixtureState.saved ? (
-              <section aria-label="Fixture result" className="rounded-lg bg-muted px-3 py-2 text-sm">
-                Fixture saved locally
+              <section aria-label={t("recorder.fixtureResult")} className="rounded-lg bg-muted px-3 py-2 text-sm">
+                {t("recorder.fixtureSaved")}
               </section>
             ) : null}
           </section>
 
           {reviewSteps.length > 0 ? (
-            <section aria-label="Recording review" className="space-y-3 rounded-xl border border-border bg-card p-4">
+            <section aria-label={t("recorder.reviewRegion")} className="space-y-3 rounded-xl border border-border bg-card p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-semibold">Review recording</h2>
-                  <p className="text-sm text-muted-foreground">Only fixed action names and fixture keys are stored.</p>
+                  <h2 className="text-lg font-semibold">{t("recorder.reviewTitle")}</h2>
+                  <p className="text-sm text-muted-foreground">{t("recorder.reviewDescription")}</p>
                 </div>
                 <Button type="button" onClick={() => void saveRecording()} disabled={saving || recording || latestConflict}>
-                  {saving ? "Saving…" : saveFailed ? "Retry save" : "Save recording version"}
+                  {saving ? t("recorder.saving") : saveFailed ? t("recorder.retrySave") : t("recorder.saveVersion")}
                 </Button>
               </div>
-              <ol aria-label="Recorded steps" className="space-y-2">
+              <ol aria-label={t("recorder.recordedSteps")} className="space-y-2">
                 {reviewSteps.map((step, index) => (
                   <li key={`${step.action}-${step.targetKey}-${index}`} className="rounded-lg border border-border px-3 py-2 text-sm">
-                    <span className="mr-2 text-muted-foreground">{index + 1}.</span>
-                    {describeStep(step)}
+                    <span className="mr-2 text-muted-foreground">{formatNumber(index + 1, locale)}.</span>
+                    {describeStep(step, t)}
                   </li>
                 ))}
               </ol>
-              <p className="text-xs text-muted-foreground">Input values and credential fields are not shown or persisted.</p>
+              <p className="text-xs text-muted-foreground">{t("recorder.reviewPrivacyNote")}</p>
             </section>
           ) : null}
 
           {savedRecording.steps.length > 0 && pendingSteps.length === 0 ? (
-            <section aria-label="Saved recording steps" className="space-y-3 rounded-xl border border-border bg-card p-4">
+            <section aria-label={t("recorder.savedRecordingSteps")} className="space-y-3 rounded-xl border border-border bg-card p-4">
               <div>
-                <h2 className="text-lg font-semibold">Saved version review</h2>
-                <p className="text-sm text-muted-foreground">{savedRecording.name} · {savedRecording.steps.length} redacted steps</p>
+                <h2 className="text-lg font-semibold">{t("recorder.savedVersionReview")}</h2>
+                <p className="text-sm text-muted-foreground">{t("recorder.savedVersionSummary", {
+                  name: savedRecording.name,
+                  count: savedRecording.steps.length,
+                  formattedCount: formatNumber(savedRecording.steps.length, locale),
+                })}</p>
               </div>
-              <ol aria-label="Saved steps" className="space-y-2">
+              <ol aria-label={t("recorder.savedSteps")} className="space-y-2">
                 {savedRecording.steps.map((step) => (
                   <li key={step.ordinal} className="rounded-lg border border-border px-3 py-2 text-sm">
-                    <span className="mr-2 text-muted-foreground">{step.ordinal + 1}.</span>
-                    {describeStep(step)}
+                    <span className="mr-2 text-muted-foreground">{formatNumber(step.ordinal + 1, locale)}.</span>
+                    {describeStep(step, t)}
                   </li>
                 ))}
               </ol>
             </section>
           ) : null}
-          {status ? <p role="status" aria-live="polite">{status}</p> : null}
+          {statusMessage ? <p role="status" aria-live="polite">{renderMessage(statusMessage)}</p> : null}
         </>
       ) : null}
-      {workspace && !loading && !error ? <p className="text-xs text-muted-foreground">Workspace: {workspace.name}</p> : null}
+      {workspace && !loading && !errorMessage ? <p className="text-xs text-muted-foreground">{t("recorder.workspace", { name: workspace.name })}</p> : null}
     </section>
   );
 }

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import DashboardPage from "./DashboardPage";
+import { renderWithLocale } from "@/test/i18n-test-utils";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -144,5 +145,55 @@ describe("DashboardPage", () => {
     await waitFor(() => expect(resolveProfiles).toBeTypeOf("function"));
     resolveProfiles?.(profiles);
     expect(await screen.findByText("Social workspace")).toBeInTheDocument();
+  });
+
+  it("localizes the overview in Vietnamese while preserving workspace and profile data", async () => {
+    await renderWithLocale(<DashboardPage />, "vi");
+
+    expect(await screen.findByRole("heading", { name: "Tổng quan không gian làm việc" })).toBeInTheDocument();
+    expect(screen.getByText("Social workspace")).toBeInTheDocument();
+    expect(screen.getByText("Lưu trên thiết bị này")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Lối tắt không gian làm việc" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Mở tài khoản" })).toHaveAttribute("href", "#/profiles");
+    expect(screen.getByRole("link", { name: "Tự động hóa" })).toHaveAttribute("href", "#/automation");
+    expect(screen.getByRole("link", { name: "Hàng đợi công việc" })).toHaveAttribute("href", "#/jobs");
+    expect(screen.getByRole("link", { name: "Phê duyệt" })).toHaveAttribute("href", "#/approvals");
+
+    const profileRegion = screen.getByRole("region", { name: "Hồ sơ trình duyệt đang hoạt động" });
+    expect(within(profileRegion).getByText("2")).toBeInTheDocument();
+    expect(within(profileRegion).getByText("2 hồ sơ đang hoạt động trong không gian này")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Hoạt động gần đây" })).toBeInTheDocument();
+    expect(screen.getByText("Hoàn tất lượt chạy")).toBeInTheDocument();
+    expect(screen.getByText("Brand profile")).toBeInTheDocument();
+    expect(screen.getByText("Thành công")).toBeInTheDocument();
+    const occurredAt = screen.getByText((_content, element) => element?.tagName.toLowerCase() === "time");
+    expect(occurredAt).toHaveAttribute("dateTime", activity.occurredAt);
+    expect(occurredAt).not.toHaveTextContent(activity.occurredAt);
+    expect(screen.queryByText(activity.batchName)).not.toBeInTheDocument();
+    expect(invokeMock.mock.calls.map(([command]) => command)).toEqual([
+      "get_selected_workspace", "list_profiles", "list_activity_events",
+    ]);
+  });
+
+  it("localizes the no-workspace and loading states", async () => {
+    let resolveWorkspace: ((value: typeof workspace | null) => void) | undefined;
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "get_selected_workspace") {
+        return await new Promise<typeof workspace | null>((resolve) => { resolveWorkspace = resolve; }) as never;
+      }
+      if (command === "list_profiles") return profiles as never;
+      if (command === "list_activity_events") return [] as never;
+      return undefined as never;
+    });
+    await renderWithLocale(<DashboardPage />, "vi");
+
+    expect(screen.getByRole("status")).toHaveTextContent("Đang tải tổng quan không gian làm việc…");
+    resolveWorkspace?.(null);
+    expect(await screen.findByText("Chọn không gian làm việc")).toBeInTheDocument();
+    expect(screen.getByText("Chọn một không gian làm việc để xem tổng quan cục bộ.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Mở cài đặt không gian làm việc" })).toHaveAttribute("href", "#/settings");
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).not.toHaveBeenCalledWith("list_profiles", expect.anything());
+    expect(invokeMock).not.toHaveBeenCalledWith("list_activity_events", expect.anything());
   });
 });

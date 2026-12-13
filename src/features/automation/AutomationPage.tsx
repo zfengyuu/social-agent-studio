@@ -1,11 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
-import { appErrorMessage } from "@/lib/app-errors";
+import { appErrorKey } from "@/lib/app-errors";
+import { uiLocaleFromLanguage } from "@/i18n/locale";
+import { formatNumber } from "@/lib/locale-format";
 import SchedulerPanel from "@/features/schedules/SchedulerPanel";
 
 type WorkspaceSummary = {
@@ -68,24 +71,25 @@ const PLATFORMS = [
 ] as const;
 
 const CATEGORIES = [
-  ["publish", "Publish"],
-  ["engage", "Engage"],
-  ["browse", "Browse"],
-  ["inbox", "Inbox"],
-  ["account", "Account"],
-  ["media", "Media"],
+  ["publish", "automation.categories.publish"],
+  ["engage", "automation.categories.engage"],
+  ["browse", "automation.categories.browse"],
+  ["inbox", "automation.categories.inbox"],
+  ["account", "automation.categories.account"],
+  ["media", "automation.categories.media"],
 ] as const;
 
-function errorMessage(error: unknown): string {
-  return appErrorMessage(error, "Automation catalog is unavailable.");
-}
+const CATEGORY_LABEL_KEYS: Record<string, string> = Object.fromEntries(
+  CATEGORIES.map(([value, key]) => [value, key]),
+);
+
+const STATUS_LABEL_KEYS: Record<string, string> = {
+  BLOCKED: "automation.status.blocked",
+  DEFERRED: "automation.status.deferred",
+};
 
 function platformLabel(platform: string): string {
   return PLATFORMS.find(([value]) => value === platform)?.[1] ?? platform;
-}
-
-function categoryLabel(category: string): string {
-  return CATEGORIES.find(([value]) => value === category)?.[1] ?? category;
 }
 
 function WorkflowCard({
@@ -97,10 +101,12 @@ function WorkflowCard({
   workspace: WorkspaceSummary;
   onDraftCreated: (draft: WorkflowDraft) => void;
 }) {
+  const { t } = useTranslation("operations");
+  const { t: errorsT } = useTranslation("errors");
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
   const hasUnsupportedInputs = Object.keys(template.inputSchema?.properties ?? {}).length > 0;
 
   async function saveDraft(event: FormEvent<HTMLFormElement>) {
@@ -109,7 +115,7 @@ function WorkflowCard({
     if (!trimmedName || hasUnsupportedInputs) return;
 
     setSaving(true);
-    setError(null);
+    setErrorKey(null);
     try {
       const draft = await invoke<WorkflowDraft>("create_workflow_draft", {
         workspaceId: workspace.id,
@@ -121,11 +127,14 @@ function WorkflowCard({
       setCreating(false);
       setName("");
     } catch (saveError) {
-      setError(errorMessage(saveError));
+      setErrorKey(appErrorKey(saveError, "workflowDraftSaveFailed"));
     } finally {
       setSaving(false);
     }
   }
+
+  const categoryKey = CATEGORY_LABEL_KEYS[template.category];
+  const statusKey = STATUS_LABEL_KEYS[template.status];
 
   return (
     <article
@@ -137,11 +146,11 @@ function WorkflowCard({
           <p className="text-xs font-medium text-muted-foreground">{template.id}</p>
           <h2 className="text-base font-semibold leading-6">{template.title}</h2>
           <p className="text-sm text-muted-foreground">
-            {platformLabel(template.platform)} · {categoryLabel(template.category)}
+            {platformLabel(template.platform)} · {categoryKey ? t(categoryKey) : template.category}
           </p>
         </div>
         <Badge variant={template.status === "BLOCKED" ? "destructive" : "outline"}>
-          {template.status}
+          {statusKey ? t(statusKey) : template.status}
         </Badge>
       </div>
 
@@ -149,14 +158,14 @@ function WorkflowCard({
 
       {template.status === "BLOCKED" && template.dependsOn.length > 0 ? (
         <p className="text-sm">
-          <span className="font-medium">Declared dependencies: </span>
+          <span className="font-medium">{t("automation.declaredDependencies")}: </span>
           <span>{template.dependsOn.join(", ")}</span>
         </p>
       ) : null}
 
       {template.status === "DEFERRED" ? (
         <p className="rounded-lg bg-muted px-3 py-2 text-sm leading-5">
-          <span className="font-medium">Reference only: </span>
+          <span className="font-medium">{t("automation.referenceOnly")}: </span>
           <span>{template.safeguards.replace(/^Reference only:\s*/i, "")}</span>
         </p>
       ) : (
@@ -166,29 +175,29 @@ function WorkflowCard({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-        <Badge variant="secondary">Catalog only · not executable</Badge>
+        <Badge variant="secondary">{t("automation.catalogOnly")}</Badge>
         <Button
           type="button"
           variant="outline"
           size="sm"
           onClick={() => {
             setCreating((current) => !current);
-            setError(null);
+            setErrorKey(null);
           }}
         >
-          {creating ? "Cancel draft" : "Create local draft"}
+          {creating ? t("automation.cancelDraft") : t("automation.createLocalDraft")}
         </Button>
       </div>
 
       {creating ? (
         <form
-          aria-label="Create local workflow draft"
+          aria-label={t("automation.createDraftForm")}
           className="space-y-3 rounded-lg border border-border p-3"
           onSubmit={(event) => void saveDraft(event)}
         >
           <div className="space-y-1.5">
             <label htmlFor={`workflow-draft-name-${template.id}`} className="text-sm font-medium">
-              Draft name
+              {t("automation.draftName")}
             </label>
             <Input
               id={`workflow-draft-name-${template.id}`}
@@ -197,21 +206,21 @@ function WorkflowCard({
               maxLength={80}
               required
               autoComplete="off"
-              placeholder="Name this local draft"
+              placeholder={t("automation.draftNamePlaceholder")}
               disabled={saving}
             />
           </div>
           <p className="text-xs leading-5 text-muted-foreground">
-            No per-workflow inputs are approved yet. This saves only a local draft with empty parameters; it cannot run.
+            {t("automation.draftInputsDisclosure")}
           </p>
           {hasUnsupportedInputs ? (
             <p role="alert" className="text-sm text-destructive">
-              This template has inputs that this draft form cannot safely configure.
+              {t("automation.unsupportedInputs")}
             </p>
           ) : null}
-          {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+          {errorKey ? <p role="alert" className="text-sm text-destructive">{errorsT(errorKey)}</p> : null}
           <Button type="submit" size="sm" disabled={saving || hasUnsupportedInputs || !name.trim()}>
-            {saving ? "Saving…" : "Save local draft"}
+            {saving ? t("automation.savingDraft") : t("automation.saveLocalDraft")}
           </Button>
         </form>
       ) : null}
@@ -220,6 +229,9 @@ function WorkflowCard({
 }
 
 export default function AutomationPage() {
+  const { t, i18n } = useTranslation("operations");
+  const { t: errorsT } = useTranslation("errors");
+  const locale = uiLocaleFromLanguage(i18n.language);
   const [workspace, setWorkspace] = useState<WorkspaceSummary | null>(null);
   const [workspaceLoaded, setWorkspaceLoaded] = useState(false);
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
@@ -227,12 +239,12 @@ export default function AutomationPage() {
   const [recordings, setRecordings] = useState<WorkflowRecordingDraft[]>([]);
   const [recordingName, setRecordingName] = useState("");
   const [creatingRecording, setCreatingRecording] = useState(false);
-  const [recordingError, setRecordingError] = useState<string | null>(null);
+  const [recordingErrorKey, setRecordingErrorKey] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [platform, setPlatform] = useState("");
   const [category, setCategory] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -247,7 +259,7 @@ export default function AutomationPage() {
       .catch((loadError: unknown) => {
         if (!active) return;
         setWorkspaceLoaded(true);
-        setError(errorMessage(loadError));
+        setErrorKey(appErrorKey(loadError, "automationCatalogUnavailable"));
         setLoading(false);
       });
     return () => {
@@ -266,7 +278,7 @@ export default function AutomationPage() {
 
     let active = true;
     setLoading(true);
-    setError(null);
+    setErrorKey(null);
     void Promise.all([
       invoke<WorkflowTemplate[]>("list_workflow_templates", {
         search: search.trim() || null,
@@ -286,7 +298,7 @@ export default function AutomationPage() {
         if (active) {
           setDrafts([]);
           setRecordings([]);
-          setError(errorMessage(loadError));
+          setErrorKey(appErrorKey(loadError, "automationCatalogUnavailable"));
         }
       })
       .finally(() => {
@@ -299,7 +311,7 @@ export default function AutomationPage() {
 
   async function retryLoading() {
     setLoading(true);
-    setError(null);
+    setErrorKey(null);
     setDrafts([]);
     setRecordings([]);
     try {
@@ -309,7 +321,7 @@ export default function AutomationPage() {
       setReloadKey((key) => key + 1);
       if (!selected) setLoading(false);
     } catch (loadError) {
-      setError(errorMessage(loadError));
+      setErrorKey(appErrorKey(loadError, "automationCatalogUnavailable"));
       setLoading(false);
     }
   }
@@ -319,7 +331,7 @@ export default function AutomationPage() {
     const name = recordingName.trim();
     if (!workspace || !name) return;
     setCreatingRecording(true);
-    setRecordingError(null);
+    setRecordingErrorKey(null);
     try {
       const created = await invoke<WorkflowRecordingDraft>("create_workflow_recording", {
         workspaceId: workspace.id,
@@ -328,7 +340,7 @@ export default function AutomationPage() {
       setRecordings((current) => [created, ...current.filter((item) => item.id !== created.id)]);
       setRecordingName("");
     } catch (createError) {
-      setRecordingError(errorMessage(createError));
+      setRecordingErrorKey(appErrorKey(createError, "workflowRecordingCreateFailed"));
     } finally {
       setCreatingRecording(false);
     }
@@ -337,27 +349,27 @@ export default function AutomationPage() {
   const pageTitle = (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-      <h1 className="text-2xl font-semibold tracking-tight">Automation catalog</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">{t("automation.title")}</h1>
         <Badge variant="outline">F02-03</Badge>
       </div>
       <p className="max-w-3xl text-sm leading-5 text-muted-foreground">
-        Browse the 57 documented workflow references. Every entry is catalog-only; external actions are not available here.
+        {t("automation.description", { count: formatNumber(57, locale) })}
       </p>
     </div>
   );
 
   if (!workspaceLoaded && loading) {
-    return <section className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6">{pageTitle}<p role="status">Loading automation catalog…</p></section>;
+    return <section className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6">{pageTitle}<p role="status">{t("automation.loading")}</p></section>;
   }
 
-  if (workspaceLoaded && !workspace && !error) {
+  if (workspaceLoaded && !workspace && !errorKey) {
     return (
       <section className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6">
         {pageTitle}
         <Empty>
           <EmptyHeader>
-            <EmptyTitle>No workspace selected</EmptyTitle>
-            <EmptyDescription>Select a workspace to view automation drafts.</EmptyDescription>
+            <EmptyTitle>{t("automation.noWorkspaceTitle")}</EmptyTitle>
+            <EmptyDescription>{t("automation.noWorkspaceDescription")}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       </section>
@@ -370,26 +382,26 @@ export default function AutomationPage() {
 
       <Alert>
         <p className="text-sm leading-6">
-          These templates are planning references, not proof of working integrations. Categories are app-derived labels, not metadata from the observed reference. BLOCKED items list declared dependencies; DEFERRED items stay reference-only. No template can be run.
+          {t("automation.catalogDisclosure")}
         </p>
       </Alert>
 
       {workspace ? <SchedulerPanel workspace={workspace} /> : null}
 
       {workspace ? (
-        <section aria-label="Local fixture recordings" className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <section aria-label={t("automation.recordingsSection")} className="space-y-3 rounded-xl border border-border bg-card p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold">Local fixture recordings</h2>
+              <h2 className="text-lg font-semibold">{t("automation.recordingsTitle")}</h2>
               <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
-                Separate from the W001–W057 catalog. Record and replay only the embedded local sample fixture; these drafts cannot run on profiles or websites.
+                {t("automation.recordingsDescription")}
               </p>
             </div>
-            <Badge variant="secondary">Local only</Badge>
+            <Badge variant="secondary">{t("automation.localOnly")}</Badge>
           </div>
-          <form aria-label="Create a local fixture recording" className="flex flex-wrap items-end gap-3" onSubmit={(event) => void createRecording(event)}>
+          <form aria-label={t("automation.createRecordingForm")} className="flex flex-wrap items-end gap-3" onSubmit={(event) => void createRecording(event)}>
             <div className="min-w-56 flex-1 space-y-1.5">
-              <label htmlFor="workflow-recording-name" className="text-sm font-medium">Recording name</label>
+              <label htmlFor="workflow-recording-name" className="text-sm font-medium">{t("automation.recordingName")}</label>
               <Input
                 id="workflow-recording-name"
                 value={recordingName}
@@ -397,78 +409,82 @@ export default function AutomationPage() {
                 maxLength={80}
                 required
                 autoComplete="off"
-                placeholder="Name this local fixture recording"
+                placeholder={t("automation.recordingNamePlaceholder")}
                 disabled={creatingRecording}
               />
             </div>
             <Button type="submit" disabled={creatingRecording || !recordingName.trim()}>
-              {creatingRecording ? "Creating…" : "Create fixture recording"}
+              {creatingRecording ? t("automation.creatingRecording") : t("automation.createRecording")}
             </Button>
           </form>
-          {recordingError ? <p role="alert" className="text-sm text-destructive">{recordingError}</p> : null}
+          {recordingErrorKey ? <p role="alert" className="text-sm text-destructive">{errorsT(recordingErrorKey)}</p> : null}
           {recordings.length > 0 ? (
-            <ul className="space-y-2" aria-label="Saved local fixture recordings">
+            <ul className="space-y-2" aria-label={t("automation.savedRecordings")}>
               {recordings.map((recording) => (
                 <li key={recording.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
                   <div>
                     <p className="font-medium">{recording.name}</p>
-                    <p className="text-xs text-muted-foreground">Version {recording.version} · {recording.stepCount} redacted steps · draft only</p>
+                    <p className="text-xs text-muted-foreground">{t("automation.recordingSummary", {
+                      version: formatNumber(recording.version, locale),
+                      count: recording.stepCount,
+                      formattedCount: formatNumber(recording.stepCount, locale),
+                    })}</p>
                   </div>
                   <a className="text-sm text-primary underline-offset-4 hover:underline" href={`#/automation/recorder/${recording.id}`}>
-                    Open local recorder
+                    {t("automation.openRecorder")}
                   </a>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-muted-foreground">No local fixture recordings saved in this workspace.</p>
+            <p className="text-sm text-muted-foreground">{t("automation.recordingsEmpty")}</p>
           )}
         </section>
       ) : null}
 
-      {error ? (
+      {errorKey ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-3" role="alert">
-          <p className="text-sm text-destructive">{error}</p>
+          <p className="text-sm text-destructive">{errorsT(errorKey)}</p>
           <Button type="button" variant="outline" size="sm" onClick={() => void retryLoading()}>
-            Retry
+            {t("automation.retry")}
           </Button>
         </div>
       ) : null}
 
-      <section aria-label="Workflow filters" className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-[minmax(14rem,1fr)_12rem_12rem]">
+      <section aria-label={t("automation.filters")} className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-[minmax(14rem,1fr)_12rem_12rem]">
         <div className="space-y-1.5">
-          <label htmlFor="workflow-search" className="text-sm font-medium">Search workflows</label>
+          <label htmlFor="workflow-search" className="text-sm font-medium">{t("automation.search")}</label>
           <Input
             id="workflow-search"
             type="search"
             role="searchbox"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search by name or reference ID"
+            placeholder={t("automation.searchPlaceholder")}
           />
         </div>
         <div className="space-y-1.5">
-          <label htmlFor="workflow-platform" className="text-sm font-medium">Platform</label>
+          <label htmlFor="workflow-platform" className="text-sm font-medium">{t("automation.platform")}</label>
           <select
             id="workflow-platform"
             value={platform}
             onChange={(event) => setPlatform(event.target.value)}
             className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
-            <option value="">All platforms</option>
+            <option value="">{t("automation.allPlatforms")}</option>
             {PLATFORMS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </div>
         <div className="space-y-1.5">
-          <label htmlFor="workflow-category" className="text-sm font-medium">Category</label>
+          <label htmlFor="workflow-category" className="text-sm font-medium">{t("automation.category")}</label>
           <select
             id="workflow-category"
             value={category}
             onChange={(event) => setCategory(event.target.value)}
             className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
-            <option value="">All categories</option>
-            {CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            <option value="">{t("automation.allCategories")}</option>
+            {CATEGORIES.map(([value, labelKey]) => <option key={value} value={value}>{t(labelKey)}</option>)}
           </select>
         </div>
       </section>
@@ -476,35 +492,41 @@ export default function AutomationPage() {
       {workspace ? (
         <section aria-labelledby="saved-drafts-heading" className="space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <h2 id="saved-drafts-heading" className="text-lg font-semibold">Local drafts</h2>
-            <Badge variant="secondary">{drafts.length}</Badge>
+            <h2 id="saved-drafts-heading" className="text-lg font-semibold">{t("automation.localDrafts")}</h2>
+            <Badge variant="secondary">{formatNumber(drafts.length, locale)}</Badge>
           </div>
           {drafts.length > 0 ? (
-            <ul className="flex flex-wrap gap-2" aria-label="Saved local drafts">
+            <ul className="flex flex-wrap gap-2" aria-label={t("automation.savedDrafts")}>
               {drafts.map((draft) => (
                 <li key={draft.id} className="rounded-lg border border-border bg-card px-3 py-2 text-sm">
                   <span className="font-medium">{draft.name}</span>
-                  <span className="ml-2 text-muted-foreground">{draft.templateKey} · Draft v{draft.version} · cannot run</span>
+                  <span className="ml-2 text-muted-foreground">{t("automation.draftSummary", {
+                    templateKey: draft.templateKey,
+                    version: formatNumber(draft.version, locale),
+                  })}</span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-muted-foreground">No local workflow drafts saved in this workspace.</p>
+            <p className="text-sm text-muted-foreground">{t("automation.draftsEmpty")}</p>
           )}
         </section>
       ) : null}
 
       <section aria-labelledby="workflow-results-heading" className="space-y-3">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="workflow-results-heading" className="text-lg font-semibold">Reference templates</h2>
-          <Badge variant="outline">{templates.length} shown</Badge>
+          <h2 id="workflow-results-heading" className="text-lg font-semibold">{t("automation.referenceTemplates")}</h2>
+          <Badge variant="outline">{t("automation.resultsCount", {
+            count: templates.length,
+            formattedCount: formatNumber(templates.length, locale),
+          })}</Badge>
         </div>
-        {loading ? <p role="status">Loading workflow references…</p> : null}
+        {loading ? <p role="status">{t("automation.loadingReferences")}</p> : null}
         {!loading && templates.length === 0 ? (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>No workflow references found</EmptyTitle>
-              <EmptyDescription>Change the search or filters to see available references.</EmptyDescription>
+            <EmptyTitle>{t("automation.noReferencesTitle")}</EmptyTitle>
+            <EmptyDescription>{t("automation.noReferencesDescription")}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : null}

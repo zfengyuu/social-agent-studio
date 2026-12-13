@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import WorkflowRecorderPage from "./WorkflowRecorderPage";
 import type { WorkflowRecording } from "./recorder";
+import { renderWithLocale } from "@/test/i18n-test-utils";
+import i18n from "@/i18n";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -21,6 +23,10 @@ const emptyRecording: WorkflowRecording = {
   version: 1,
   fixtureId: "local_sample_v1",
   steps: [],
+};
+const singleStepRecording: WorkflowRecording = {
+  ...emptyRecording,
+  steps: [{ ordinal: 0, action: "click", targetKey: "save-local-sample", optionKey: null }],
 };
 
 function mockApi(options: {
@@ -49,14 +55,17 @@ function mockApi(options: {
 }
 
 describe("WorkflowRecorderPage", () => {
-  beforeEach(() => invokeMock.mockReset());
+  beforeEach(async () => {
+    invokeMock.mockReset();
+    await i18n.changeLanguage("en");
+  });
 
   it("records only redacted fixture metadata, reviews, saves a version, and replays locally", async () => {
     mockApi();
     render(<WorkflowRecorderPage recordingId={recordingId} />);
 
     expect(await screen.findByRole("heading", { name: "Local workflow recorder" })).toBeInTheDocument();
-    expect(screen.getByText(/This screen does not open a profile/i)).toBeInTheDocument();
+    expect(screen.getByText(/This screen does not open profiles/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Start recording" }));
 
     fireEvent.input(screen.getByRole("textbox", { name: "Sample title" }), {
@@ -205,7 +214,7 @@ describe("WorkflowRecorderPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start recording" }));
     const saveFixture = screen.getByRole("button", { name: "Save local sample" });
     for (let index = 0; index < 50; index += 1) fireEvent.click(saveFixture);
-    expect(screen.getByText("Recording · 50/50 steps")).toBeInTheDocument();
+    expect(screen.getByText("Recording 50 of 50 steps")).toBeInTheDocument();
 
     fireEvent.click(saveFixture);
     expect(screen.getByText("Recording stopped at the 50-step limit.")).toBeInTheDocument();
@@ -263,5 +272,94 @@ describe("WorkflowRecorderPage", () => {
 
     expect(await screen.findByText("This draft contains an unsupported local recording.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Replay saved version" })).not.toBeInTheDocument();
+  });
+
+  it("localizes recorder controls and result notices while preserving redacted step data", async () => {
+    mockApi();
+    await renderWithLocale(<WorkflowRecorderPage recordingId={recordingId} />, "vi");
+
+    expect(await screen.findByRole("heading", { name: "Trình ghi quy trình cục bộ" })).toBeInTheDocument();
+    expect(screen.getByText(/Màn hình này không mở hồ sơ, website, worker trình duyệt, hàng đợi hoặc hành động mạng xã hội/i)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Điều khiển bản ghi" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Bắt đầu ghi" }));
+
+    fireEvent.input(screen.getByRole("textbox", { name: "Tiêu đề mẫu" }), {
+      target: { value: "Do not persist this title" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Danh mục mẫu" }), {
+      target: { value: "review" },
+    });
+    fireEvent.input(screen.getByLabelText("Mật khẩu (loại trừ)"), {
+      target: { value: "dummy-password-not-saved" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu mẫu cục bộ" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dừng ghi" }));
+
+    const review = await screen.findByRole("region", { name: "Xem xét bản ghi" });
+    expect(within(review).getByText("Nhập Tiêu đề mẫu · giá trị đã ẩn")).toBeInTheDocument();
+    expect(within(review).getByText("Chọn Danh mục mẫu · Đánh giá")).toBeInTheDocument();
+    expect(within(review).getByText("Nhấn Lưu mẫu cục bộ")).toBeInTheDocument();
+    expect(screen.queryByText("Do not persist this title")).not.toBeInTheDocument();
+    expect(screen.queryByText("dummy-password-not-saved")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Lưu phiên bản bản ghi" }));
+    expect(await screen.findByText("Đã lưu phiên bản 2")).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("save_workflow_recording", {
+      workspaceId: workspace.id,
+      recordingId,
+      expectedVersion: 1,
+      steps: [
+        { action: "fill_redacted", targetKey: "sample-title", optionKey: null },
+        { action: "select_option", targetKey: "sample-category", optionKey: "review" },
+        { action: "click", targetKey: "save-local-sample", optionKey: null },
+      ],
+    });
+    const replay = screen.getByRole("button", { name: "Phát lại phiên bản đã lưu" });
+    expect(replay).toBeEnabled();
+    fireEvent.click(replay);
+    expect(await screen.findByRole("status")).toHaveTextContent("Đã lưu mẫu cục bộ");
+
+    await i18n.changeLanguage("en");
+    expect(await screen.findByRole("heading", { name: "Local workflow recorder" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start recording" })).toBeEnabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Fixture saved locally");
+    expect(screen.getByText("Version 2")).toBeInTheDocument();
+  });
+
+  it("localizes safe recorder errors and keeps the redacted review retryable", async () => {
+    mockApi({ saveError: { code: "database_unavailable" } });
+    await renderWithLocale(<WorkflowRecorderPage recordingId={recordingId} />, "vi");
+    await screen.findByRole("heading", { name: "Trình ghi quy trình cục bộ" });
+    fireEvent.click(screen.getByRole("button", { name: "Bắt đầu ghi" }));
+    fireEvent.input(screen.getByRole("textbox", { name: "Tiêu đề mẫu" }), {
+      target: { value: "Transient input" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Dừng ghi" }));
+    fireEvent.click(screen.getByRole("button", { name: "Lưu phiên bản bản ghi" }));
+
+    expect(await screen.findByText("Cơ sở dữ liệu cục bộ không khả dụng. Hãy kiểm tra quyền truy cập dữ liệu ứng dụng rồi thử lại.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Thử lưu lại" })).toBeEnabled();
+    expect(screen.getByRole("region", { name: "Xem xét bản ghi" })).toBeInTheDocument();
+    expect(screen.queryByText("Transient input")).not.toBeInTheDocument();
+  });
+
+  it("uses singular saved and in-progress step labels in both locales", async () => {
+    mockApi({ recording: singleStepRecording });
+    await renderWithLocale(<WorkflowRecorderPage recordingId={recordingId} />, "vi");
+    await screen.findByText("Local test workflow · 1 bước đã lưu");
+    await i18n.changeLanguage("en");
+    expect(await screen.findByText("Local test workflow · 1 saved step")).toBeInTheDocument();
+
+    await i18n.changeLanguage("vi");
+
+    fireEvent.click(screen.getByRole("button", { name: "Bắt đầu ghi" }));
+    fireEvent.input(screen.getByRole("textbox", { name: "Tiêu đề mẫu" }), {
+      target: { value: "Temporary title" },
+    });
+    expect(screen.getByText("Đang ghi 1/50 bước")).toBeInTheDocument();
+
+    await i18n.changeLanguage("en");
+    expect(screen.getByText("Recording 1 step (limit 50)")).toBeInTheDocument();
+    expect(screen.queryByText("Temporary title")).not.toBeInTheDocument();
   });
 });

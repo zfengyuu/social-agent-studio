@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { appErrorMessage } from "@/lib/app-errors";
+import { appErrorKey } from "@/lib/app-errors";
+import { uiLocaleFromLanguage } from "@/i18n/locale";
+import { formatDateTime, formatDuration, formatNumber } from "@/lib/locale-format";
 import { serializeActivityCsv } from "./csv";
 
 type WorkspaceSummary = {
@@ -110,30 +113,15 @@ function stateLabel(state: string): string {
   return labels[state] ?? state.replace(/_/gu, " ");
 }
 
-function eventLabel(eventType: string): string {
+function exportEventLabel(eventType: string): string {
   return EVENT_TYPES.find(([value]) => value === eventType)?.[1]
     ?? eventType.replace(/_/gu, " ");
 }
 
-function formattedDate(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
-}
-
-function formattedDuration(value: number | null): string {
-  if (value === null) return "Not recorded";
-  if (value < 1000) return `${value} ms`;
-  if (value < 60_000) return `${(value / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} seconds`;
-  const minutes = Math.floor(value / 60_000);
-  const seconds = Math.floor((value % 60_000) / 1000);
-  return seconds ? `${minutes} min ${seconds} sec` : `${minutes} min`;
-}
-
-function errorMessage(error: unknown): string {
-  return appErrorMessage(error, "Activity history is unavailable.");
-}
-
 export default function ActivityPage() {
+  const { t, i18n } = useTranslation("operations");
+  const { t: errorsT } = useTranslation("errors");
+  const locale = uiLocaleFromLanguage(i18n.resolvedLanguage ?? i18n.language);
   const [workspace, setWorkspace] = useState<WorkspaceSummary | null>(null);
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
   const [events, setEvents] = useState<ActivityEvent[]>([]);
@@ -142,26 +130,26 @@ export default function ActivityPage() {
   const [outcome, setOutcome] = useState("");
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
   const [detail, setDetail] = useState<ActivityRunDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [actionErrorKey, setActionErrorKey] = useState<string | null>(null);
+  const [noticeKey, setNoticeKey] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let active = true;
     async function loadActivity() {
       setLoading(true);
-      setActionError(null);
-      setNotice(null);
+      setActionErrorKey(null);
+      setNoticeKey(null);
       setDetail(null);
       try {
         const selectedWorkspace = await invoke<WorkspaceSummary | null>("get_selected_workspace");
         if (!active) return;
         setWorkspace(selectedWorkspace);
         if (!selectedWorkspace) {
-          setError(null);
+          setErrorKey(null);
           setProfiles([]);
           setEvents([]);
           return;
@@ -177,7 +165,7 @@ export default function ActivityPage() {
           }),
         ]);
         if (!active) return;
-        setError(null);
+        setErrorKey(null);
         setProfiles(activeProfiles.filter((profile) => profile.status === "active"));
         setEvents(timeline);
       } catch (loadError) {
@@ -185,7 +173,7 @@ export default function ActivityPage() {
         setWorkspace(null);
         setProfiles([]);
         setEvents([]);
-        setError(errorMessage(loadError));
+        setErrorKey(appErrorKey(loadError, "activityHistoryUnavailable"));
       } finally {
         if (active) {
           setLoading(false);
@@ -199,7 +187,7 @@ export default function ActivityPage() {
 
   const csvRows = useMemo(() => events.map((event) => ({
     occurredAt: event.occurredAt,
-    event: eventLabel(event.eventType),
+    event: exportEventLabel(event.eventType),
     profile: event.profileName,
     batch: event.batchName,
     outcome: event.toState,
@@ -210,8 +198,8 @@ export default function ActivityPage() {
   async function showRunDetails(event: ActivityEvent) {
     if (!workspace || !event.jobRunId) return;
     setDetailLoading(true);
-    setActionError(null);
-    setNotice(null);
+    setActionErrorKey(null);
+    setNoticeKey(null);
     try {
       const result = await invoke<ActivityRunDetail>("get_activity_run_detail", {
         workspaceId: workspace.id,
@@ -220,7 +208,7 @@ export default function ActivityPage() {
       setDetail(result);
     } catch (detailError) {
       setDetail(null);
-      setActionError(errorMessage(detailError));
+      setActionErrorKey(appErrorKey(detailError, "activityHistoryUnavailable"));
     } finally {
       setDetailLoading(false);
     }
@@ -228,16 +216,16 @@ export default function ActivityPage() {
 
   async function openSource() {
     if (!workspace || !detail?.sourceUrl) return;
-    setActionError(null);
-    setNotice(null);
+    setActionErrorKey(null);
+    setNoticeKey(null);
     try {
       await invoke("open_activity_source", {
         workspaceId: workspace.id,
         jobId: detail.jobId,
       });
-      setNotice("Source page opened in your system browser.");
+      setNoticeKey("activity.sourceOpened");
     } catch (openError) {
-      setActionError(errorMessage(openError));
+      setActionErrorKey(appErrorKey(openError, "activityHistoryUnavailable"));
     }
   }
 
@@ -251,86 +239,102 @@ export default function ActivityPage() {
     URL.revokeObjectURL(url);
   }
 
+  const translatedValue = (key: string, fallback: string) =>
+    i18n.exists(key, { ns: "operations" }) ? t(key) : fallback;
+  const localizedStateLabel = (state: string) =>
+    translatedValue(`activity.states.${state}`, stateLabel(state));
+  const localizedEventLabel = (eventType: string) =>
+    translatedValue(`activity.eventTypes.${eventType}`, exportEventLabel(eventType));
+  const localizedOutcomeLabel = (outcomeValue: string, fallback: string) =>
+    translatedValue(`activity.outcomes.${outcomeValue}`, fallback);
+  const durationLabel = (value: number | null) => {
+    if (value === null) return t("activity.notRecorded");
+    if (value < 1_000) {
+      return `${formatNumber(value, locale)} ${t("activity.duration.milliseconds")}`;
+    }
+    return formatDuration(value, locale, (unit, count) => t(`activity.duration.${unit}`, { count }));
+  };
+
   if (loading && !hasLoaded) {
-    return <section className="mx-auto w-full max-w-7xl p-4 lg:p-6" aria-live="polite">Loading activity…</section>;
+    return <section className="mx-auto w-full max-w-7xl p-4 lg:p-6" aria-live="polite">{t("activity.loading")}</section>;
   }
 
   return (
     <section className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6" aria-busy={loading}>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight">Activity</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("activity.title")}</h1>
           <p className="max-w-3xl text-sm leading-5 text-muted-foreground">
-            Local audit history and structured run evidence for the selected workspace. Page content and credentials are never stored here.
+            {t("activity.description")}
           </p>
-          {workspace && <p className="text-xs text-muted-foreground">Workspace: {workspace.name}</p>}
+          {workspace && <p className="text-xs text-muted-foreground">{t("activity.workspaceLabel", { name: workspace.name })}</p>}
         </div>
         <Button variant="outline" onClick={exportCsv} disabled={loading || events.length === 0}>
-          Export filtered CSV
+          {t("activity.exportFilteredCsv")}
         </Button>
       </header>
 
-      {loading && <p className="text-sm text-muted-foreground" role="status">Updating activity…</p>}
-      {error && (
+      {loading && <p className="text-sm text-muted-foreground" role="status">{t("activity.updating")}</p>}
+      {errorKey && (
         <Alert variant="destructive">
-          <AlertTitle>Activity history is unavailable.</AlertTitle>
+          <AlertTitle>{t("activity.loadError")}</AlertTitle>
           <AlertDescription className="mt-2 flex flex-wrap items-center justify-between gap-3">
-            <span>{error}</span>
+            <span>{errorsT(errorKey)}</span>
             <Button variant="outline" size="sm" onClick={() => setReloadKey((value) => value + 1)}>
-              Retry activity
+              {t("activity.retryActivity")}
             </Button>
           </AlertDescription>
         </Alert>
       )}
-      {actionError && <Alert variant="destructive"><AlertDescription>{actionError}</AlertDescription></Alert>}
-      {notice && <p className="text-sm text-muted-foreground" role="status">{notice}</p>}
+      {actionErrorKey && <Alert variant="destructive"><AlertDescription>{errorsT(actionErrorKey)}</AlertDescription></Alert>}
+      {noticeKey && <p className="text-sm text-muted-foreground" role="status">{t(noticeKey)}</p>}
 
-      {!workspace && !error ? (
+      {!workspace && !errorKey ? (
         <Empty className="rounded-xl border bg-card">
           <EmptyHeader>
-            <EmptyTitle>Select a workspace</EmptyTitle>
-            <EmptyDescription>Choose a workspace before viewing activity history.</EmptyDescription>
+            <EmptyTitle>{t("activity.selectWorkspace")}</EmptyTitle>
+            <EmptyDescription>{t("activity.chooseWorkspaceDescription")}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : null}
 
-      {workspace && !error && (
+      {workspace && !errorKey && (
         <>
           <div className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-3">
             <label className="grid gap-1.5 text-sm">
-              <span>Profile</span>
+              <span>{t("activity.filters.profile")}</span>
               <select
-                aria-label="Profile"
+                aria-label={t("activity.filters.profile")}
                 className="h-9 rounded-md border border-input bg-background px-3 text-sm"
                 value={profileId}
                 onChange={(event) => setProfileId(event.currentTarget.value)}
               >
-                <option value="">All profiles</option>
+                <option value="">{t("activity.filters.allProfiles")}</option>
                 {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
               </select>
             </label>
             <label className="grid gap-1.5 text-sm">
-              <span>Event type</span>
+              <span>{t("activity.filters.eventType")}</span>
               <select
-                aria-label="Event type"
+                aria-label={t("activity.filters.eventType")}
                 className="h-9 rounded-md border border-input bg-background px-3 text-sm"
                 value={eventType}
                 onChange={(event) => setEventType(event.currentTarget.value)}
               >
-                <option value="">All event types</option>
-                {EVENT_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                <option value="">{t("activity.filters.allEventTypes")}</option>
+                {EVENT_TYPES.map(([value, label]) => <option key={value} value={value}>{localizedEventLabel(value) || label}</option>)}
               </select>
             </label>
             <label className="grid gap-1.5 text-sm">
-              <span>Outcome</span>
+              <span>{t("activity.filters.outcome")}</span>
               <select
-                aria-label="Outcome"
+                aria-label={t("activity.filters.outcome")}
                 className="h-9 rounded-md border border-input bg-background px-3 text-sm"
                 value={outcome}
                 onChange={(event) => setOutcome(event.currentTarget.value)}
               >
-                <option value="">All outcomes</option>
-                {OUTCOMES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                <option value="">{t("activity.filters.allOutcomes")}</option>
+                {OUTCOMES.map(([value, label]) => <option key={value} value={value}>{localizedOutcomeLabel(value, label)}</option>)}
               </select>
             </label>
           </div>
@@ -338,42 +342,45 @@ export default function ActivityPage() {
           {events.length === 0 ? (
             <Empty className="rounded-xl border bg-card">
               <EmptyHeader>
-                <EmptyTitle>No activity recorded yet.</EmptyTitle>
-                <EmptyDescription>New queue and run events will appear here for this workspace.</EmptyDescription>
+                <EmptyTitle>{t("activity.noActivity")}</EmptyTitle>
+                <EmptyDescription>{t("activity.emptyDescription")}</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
             <div className="overflow-hidden rounded-xl border bg-card">
               <div className="border-b px-4 py-3 text-sm text-muted-foreground" aria-live="polite">
-                {events.length} {events.length === 1 ? "event" : "events"} · newest first
+                {t("activity.eventCount", {
+                  count: events.length,
+                  formattedCount: formatNumber(events.length, locale),
+                })}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[760px] text-left text-sm">
                   <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
                     <tr>
-                      <th className="px-4 py-3 font-medium">Time</th>
-                      <th className="px-4 py-3 font-medium">Event</th>
-                      <th className="px-4 py-3 font-medium">Profile / batch</th>
-                      <th className="px-4 py-3 font-medium">Outcome</th>
-                      <th className="px-4 py-3 font-medium">Duration</th>
-                      <th className="px-4 py-3 font-medium">Details</th>
+                      <th className="px-4 py-3 font-medium">{t("activity.columns.time")}</th>
+                      <th className="px-4 py-3 font-medium">{t("activity.columns.event")}</th>
+                      <th className="px-4 py-3 font-medium">{t("activity.columns.profileBatch")}</th>
+                      <th className="px-4 py-3 font-medium">{t("activity.columns.outcome")}</th>
+                      <th className="px-4 py-3 font-medium">{t("activity.columns.duration")}</th>
+                      <th className="px-4 py-3 font-medium">{t("activity.columns.details")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
                     {events.map((event) => (
                       <tr key={event.id} className="align-top hover:bg-muted/30">
-                        <td className="whitespace-nowrap px-4 py-3"><time dateTime={event.occurredAt}>{formattedDate(event.occurredAt)}</time></td>
-                        <td className="px-4 py-3">{eventLabel(event.eventType)}</td>
+                        <td className="whitespace-nowrap px-4 py-3"><time dateTime={event.occurredAt}>{formatDateTime(event.occurredAt, locale)}</time></td>
+                        <td className="px-4 py-3">{localizedEventLabel(event.eventType)}</td>
                         <td className="px-4 py-3">
                           <div className="font-medium">{event.profileName}</div>
                           <div className="text-xs text-muted-foreground">{event.batchName}</div>
                         </td>
-                        <td className="px-4 py-3"><Badge variant="outline">{stateLabel(event.toState)}</Badge></td>
-                        <td className="whitespace-nowrap px-4 py-3">{formattedDuration(event.durationMs)}</td>
+                        <td className="px-4 py-3"><Badge variant="outline">{localizedStateLabel(event.toState)}</Badge></td>
+                        <td className="whitespace-nowrap px-4 py-3">{durationLabel(event.durationMs)}</td>
                         <td className="px-4 py-3">
                           {event.jobRunId ? (
                             <Button variant="outline" size="sm" onClick={() => void showRunDetails(event)} disabled={detailLoading}>
-                              View run details
+                              {t("activity.viewRunDetails")}
                             </Button>
                           ) : event.errorCode ? <span className="text-xs text-muted-foreground">{event.errorCode}</span> : "—"}
                         </td>
@@ -389,39 +396,43 @@ export default function ActivityPage() {
             <section className="rounded-xl border bg-card p-5" aria-labelledby="activity-run-details">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 id="activity-run-details" className="text-xl font-semibold">Run details</h2>
-                  <p className="mt-1 text-sm text-muted-foreground">{detail.profileName} · {detail.batchName} · attempt {detail.attempt}</p>
+                  <h2 id="activity-run-details" className="text-xl font-semibold">{t("activity.runDetails")}</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">{t("activity.runSummary", {
+                    profile: detail.profileName,
+                    batch: detail.batchName,
+                    attempt: formatNumber(detail.attempt, locale),
+                  })}</p>
                 </div>
                 <Button variant="outline" onClick={() => void openSource()} disabled={!detail.sourceUrl}>
-                  Open source page
+                  {t("activity.openSourcePage")}
                 </Button>
               </div>
               <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-                <div><div className="text-xs text-muted-foreground">Outcome</div><div className="mt-1">{stateLabel(detail.state)}</div></div>
-                <div><div className="text-xs text-muted-foreground">Duration</div><div className="mt-1">{formattedDuration(detail.durationMs)}</div></div>
-                <div><div className="text-xs text-muted-foreground">Started</div><div className="mt-1">{formattedDate(detail.startedAt)}</div></div>
-                <div><div className="text-xs text-muted-foreground">Finished</div><div className="mt-1">{detail.finishedAt ? formattedDate(detail.finishedAt) : "Still running"}</div></div>
+                <div><div className="text-xs text-muted-foreground">{t("activity.columns.outcome")}</div><div className="mt-1">{localizedStateLabel(detail.state)}</div></div>
+                <div><div className="text-xs text-muted-foreground">{t("activity.columns.duration")}</div><div className="mt-1">{durationLabel(detail.durationMs)}</div></div>
+                <div><div className="text-xs text-muted-foreground">{t("activity.started")}</div><div className="mt-1">{formatDateTime(detail.startedAt, locale)}</div></div>
+                <div><div className="text-xs text-muted-foreground">{t("activity.finished")}</div><div className="mt-1">{detail.finishedAt ? formatDateTime(detail.finishedAt, locale) : t("activity.stillRunning")}</div></div>
               </div>
-              {detail.errorCode && <p className="mt-3 text-sm">Error code: <code>{detail.errorCode}</code></p>}
+              {detail.errorCode && <p className="mt-3 text-sm">{t("activity.errorCode")}: <code>{detail.errorCode}</code></p>}
               <div className="mt-5 border-t pt-4">
-                <h3 className="font-medium">Structured run evidence</h3>
-                <p className="mt-1 text-xs text-muted-foreground">Step state and capture metadata only. Page content and screenshots are not shown here.</p>
+                <h3 className="font-medium">{t("activity.structuredEvidence")}</h3>
+                <p className="mt-1 text-xs text-muted-foreground">{t("activity.evidenceDisclosure")}</p>
                 {detail.steps.length === 0 ? (
-                  <p className="mt-3 text-sm text-muted-foreground">No structured step evidence was recorded for this run.</p>
+                  <p className="mt-3 text-sm text-muted-foreground">{t("activity.noStepEvidence")}</p>
                 ) : (
                   <ul className="mt-3 divide-y rounded-lg border">
                     {detail.steps.map((step) => (
                       <li key={step.stepKey} className="grid gap-2 p-3 text-sm sm:grid-cols-[1fr_1fr_1fr]">
-                        <div><span className="text-muted-foreground">Step: </span>{step.stepKey}</div>
-                        <div><span className="text-muted-foreground">State: </span>{stateLabel(step.state)}</div>
-                        <div><span className="text-muted-foreground">Duration: </span>{formattedDuration(step.durationMs)}</div>
-                        <div><span className="text-muted-foreground">Started: </span>{step.startedAt ? formattedDate(step.startedAt) : "Not recorded"}</div>
-                        <div><span className="text-muted-foreground">Finished: </span>{step.finishedAt ? formattedDate(step.finishedAt) : "Not recorded"}</div>
-                        {step.errorCode && <div><span className="text-muted-foreground">Error: </span><code>{step.errorCode}</code></div>}
-                        {step.completeness && <div><span className="text-muted-foreground">Completeness: </span>{step.completeness}</div>}
+                        <div><span className="text-muted-foreground">{t("activity.stepLabel")}: </span>{step.stepKey}</div>
+                        <div><span className="text-muted-foreground">{t("activity.stateLabel")}: </span>{localizedStateLabel(step.state)}</div>
+                        <div><span className="text-muted-foreground">{t("activity.columns.duration")}: </span>{durationLabel(step.durationMs)}</div>
+                        <div><span className="text-muted-foreground">{t("activity.started")}: </span>{step.startedAt ? formatDateTime(step.startedAt, locale) : t("activity.notRecorded")}</div>
+                        <div><span className="text-muted-foreground">{t("activity.finished")}: </span>{step.finishedAt ? formatDateTime(step.finishedAt, locale) : t("activity.notRecorded")}</div>
+                        {step.errorCode && <div><span className="text-muted-foreground">{t("activity.errorLabel")}: </span><code>{step.errorCode}</code></div>}
+                        {step.completeness && <div><span className="text-muted-foreground">{t("activity.completenessLabel")}: </span>{translatedValue(`activity.completeness.${step.completeness}`, step.completeness)}</div>}
                         {(step.resultByteCount !== null || step.resultCharacterCount !== null) && (
-                          <div><span className="text-muted-foreground">Captured metadata: </span>
-                            {step.resultByteCount ?? "—"} bytes · {step.resultCharacterCount ?? "—"} characters
+                          <div><span className="text-muted-foreground">{t("activity.capturedMetadata")}: </span>
+                            {step.resultByteCount === null ? "—" : formatNumber(step.resultByteCount, locale)} {t("activity.bytes")} · {step.resultCharacterCount === null ? "—" : formatNumber(step.resultCharacterCount, locale)} {t("activity.characters")}
                           </div>
                         )}
                       </li>

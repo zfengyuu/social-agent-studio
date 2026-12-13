@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import ActivityPage from "./ActivityPage";
+import { formatDateTime } from "@/lib/locale-format";
+import { renderWithLocale } from "@/test/i18n-test-utils";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -198,5 +200,62 @@ describe("ActivityPage", () => {
     expect(within(eventRows[1] as HTMLElement).getByText("Failed")).toBeInTheDocument();
     expect(within(eventRows[2] as HTMLElement).getByText("Interrupted")).toBeInTheDocument();
     expect(within(eventRows[3] as HTMLElement).getByText("Unknown result")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["vi", "Hoạt động", "Hồ sơ", "Loại sự kiện", "Kết quả", "Tất cả sự kiện", "Lần chạy hoàn tất", "Kết quả chưa rõ", "Xuất CSV đã lọc", "1 sự kiện · mới nhất trước", "Xem chi tiết lần chạy", "Chi tiết lần chạy", "Đã mở trang nguồn trong trình duyệt hệ thống."],
+    ["en", "Activity", "Profile", "Event type", "Outcome", "All event types", "Run finished", "Unknown result", "Export filtered CSV", "1 event · newest first", "View run details", "Run details", "Source page opened in your system browser."],
+  ] as const)("localizes %s activity controls while preserving run and profile data", async (
+    locale, title, profileFilterLabel, eventFilterLabel, outcomeFilterLabel, allEventTypesLabel,
+    eventLabel, unknownResultLabel, exportLabel, countLabel, detailsButtonLabel, detailsTitle, openedNotice,
+  ) => {
+    mockApi();
+    await renderWithLocale(<ActivityPage />, locale);
+
+    expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: exportLabel })).toBeEnabled();
+    expect(screen.getByRole("combobox", { name: profileFilterLabel })).toHaveValue("");
+    const eventFilter = screen.getByRole("combobox", { name: eventFilterLabel });
+    expect(within(eventFilter).getByRole("option", { name: allEventTypesLabel })).toHaveValue("");
+    expect(within(eventFilter).getByRole("option", { name: eventLabel })).toHaveValue("run_finished");
+    const outcomeFilter = screen.getByRole("combobox", { name: outcomeFilterLabel });
+    expect(within(outcomeFilter).getByRole("option", { name: unknownResultLabel })).toHaveValue("unknown_result");
+    expect(screen.getByText(countLabel)).toBeInTheDocument();
+
+    const eventRow = screen.getAllByRole("row")[1];
+    expect(eventRow).toBeDefined();
+    expect(within(eventRow as HTMLElement).getByText(profile.name)).toBeInTheDocument();
+    expect(within(eventRow as HTMLElement).getByText(event.batchName)).toBeInTheDocument();
+    expect(within(eventRow as HTMLElement).getByText(unknownResultLabel)).toBeInTheDocument();
+    const occurredAt = within(eventRow as HTMLElement).getByText((_content, element) => element?.tagName.toLowerCase() === "time");
+    expect(occurredAt).toHaveAttribute("dateTime", event.occurredAt);
+    expect(occurredAt).toHaveTextContent(formatDateTime(event.occurredAt, locale));
+    expect(occurredAt).not.toHaveTextContent(event.occurredAt);
+    expectOnlyActivityCommands();
+
+    fireEvent.click(within(eventRow as HTMLElement).getByRole("button", { name: detailsButtonLabel }));
+    expect(await screen.findByRole("heading", { name: detailsTitle })).toBeInTheDocument();
+    expect(within(eventRow as HTMLElement).getByText(profile.name)).toBeInTheDocument();
+    expect(screen.getByText(event.batchName)).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("get_activity_run_detail", {
+      workspaceId: workspace.id,
+      runId: event.jobRunId,
+    });
+    expect(screen.queryByText(/private page body sentinel|private accessibility snapshot sentinel/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: locale === "vi" ? "Mở trang nguồn" : "Open source page" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(openedNotice);
+    expectOnlyActivityCommands();
+  });
+
+  it("localizes safe error and empty states without surfacing backend detail", async () => {
+    mockApi({ events: [], failFirstWorkspaceRead: true });
+    await renderWithLocale(<ActivityPage />, "vi");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Không thể tải lịch sử hoạt động.");
+    expect(screen.queryByText("private database detail")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Thử tải lại hoạt động" }));
+    expect(await screen.findByText("Chưa ghi nhận hoạt động")).toBeInTheDocument();
+    expect(screen.getByText("Sự kiện hàng đợi và lần chạy mới sẽ xuất hiện tại đây trong không gian làm việc này.")).toBeInTheDocument();
   });
 });
