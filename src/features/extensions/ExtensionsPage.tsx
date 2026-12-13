@@ -73,6 +73,8 @@ export default function ExtensionsPage() {
   const [extensions, setExtensions] = useState<ExtensionSummary[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState("");
   const [assignments, setAssignments] = useState<string[]>([]);
+  const [assignmentsLoadFailed, setAssignmentsLoadFailed] = useState(false);
+  const [assignmentReloadKey, setAssignmentReloadKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [assignmentsLoading, setAssignmentsLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -140,6 +142,7 @@ export default function ExtensionsPage() {
   useEffect(() => {
     if (!workspace || !selectedProfileId) {
       setAssignments([]);
+      setAssignmentsLoadFailed(false);
       setAssignmentsLoading(false);
       return;
     }
@@ -147,6 +150,7 @@ export default function ExtensionsPage() {
     let active = true;
     setAssignmentsLoading(true);
     setAssignments([]);
+    setAssignmentsLoadFailed(false);
     setError(null);
     void invoke<string[]>("get_profile_extension_assignments", {
       workspaceId: workspace.id,
@@ -155,8 +159,10 @@ export default function ExtensionsPage() {
       .then((ids) => {
         if (active) setAssignments(ids);
       })
-      .catch((loadError: unknown) => {
-        if (active) setError(safeErrorMessage(loadError));
+      .catch(() => {
+        if (active) {
+          setAssignmentsLoadFailed(true);
+        }
       })
       .finally(() => {
         if (active) setAssignmentsLoading(false);
@@ -165,7 +171,7 @@ export default function ExtensionsPage() {
     return () => {
       active = false;
     };
-  }, [workspace?.id, selectedProfileId]);
+  }, [workspace?.id, selectedProfileId, assignmentReloadKey]);
 
   const selectedProfile = profiles.find(
     (profile) => profile.id === selectedProfileId,
@@ -213,7 +219,10 @@ export default function ExtensionsPage() {
   }
 
   async function handleAssignmentChange(extension: ExtensionSummary, checked: boolean) {
-    if (!workspace || !selectedProfile || !extension.approvedAt) return;
+    if (
+      !workspace || !selectedProfile || !extension.approvedAt
+      || assignmentsLoading || assignmentsLoadFailed
+    ) return;
     const nextAssignments = checked
       ? [...assignments.filter((id) => id !== extension.id), extension.id]
       : assignments.filter((id) => id !== extension.id);
@@ -303,6 +312,25 @@ export default function ExtensionsPage() {
       </section>
 
       {error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
+      {assignmentsLoadFailed && selectedProfile && (
+        <div role="alert" className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
+          <span>Could not load this profile’s extension assignments. Assignment changes are disabled until retry succeeds.</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={assignmentsLoading || saving}
+            onClick={() => setAssignmentReloadKey((key) => key + 1)}
+          >
+            Retry assignments
+          </Button>
+        </div>
+      )}
+      {assignmentsLoading && selectedProfile && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading assignments for {selectedProfile.name}…
+        </p>
+      )}
       {notice && <p role="status" className="rounded-lg border border-border bg-muted/40 p-3 text-sm">{notice}</p>}
 
       {loading ? (
@@ -421,7 +449,7 @@ export default function ExtensionsPage() {
                           className="mt-0.5 size-4 accent-primary disabled:opacity-50"
                           aria-label={`Enable ${item.name} for ${selectedProfile?.name ?? "selected profile"}`}
                           checked={assigned}
-                          disabled={!approved || !selectedProfile || assignmentsLoading || saving}
+                          disabled={!approved || !selectedProfile || assignmentsLoading || assignmentsLoadFailed || saving}
                           onChange={(event) => void handleAssignmentChange(item, event.target.checked)}
                         />
                         <span>

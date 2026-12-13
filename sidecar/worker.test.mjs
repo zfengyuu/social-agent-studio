@@ -509,6 +509,61 @@ describe("browser sidecar protocol", () => {
     await isolatedWorker.closeAll();
   });
 
+  it("replaces the running context when its approved extension assignments change", async () => {
+    const extensionRoot = join(root, "assignment-replacement-extensions");
+    const hashA = extensionHash;
+    const hashB = "fedcba9876543210".repeat(4);
+    for (const [hash, name] of [[hashA, "First fixture"], [hashB, "Second fixture"]]) {
+      const extensionPath = join(extensionRoot, hash);
+      await mkdir(extensionPath, { recursive: true });
+      await writeFile(join(extensionPath, "manifest.json"), JSON.stringify({
+        manifest_version: 3,
+        name,
+        version: "1.0",
+      }));
+    }
+
+    const launches = [];
+    const isolatedWorker = createBrowserWorker({
+      chromium: {
+        launchPersistentContext: async (_directory, options) => {
+          const context = {
+            closed: false,
+            on() {},
+            async close() { this.closed = true; },
+          };
+          launches.push({ context, options });
+          return context;
+        },
+      },
+      profileRoot: root,
+      extensionRoot,
+      headless: true,
+      channel: "chromium",
+      log: () => {},
+    });
+
+    const initial = await isolatedWorker.handle({
+      id: 1, version: PROTOCOL_VERSION, method: "launch_profile",
+      params: { profileId: profileA, storageKey: storageA, extensionHashes: [hashA] },
+    });
+    const reassigned = await isolatedWorker.handle({
+      id: 2, version: PROTOCOL_VERSION, method: "launch_profile",
+      params: { profileId: profileA, storageKey: storageA, extensionHashes: [hashB] },
+    });
+
+    assert.equal(initial.result.state, "running");
+    assert.equal(reassigned.result.state, "running");
+    assert.equal(launches.length, 2, "new assignments relaunch the browser context");
+    assert.equal(launches[0].context.closed, true, "the old context is closed before relaunch");
+    const canonicalSecondExtension = await realpath(join(extensionRoot, hashB));
+    assert.deepEqual(launches[1].options.args, [
+      `--disable-extensions-except=${canonicalSecondExtension}`,
+      `--load-extension=${canonicalSecondExtension}`,
+    ]);
+    await isolatedWorker.closeAll();
+  });
+
   it("keeps Chrome Stable for empty assignments and rejects arbitrary extension paths", async () => {
     let options;
     let launchCount = 0;
@@ -532,7 +587,7 @@ describe("browser sidecar protocol", () => {
     });
     assert.equal(empty.result.state, "running");
     assert.equal(options.channel, "chrome");
-    assert.equal("args" in options, false);
+    assert.deepEqual(options.args, ["--disable-extensions"]);
 
     const invalid = await isolatedWorker.handle({
       id: 18, version: PROTOCOL_VERSION, method: "launch_profile",
@@ -540,6 +595,50 @@ describe("browser sidecar protocol", () => {
     });
     assert.deepEqual(invalid.error, { code: "invalid_extension_reference" });
     assert.equal(launchCount, 1);
+    await isolatedWorker.closeAll();
+  });
+
+  it("keeps a revoked unpacked extension inactive after reusing persistent browser storage", async () => {
+    const extensionRoot = join(root, "revoked-extension-store");
+    const extensionPath = join(extensionRoot, extensionHash);
+    const profileRoot = join(root, "revoked-extension-profiles");
+    await mkdir(extensionPath, { recursive: true });
+    await writeFile(join(extensionPath, "manifest.json"), JSON.stringify({
+      manifest_version: 3,
+      name: "Revocation fixture",
+      version: "1.0.0",
+      content_scripts: [{ matches: ["http://127.0.0.1/*"], js: ["content.js"] }],
+    }));
+    await writeFile(join(extensionPath, "content.js"), "document.documentElement.dataset.sasRevokedExtension = 'active';");
+
+    const isolatedWorker = createBrowserWorker({
+      chromium,
+      profileRoot,
+      extensionRoot,
+      headless: false,
+      channel: "chrome",
+      allowHttpHosts: ["127.0.0.1"],
+      log: () => {},
+    });
+    const initial = await isolatedWorker.handle({
+      id: 1, version: PROTOCOL_VERSION, method: "launch_profile",
+      params: { profileId: profileA, storageKey: storageA, extensionHashes: [extensionHash] },
+    });
+    assert.equal(initial.result.state, "running");
+    const firstPage = isolatedWorker.contextForTest(profileA).pages()[0];
+    await firstPage.goto(origin);
+    await firstPage.waitForFunction(() => document.documentElement.dataset.sasRevokedExtension === "active", null, { timeout: 10_000 });
+    await firstPage.evaluate(() => localStorage.setItem("profile-marker", "preserved"));
+
+    const revoked = await isolatedWorker.handle({
+      id: 2, version: PROTOCOL_VERSION, method: "launch_profile",
+      params: { profileId: profileA, storageKey: storageA, extensionHashes: [] },
+    });
+    assert.equal(revoked.result.state, "running");
+    const reopenedPage = isolatedWorker.contextForTest(profileA).pages()[0];
+    await reopenedPage.goto(origin);
+    assert.equal(await reopenedPage.locator("html").getAttribute("data-sas-revoked-extension"), null);
+    assert.equal(await reopenedPage.evaluate(() => localStorage.getItem("profile-marker")), "preserved");
     await isolatedWorker.closeAll();
   });
 

@@ -174,6 +174,35 @@ describe("ExtensionsPage", () => {
       .toBeInTheDocument();
   });
 
+  it("keeps assignment controls closed when assignment state fails to load and retries safely", async () => {
+    const approved = { ...extension, approvedAt: "2026-12-09T12:00:00.000Z" };
+    let attempts = 0;
+    mockApi({
+      extensions: [approved],
+      operations: {
+        get_profile_extension_assignments: () => {
+          attempts += 1;
+          if (attempts === 1) throw new Error("assignment fixture unavailable");
+          return [extension.id];
+        },
+      },
+    });
+    render(<ExtensionsPage />);
+
+    const assignment = await screen.findByRole("checkbox", {
+      name: `Enable ${extension.name} for ${profile.name}`,
+    });
+    await screen.findByRole("alert");
+
+    expect(assignment).toBeDisabled();
+    expect(
+      invokeMock,
+    ).not.toHaveBeenCalledWith("set_profile_extension_assignments", expect.anything());
+    fireEvent.click(screen.getByRole("button", { name: "Retry assignments" }));
+    await waitFor(() => expect(assignment).toBeChecked());
+    expect(attempts).toBe(2);
+  });
+
   it("disables assignment for an extension that has not been approved", async () => {
     mockApi();
     render(<ExtensionsPage />);

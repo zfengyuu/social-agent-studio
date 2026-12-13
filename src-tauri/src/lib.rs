@@ -23,6 +23,51 @@ mod social_identity_targets;
 mod workflow_registry;
 mod workspace;
 
+use std::{collections::HashMap, sync::Arc};
+
+#[derive(Default)]
+struct BrowserCommandLocks(tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>);
+
+impl BrowserCommandLocks {
+    async fn lock_profile(&self, profile_id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut locks = self.0.lock().await;
+            locks
+                .entry(profile_id.to_owned())
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+                .clone()
+        };
+        lock.lock_owned().await
+    }
+}
+
+async fn cleanup_expired_profile_browser<F, Fut>(
+    command_locks: &BrowserCommandLocks,
+    leases: &profile_leases::ProfileLeaseManager,
+    database: &database::Database,
+    profile_id: &str,
+    close_runtime: F,
+) -> Result<(), errors::AppError>
+where
+    F: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Result<(), errors::AppError>>,
+{
+    let _browser_command_guard = command_locks.lock_profile(profile_id).await;
+    let Some(attempt_token) = leases
+        .begin_expired_browser_cleanup(database, profile_id)
+        .await
+        .map_err(errors::AppError::from)?
+    else {
+        return Ok(());
+    };
+    close_runtime(profile_id.to_owned()).await?;
+    leases
+        .finish_expired_browser_cleanup(database, profile_id, &attempt_token)
+        .await
+        .map_err(errors::AppError::from)?;
+    Ok(())
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CreateNetworkConfigInput {
@@ -1411,6 +1456,7 @@ async fn launch_profile_browser(
     vault: tauri::State<'_, secrets::SecretVault>,
     runtime: tauri::State<'_, browser::BrowserRuntime>,
     leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
+    command_locks: tauri::State<'_, BrowserCommandLocks>,
     profile_id: String,
 ) -> Result<profile_leases::ProfileLeaseStatus, errors::AppError> {
     use tauri::Manager;
@@ -1424,15 +1470,49 @@ async fn launch_profile_browser(
             browser::BrowserError::ProfileArchived,
         ));
     }
+    let cleanup_runtime = runtime.inner().clone();
+    cleanup_expired_profile_browser(
+        &command_locks,
+        leases.inner(),
+        &database,
+        &profile.id,
+        move |close_profile_id| async move {
+            tauri::async_runtime::spawn_blocking(move || {
+                cleanup_runtime.close_profile(&close_profile_id)
+            })
+            .await
+            .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
+            .map_err(errors::AppError::from)?;
+            Ok(())
+        },
+    )
+    .await?;
+    let _browser_command_guard = command_locks.lock_profile(&profile.id).await;
     let lease_manager = leases.inner().clone();
-    lease_manager
-        .claim_open(&database, &profile.id)
+    let attempt_token = match lease_manager
+        .claim_browser_launch(&database, &profile.id)
         .await
-        .map_err(errors::AppError::from)?;
+    {
+        Ok(profile_leases::BrowserLaunchClaim::Attempt(token)) => token,
+        Ok(profile_leases::BrowserLaunchClaim::AlreadyRunning) => {
+            return lease_manager
+                .status_for_workspace(&database, &profile.workspace_id, &profile.id)
+                .await
+                .map_err(errors::AppError::from);
+        }
+        Err(error) => return Err(errors::AppError::from(error)),
+    };
     let app_data_dir = match app.path().app_data_dir() {
         Ok(path) => path,
         Err(_) => {
-            let _ = lease_manager.stop(&database, &profile.id).await;
+            let _ = lease_manager
+                .cleanup_failed_browser_launch(
+                    &database,
+                    &profile.workspace_id,
+                    &profile.id,
+                    &attempt_token,
+                )
+                .await;
             return Err(errors::AppError::from(
                 browser::BrowserError::DirectoryUnavailable,
             ));
@@ -1448,7 +1528,14 @@ async fn launch_profile_browser(
     {
         Ok(hashes) => hashes,
         Err(error) => {
-            let _ = lease_manager.stop(&database, &profile.id).await;
+            let _ = lease_manager
+                .cleanup_failed_browser_launch(
+                    &database,
+                    &profile.workspace_id,
+                    &profile.id,
+                    &attempt_token,
+                )
+                .await;
             return Err(errors::AppError::from(error));
         }
     };
@@ -1461,7 +1548,14 @@ async fn launch_profile_browser(
     {
         Ok(proxy) => proxy,
         Err(error) => {
-            let _ = lease_manager.stop(&database, &profile.id).await;
+            let _ = lease_manager
+                .cleanup_failed_browser_launch(
+                    &database,
+                    &profile.workspace_id,
+                    &profile.id,
+                    &attempt_token,
+                )
+                .await;
             return Err(errors::AppError::from(error));
         }
     };
@@ -1472,14 +1566,28 @@ async fn launch_profile_browser(
             let proxy_config = match resolve_proxy_config(proxy, vault.inner()).await {
                 Ok(proxy) => proxy,
                 Err(error) => {
-                    let _ = lease_manager.stop(&database, &profile.id).await;
+                    let _ = lease_manager
+                        .cleanup_failed_browser_launch(
+                            &database,
+                            &profile.workspace_id,
+                            &profile.id,
+                            &attempt_token,
+                        )
+                        .await;
                     return Err(error);
                 }
             };
             let relay = match network_proxy::ProxyRelay::start(proxy_config).await {
                 Ok(relay) => relay,
                 Err(_) => {
-                    let _ = lease_manager.stop(&database, &profile.id).await;
+                    let _ = lease_manager
+                        .cleanup_failed_browser_launch(
+                            &database,
+                            &profile.workspace_id,
+                            &profile.id,
+                            &attempt_token,
+                        )
+                        .await;
                     return Err(errors::AppError::from(
                         browser::BrowserError::OperationFailed,
                     ));
@@ -1490,6 +1598,25 @@ async fn launch_profile_browser(
         None => None,
     };
     let runtime = runtime.inner().clone();
+    if let Err(error) = lease_manager
+        .mark_browser_launch_started(
+            &database,
+            &profile.workspace_id,
+            &profile.id,
+            &attempt_token,
+        )
+        .await
+    {
+        let _ = lease_manager
+            .cleanup_failed_browser_launch(
+                &database,
+                &profile.workspace_id,
+                &profile.id,
+                &attempt_token,
+            )
+            .await;
+        return Err(errors::AppError::from(error));
+    }
     let launch_runtime = runtime.clone();
     let launch_profile = profile.clone();
     let extension_root = extensions::extension_store_root(&app_data_dir);
@@ -1512,13 +1639,15 @@ async fn launch_profile_browser(
     let launch_result = match launch_join {
         Ok(result) => result,
         Err(_) => {
-            let cleanup_runtime = runtime.clone();
-            let cleanup_profile_id = profile.id.clone();
-            let _ = tauri::async_runtime::spawn_blocking(move || {
-                cleanup_runtime.close_profile(&cleanup_profile_id)
-            })
+            cleanup_started_browser_launch(
+                &runtime,
+                &lease_manager,
+                &database,
+                &profile.workspace_id,
+                &profile.id,
+                &attempt_token,
+            )
             .await;
-            let _ = lease_manager.stop(&database, &profile.id).await;
             return Err(errors::AppError::from(
                 browser::BrowserError::OperationFailed,
             ));
@@ -1526,38 +1655,100 @@ async fn launch_profile_browser(
     };
     match launch_result {
         Ok(browser::BrowserStatus::Running) => {
-            if let Err(error) = lease_manager.mark_running(&database, &profile.id).await {
-                let cleanup_runtime = runtime.clone();
-                let cleanup_profile_id = profile.id.clone();
-                let _ = tauri::async_runtime::spawn_blocking(move || {
-                    cleanup_runtime.close_profile(&cleanup_profile_id)
-                })
+            if let Err(error) = lease_manager
+                .mark_browser_launch_running(
+                    &database,
+                    &profile.workspace_id,
+                    &profile.id,
+                    &attempt_token,
+                )
+                .await
+            {
+                cleanup_started_browser_launch(
+                    &runtime,
+                    &lease_manager,
+                    &database,
+                    &profile.workspace_id,
+                    &profile.id,
+                    &attempt_token,
+                )
                 .await;
-                let _ = lease_manager.stop(&database, &profile.id).await;
                 return Err(errors::AppError::from(error));
             }
             lease_manager
-                .status(&database, &profile.id)
+                .status_for_workspace(&database, &profile.workspace_id, &profile.id)
                 .await
                 .map_err(errors::AppError::from)
         }
         Ok(browser::BrowserStatus::Closed) => {
-            let _ = lease_manager.stop(&database, &profile.id).await;
+            cleanup_started_browser_launch(
+                &runtime,
+                &lease_manager,
+                &database,
+                &profile.workspace_id,
+                &profile.id,
+                &attempt_token,
+            )
+            .await;
             Err(errors::AppError::from(
                 browser::BrowserError::OperationFailed,
             ))
         }
         Err(error) => {
-            let cleanup_runtime = runtime.clone();
-            let cleanup_profile_id = profile.id.clone();
-            let _ = tauri::async_runtime::spawn_blocking(move || {
-                cleanup_runtime.close_profile(&cleanup_profile_id)
-            })
+            cleanup_started_browser_launch(
+                &runtime,
+                &lease_manager,
+                &database,
+                &profile.workspace_id,
+                &profile.id,
+                &attempt_token,
+            )
             .await;
-            let _ = lease_manager.stop(&database, &profile.id).await;
             Err(errors::AppError::from(error))
         }
     }
+}
+
+async fn cleanup_started_browser_launch(
+    runtime: &browser::BrowserRuntime,
+    lease_manager: &profile_leases::ProfileLeaseManager,
+    database: &database::Database,
+    captured_workspace_id: &str,
+    profile_id: &str,
+    attempt_token: &str,
+) -> bool {
+    let should_close = lease_manager
+        .begin_failed_browser_launch_cleanup(
+            database,
+            captured_workspace_id,
+            profile_id,
+            attempt_token,
+        )
+        .await
+        .unwrap_or(false);
+    if !should_close {
+        return false;
+    }
+
+    let runtime = runtime.clone();
+    let close_profile_id = profile_id.to_owned();
+    let close_succeeded =
+        tauri::async_runtime::spawn_blocking(move || runtime.close_profile(&close_profile_id))
+            .await
+            .is_ok_and(|result| matches!(result, Ok(browser::BrowserStatus::Closed)));
+    if !close_succeeded {
+        return false;
+    }
+
+    lease_manager
+        .finish_failed_browser_launch_cleanup(
+            database,
+            captured_workspace_id,
+            profile_id,
+            attempt_token,
+        )
+        .await
+        .unwrap_or(false)
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -1565,12 +1756,14 @@ async fn close_profile_browser(
     state: tauri::State<'_, diagnostics::DatabaseState>,
     runtime: tauri::State<'_, browser::BrowserRuntime>,
     leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
+    command_locks: tauri::State<'_, BrowserCommandLocks>,
     profile_id: String,
 ) -> Result<profile_leases::ProfileLeaseStatus, errors::AppError> {
     let database = state.database().await?;
     let profile = profiles::get_browser_profile(&database, &profile_id)
         .await
         .map_err(errors::AppError::from)?;
+    let _browser_command_guard = command_locks.lock_profile(&profile.id).await;
     let lease_manager = leases.inner().clone();
     if lease_manager
         .status(&database, &profile.id)
@@ -1604,12 +1797,14 @@ async fn get_profile_browser_status(
     state: tauri::State<'_, diagnostics::DatabaseState>,
     runtime: tauri::State<'_, browser::BrowserRuntime>,
     leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
+    command_locks: tauri::State<'_, BrowserCommandLocks>,
     profile_id: String,
 ) -> Result<profile_leases::ProfileLeaseStatus, errors::AppError> {
     let database = state.database().await?;
     let profile = profiles::get_browser_profile(&database, &profile_id)
         .await
         .map_err(errors::AppError::from)?;
+    let _browser_command_guard = command_locks.lock_profile(&profile.id).await;
     let lease_manager = leases.inner().clone();
     let status = lease_manager
         .status(&database, &profile.id)
@@ -1684,6 +1879,7 @@ async fn heartbeat_profile_leases(
     state: tauri::State<'_, diagnostics::DatabaseState>,
     runtime: tauri::State<'_, browser::BrowserRuntime>,
     leases: tauri::State<'_, profile_leases::ProfileLeaseManager>,
+    command_locks: tauri::State<'_, BrowserCommandLocks>,
 ) -> Result<(), errors::AppError> {
     let database = state.database().await?;
     let expired = leases
@@ -1693,10 +1889,22 @@ async fn heartbeat_profile_leases(
     let runtime = runtime.inner().clone();
     for profile_id in expired {
         let runtime = runtime.clone();
-        tauri::async_runtime::spawn_blocking(move || runtime.close_profile(&profile_id))
-            .await
-            .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
-            .map_err(errors::AppError::from)?;
+        cleanup_expired_profile_browser(
+            &command_locks,
+            &leases,
+            &database,
+            &profile_id,
+            move |close_profile_id| async move {
+                tauri::async_runtime::spawn_blocking(move || {
+                    runtime.close_profile(&close_profile_id)
+                })
+                .await
+                .map_err(|_| errors::AppError::from(browser::BrowserError::OperationFailed))?
+                .map_err(errors::AppError::from)?;
+                Ok(())
+            },
+        )
+        .await?;
     }
     Ok(())
 }
@@ -1830,6 +2038,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(secrets::SecretVault::from_system_keychain())
         .manage(facebook_reader::FacebookReaderState::default())
+        .manage(BrowserCommandLocks::default())
         .invoke_handler(tauri::generate_handler![
             get_database_info,
             list_workspaces,
@@ -1965,4 +2174,292 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running Social Agent Studio");
+}
+
+#[cfg(test)]
+mod browser_lease_cleanup_tests {
+    use super::{BrowserCommandLocks, cleanup_expired_profile_browser};
+    use crate::{
+        database::Database,
+        profile_leases::{BrowserLaunchClaim, ProfileLeaseError, ProfileLeaseManager},
+        profiles::create_profile,
+        workspace::create_workspace,
+    };
+    use std::{
+        fs,
+        path::PathBuf,
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicU64, Ordering},
+        },
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+    struct TempDirectory(PathBuf);
+
+    impl TempDirectory {
+        fn new() -> Self {
+            let nonce = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("system clock is after Unix epoch")
+                .as_nanos();
+            let sequence = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "social-agent-studio-browser-cleanup-{}-{nonce}-{sequence}",
+                std::process::id()
+            ));
+            fs::create_dir(&path).expect("create isolated browser cleanup test directory");
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn expiry_cleanup_serializes_lease_deletion_and_runtime_close_before_relaunch() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let database = Arc::new(
+                Database::open(temp.0.join("private-test.sqlite3"))
+                    .await
+                    .expect("open isolated browser cleanup database"),
+            );
+            create_workspace(&database, "Browser cleanup test", "UTC", "en")
+                .await
+                .expect("create workspace");
+            let profile = create_profile(&database, "Lease profile")
+                .await
+                .expect("create profile");
+            let profile_id = profile.id;
+            let manager = ProfileLeaseManager::new();
+            manager.claim_open(&database, &profile_id).await.unwrap();
+            manager.mark_running(&database, &profile_id).await.unwrap();
+            sqlx::query(
+                "UPDATE profile_leases SET expires_at = '2000-01-01T00:00:00.000Z' \
+                 WHERE profile_id = ?1",
+            )
+            .bind(&profile_id)
+            .execute(database.pool())
+            .await
+            .expect("expire lease for regression");
+            let expired = manager.heartbeat(&database).await.unwrap();
+            assert_eq!(expired.as_slice(), std::slice::from_ref(&profile_id));
+
+            let command_locks = Arc::new(BrowserCommandLocks::default());
+            let event_log = Arc::new(Mutex::new(Vec::new()));
+            let (close_started_tx, close_started_rx) = tokio::sync::oneshot::channel();
+            let (allow_close_tx, allow_close_rx) = tokio::sync::oneshot::channel();
+            let cleanup_locks = command_locks.clone();
+            let cleanup_manager = manager.clone();
+            let cleanup_database = database.clone();
+            let cleanup_profile_id = profile_id.clone();
+            let cleanup_events = event_log.clone();
+            let cleanup = tokio::spawn(async move {
+                cleanup_expired_profile_browser(
+                    &cleanup_locks,
+                    &cleanup_manager,
+                    &cleanup_database,
+                    &cleanup_profile_id,
+                    move |_| async move {
+                        cleanup_events.lock().unwrap().push("runtime close started");
+                        let _ = close_started_tx.send(());
+                        let _ = allow_close_rx.await;
+                        cleanup_events.lock().unwrap().push("runtime closed");
+                        Ok(())
+                    },
+                )
+                .await
+            });
+            close_started_rx
+                .await
+                .expect("cleanup enters runtime close while holding profile lock");
+
+            let lease_count: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM profile_leases WHERE profile_id = ?1")
+                    .bind(&profile_id)
+                    .fetch_one(database.pool())
+                    .await
+                    .expect("read expired lease during runtime close");
+            assert_eq!(lease_count, 1, "closing reservation keeps lease visible");
+            let closing_attempt: Option<String> = sqlx::query_scalar(
+                "SELECT stage FROM browser_launch_attempts WHERE profile_id = ?1",
+            )
+            .bind(&profile_id)
+            .fetch_optional(database.pool())
+            .await
+            .expect("read closing reservation stage");
+            assert_eq!(closing_attempt.as_deref(), Some("closing"));
+            let other_app = ProfileLeaseManager::new();
+            assert_eq!(
+                other_app.claim_browser_launch(&database, &profile_id).await,
+                Err(ProfileLeaseError::Busy),
+                "another app must not reclaim the profile while close is in progress"
+            );
+
+            let (launch_waiting_tx, launch_waiting_rx) = tokio::sync::oneshot::channel();
+            let launch_locks = command_locks.clone();
+            let launch_manager = manager.clone();
+            let launch_database = database.clone();
+            let launch_profile_id = profile_id.clone();
+            let launch_events = event_log.clone();
+            let launch = tokio::spawn(async move {
+                let _ = launch_waiting_tx.send(());
+                let _guard = launch_locks.lock_profile(&launch_profile_id).await;
+                launch_events
+                    .lock()
+                    .unwrap()
+                    .push("new launch acquired lock");
+                launch_manager
+                    .claim_browser_launch(&launch_database, &launch_profile_id)
+                    .await
+            });
+            launch_waiting_rx
+                .await
+                .expect("new launch task is waiting for the profile lock");
+            tokio::task::yield_now().await;
+            assert!(
+                !launch.is_finished(),
+                "new launch must wait while expired runtime cleanup is unfinished"
+            );
+
+            let _ = allow_close_tx.send(());
+            cleanup
+                .await
+                .expect("cleanup task completes")
+                .expect("expired runtime cleanup succeeds");
+            assert!(matches!(
+                launch.await.expect("new launch task completes").unwrap(),
+                BrowserLaunchClaim::Attempt(_)
+            ));
+            assert_eq!(
+                *event_log.lock().unwrap(),
+                [
+                    "runtime close started",
+                    "runtime closed",
+                    "new launch acquired lock"
+                ]
+            );
+        });
+    }
+
+    #[test]
+    fn expired_cleanup_retries_after_runtime_close_error() {
+        let temp = TempDirectory::new();
+        tauri::async_runtime::block_on(async {
+            let database = Arc::new(
+                Database::open(temp.0.join("private-test.sqlite3"))
+                    .await
+                    .expect("open isolated browser cleanup database"),
+            );
+            create_workspace(&database, "Browser cleanup retry test", "UTC", "en")
+                .await
+                .expect("create workspace");
+            let profile = create_profile(&database, "Lease profile")
+                .await
+                .expect("create profile");
+            let profile_id = profile.id;
+            let manager = ProfileLeaseManager::new();
+            manager.claim_open(&database, &profile_id).await.unwrap();
+            manager.mark_running(&database, &profile_id).await.unwrap();
+            sqlx::query(
+                "UPDATE profile_leases SET expires_at = '2000-01-01T00:00:00.000Z' \
+                 WHERE profile_id = ?1",
+            )
+            .bind(&profile_id)
+            .execute(database.pool())
+            .await
+            .expect("expire lease for retry regression");
+            let expired = manager.heartbeat(&database).await.unwrap();
+            assert_eq!(expired.as_slice(), std::slice::from_ref(&profile_id));
+
+            let command_locks = BrowserCommandLocks::default();
+            let failed_close = cleanup_expired_profile_browser(
+                &command_locks,
+                &manager,
+                &database,
+                &profile_id,
+                |_| async {
+                    Err(crate::errors::AppError::from(
+                        crate::browser::BrowserError::OperationFailed,
+                    ))
+                },
+            )
+            .await;
+            assert!(failed_close.is_err(), "first runtime close should fail");
+
+            let lease_is_future: bool = sqlx::query_scalar(
+                "SELECT expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+                 FROM profile_leases WHERE profile_id = ?1",
+            )
+            .bind(&profile_id)
+            .fetch_one(database.pool())
+            .await
+            .expect("read lease after failed close");
+            assert!(lease_is_future, "closing reservation must remain protected");
+            let closing_token: String = sqlx::query_scalar(
+                "SELECT attempt_token FROM browser_launch_attempts \
+                 WHERE profile_id = ?1 AND stage = 'closing'",
+            )
+            .bind(&profile_id)
+            .fetch_one(database.pool())
+            .await
+            .expect("retain the cleanup token after close failure");
+            let other_app = ProfileLeaseManager::new();
+            assert_eq!(
+                other_app.claim_browser_launch(&database, &profile_id).await,
+                Err(ProfileLeaseError::Busy),
+                "another app cannot reclaim while cleanup will be retried"
+            );
+
+            let retry_ids = manager.heartbeat(&database).await.unwrap();
+            assert_eq!(retry_ids.as_slice(), std::slice::from_ref(&profile_id));
+            let retry_token: String = sqlx::query_scalar(
+                "SELECT attempt_token FROM browser_launch_attempts \
+                 WHERE profile_id = ?1 AND stage = 'closing'",
+            )
+            .bind(&profile_id)
+            .fetch_one(database.pool())
+            .await
+            .expect("heartbeat keeps the existing closing token");
+            assert_eq!(retry_token, closing_token);
+            assert_eq!(
+                other_app.claim_browser_launch(&database, &profile_id).await,
+                Err(ProfileLeaseError::Busy),
+                "the renewed reservation remains busy during retry"
+            );
+            cleanup_expired_profile_browser(
+                &command_locks,
+                &manager,
+                &database,
+                &profile_id,
+                |_| async { Ok(()) },
+            )
+            .await
+            .expect("retry runtime close and finalize the same token");
+
+            let lease_count: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM profile_leases WHERE profile_id = ?1")
+                    .bind(&profile_id)
+                    .fetch_one(database.pool())
+                    .await
+                    .expect("read finalized lease");
+            let attempt_count: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM browser_launch_attempts \
+                 WHERE profile_id = ?1 AND attempt_token = ?2",
+            )
+            .bind(&profile_id)
+            .bind(&closing_token)
+            .fetch_one(database.pool())
+            .await
+            .expect("read finalized cleanup token");
+            assert_eq!(lease_count, 0);
+            assert_eq!(attempt_count, 0);
+        });
+    }
 }

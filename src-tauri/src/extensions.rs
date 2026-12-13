@@ -377,12 +377,6 @@ fn hash_extension_tree(
     Ok(digest_hex)
 }
 
-fn inspect_and_hash_extension(source: &Path) -> Result<(ManifestDetails, String), ExtensionError> {
-    let details = inspect_extension_source(source)?;
-    let hash = hash_extension_tree(source, ExtensionError::UnsafeSource)?;
-    Ok((details, hash))
-}
-
 fn ensure_managed_root(root: &Path) -> Result<PathBuf, ExtensionError> {
     fs::create_dir_all(root).map_err(|_| ExtensionError::StorageUnavailable)?;
     let metadata = fs::symlink_metadata(root).map_err(|_| ExtensionError::UnsafeManagedPath)?;
@@ -458,15 +452,29 @@ fn copy_extension_tree(
     source: &Path,
     managed_root: &Path,
 ) -> Result<ImportedExtension, ExtensionError> {
-    let (details, expected_hash) = inspect_and_hash_extension(source)?;
+    copy_extension_tree_with_hook(source, managed_root, || {})
+}
+
+fn copy_extension_tree_with_hook<F>(
+    source: &Path,
+    managed_root: &Path,
+    before_hash: F,
+) -> Result<ImportedExtension, ExtensionError>
+where
+    F: FnOnce(),
+{
+    inspect_extension_source(source)?;
+    before_hash();
+    let expected_hash = hash_extension_tree(source, ExtensionError::UnsafeSource)?;
     let canonical_root = ensure_managed_root(managed_root)?;
     let destination = canonical_root.join(&expected_hash);
     if destination.exists() {
-        verify_managed_extension(&canonical_root, &expected_hash)?;
+        let path = verify_managed_extension(&canonical_root, &expected_hash)?;
+        let details = inspect_extension_source(&path)?;
         return Ok(ImportedExtension {
             details,
             content_hash: expected_hash,
-            path: destination,
+            path,
         });
     }
 
@@ -492,10 +500,10 @@ fn copy_extension_tree(
                 .map_err(|_| ExtensionError::StorageUnavailable)?;
             set_file_permissions(&output, 0o400)?;
         }
+        set_tree_read_only(&staging)?;
         if hash_extension_tree(&staging, ExtensionError::UnsafeManagedPath)? != expected_hash {
             return Err(ExtensionError::ContentChanged);
         }
-        set_tree_read_only(&staging)?;
         match fs::rename(&staging, &destination) {
             Ok(()) => Ok(()),
             Err(_) if destination.exists() => {
@@ -512,6 +520,7 @@ fn copy_extension_tree(
     copy_result?;
 
     let path = verify_managed_extension(&canonical_root, &expected_hash)?;
+    let details = inspect_extension_source(&path)?;
     Ok(ImportedExtension {
         details,
         content_hash: expected_hash,
@@ -1421,6 +1430,37 @@ mod tests {
         assert_eq!(
             verify_managed_extension(&store, &imported.content_hash),
             Err(ExtensionError::ContentChanged)
+        );
+    }
+
+    #[test]
+    fn imported_permission_metadata_matches_hash_when_manifest_changes_during_import() {
+        let temp = TempDirectory::new("manifest-snapshot");
+        let source = temp.path().join("source");
+        let store = temp.path().join("managed-extensions");
+        create_extension(&source, &manifest(3));
+        let manifest_path = source.join("manifest.json");
+        let mut changed_manifest: serde_json::Value =
+            serde_json::from_str(&manifest(3)).expect("parse manifest fixture");
+        changed_manifest["permissions"] = serde_json::json!(["debugger"]);
+        let changed_manifest = changed_manifest.to_string();
+
+        let imported = super::copy_extension_tree_with_hook(&source, &store, || {
+            fs::write(&manifest_path, &changed_manifest).expect("change source manifest");
+        })
+        .expect("import manifest snapshot after source mutation");
+
+        assert_eq!(imported.details.permissions, ["debugger"]);
+        assert_eq!(
+            inspect_extension_source(&imported.path)
+                .expect("inspect stored manifest")
+                .permissions,
+            imported.details.permissions
+        );
+        assert_eq!(
+            hash_extension_tree(&imported.path, ExtensionError::UnsafeManagedPath)
+                .expect("hash stored manifest"),
+            imported.content_hash
         );
     }
 

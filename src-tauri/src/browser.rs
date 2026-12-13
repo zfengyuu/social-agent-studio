@@ -141,6 +141,7 @@ struct BrowserRuntimeInner {
     client: Mutex<Option<SidecarClient>>,
     relays: Mutex<HashMap<String, ProxyRelay>>,
     proxy_routes: Mutex<HashMap<String, Option<(String, i64)>>>,
+    extension_assignments: Mutex<HashMap<String, Vec<String>>>,
     launch_lock: Mutex<()>,
 }
 
@@ -203,6 +204,7 @@ impl BrowserRuntime {
             client: Mutex::new(None),
             relays: Mutex::new(HashMap::new()),
             proxy_routes: Mutex::new(HashMap::new()),
+            extension_assignments: Mutex::new(HashMap::new()),
             launch_lock: Mutex::new(()),
         }))
     }
@@ -241,6 +243,8 @@ impl BrowserRuntime {
             .lock()
             .map_err(|_| BrowserError::OperationFailed)?;
         let proxy_route_identity = proxy_route.as_ref().map(ProxyRoute::identity);
+        let mut extension_assignment_identity = extension_hashes.to_vec();
+        extension_assignment_identity.sort_unstable();
         if self.get_profile_status(profile_id)? == BrowserStatus::Running {
             let unchanged_route = self
                 .0
@@ -249,7 +253,14 @@ impl BrowserRuntime {
                 .map_err(|_| BrowserError::OperationFailed)?
                 .get(profile_id)
                 .is_some_and(|active| active == &proxy_route_identity);
-            if unchanged_route {
+            let unchanged_extensions = self
+                .0
+                .extension_assignments
+                .lock()
+                .map_err(|_| BrowserError::OperationFailed)?
+                .get(profile_id)
+                .is_some_and(|active| active == &extension_assignment_identity);
+            if unchanged_route && unchanged_extensions {
                 return Ok(BrowserStatus::Running);
             }
             self.close_profile(profile_id)?;
@@ -259,7 +270,7 @@ impl BrowserRuntime {
             .map_err(|_| BrowserError::DirectoryUnavailable)?;
         let proxy_server = proxy_route.as_ref().map(|route| route.relay.server_url());
         let mut params = json!({ "profileId": profile_id, "storageKey": storage_key });
-        params["extensionHashes"] = json!(extension_hashes);
+        params["extensionHashes"] = json!(extension_assignment_identity);
         if let Some(proxy_server) = &proxy_server {
             params["proxyServer"] = json!(proxy_server);
             let (username, password) = proxy_route
@@ -294,6 +305,11 @@ impl BrowserRuntime {
                     .lock()
                     .map_err(|_| BrowserError::OperationFailed)?
                     .insert(profile_id.to_owned(), proxy_route_identity);
+                self.0
+                    .extension_assignments
+                    .lock()
+                    .map_err(|_| BrowserError::OperationFailed)?
+                    .insert(profile_id.to_owned(), extension_assignment_identity);
                 Ok(BrowserStatus::Running)
             }
             Ok(status) => Ok(status),
@@ -321,6 +337,11 @@ impl BrowserRuntime {
                 .lock()
                 .map_err(|_| BrowserError::OperationFailed)?
                 .remove(profile_id);
+            self.0
+                .extension_assignments
+                .lock()
+                .map_err(|_| BrowserError::OperationFailed)?
+                .remove(profile_id);
         }
         Ok(status)
     }
@@ -345,6 +366,11 @@ impl BrowserRuntime {
                 .remove(profile_id);
             self.0
                 .proxy_routes
+                .lock()
+                .map_err(|_| BrowserError::OperationFailed)?
+                .remove(profile_id);
+            self.0
+                .extension_assignments
                 .lock()
                 .map_err(|_| BrowserError::OperationFailed)?
                 .remove(profile_id);
@@ -1332,6 +1358,71 @@ done
             assert_eq!(runtime.close_profile(PROFILE_ID), Ok(BrowserStatus::Closed));
             assert_relay_stopped(address);
         });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn launching_with_changed_extension_assignments_restarts_the_browser_context() {
+        use std::os::unix::fs::PermissionsExt;
+
+        const PROFILE_ID: &str = "11111111-1111-4111-8111-111111111111";
+        const STORAGE_KEY: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        const EXTENSION_A: &str =
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        const FIXTURE: &str = r##"#!/bin/sh
+count=1
+while IFS= read -r line; do
+  state=closed
+  case "$count" in
+    1|2|4) state=running ;;
+    3|5) state=closed ;;
+  esac
+  echo "{\"id\":$count,\"version\":1,\"result\":{\"state\":\"$state\"}}"
+  count=$((count + 1))
+done
+"##;
+        let temp = TempDirectory::new("extension-assignment-replacement");
+        let (runtime, profile_root) = runtime_fixture(&temp, false);
+        let node = temp.path().join("runtime/node/bin/node");
+        fs::write(&node, FIXTURE).expect("write assignment replacement sidecar fixture");
+        fs::set_permissions(&node, fs::Permissions::from_mode(0o700))
+            .expect("make assignment replacement fixture executable");
+
+        assert_eq!(
+            runtime.launch_profile(
+                &profile_root,
+                PROFILE_ID,
+                STORAGE_KEY,
+                None,
+                &[],
+                &temp.path().join("extensions"),
+            ),
+            Ok(BrowserStatus::Running)
+        );
+        assert_eq!(
+            runtime.launch_profile(
+                &profile_root,
+                PROFILE_ID,
+                STORAGE_KEY,
+                None,
+                &[EXTENSION_A.to_owned()],
+                &temp.path().join("extensions"),
+            ),
+            Ok(BrowserStatus::Running)
+        );
+        let next_id = runtime
+            .0
+            .client
+            .lock()
+            .expect("lock sidecar client")
+            .as_ref()
+            .expect("sidecar client exists")
+            .next_id;
+        assert_eq!(
+            next_id, 5,
+            "changed assignments close and relaunch the context"
+        );
+        assert_eq!(runtime.close_profile(PROFILE_ID), Ok(BrowserStatus::Closed));
     }
 
     #[cfg(unix)]

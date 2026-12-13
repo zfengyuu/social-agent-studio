@@ -684,17 +684,28 @@ export function createBrowserWorker({
             || new Set(extensionHashes).size !== extensionHashes.length) {
             return safeResponse(id, "invalid_extension_reference");
           }
+          const extensionAssignmentIdentity = [...extensionHashes].sort();
           let extensionDirectories;
           try {
-            extensionDirectories = await managedExtensionDirectories(extensionRoot, extensionHashes);
+            extensionDirectories = await managedExtensionDirectories(extensionRoot, extensionAssignmentIdentity);
           } catch {
             return safeResponse(id, "invalid_extension_path");
           }
           const existing = sessions.get(profileId);
           if (existing) {
-            return existing.storageKey === storageKey
-              ? { id, version: PROTOCOL_VERSION, result: { state: "running" } }
-              : safeResponse(id, "profile_identity_conflict");
+            if (existing.storageKey !== storageKey) {
+              return safeResponse(id, "profile_identity_conflict");
+            }
+            const sameExtensionAssignments = existing.extensionHashes?.length === extensionAssignmentIdentity.length
+              && existing.extensionHashes.every((hash, index) => hash === extensionAssignmentIdentity[index]);
+            if (sameExtensionAssignments) {
+              return { id, version: PROTOCOL_VERSION, result: { state: "running" } };
+            }
+            try {
+              await closeProfile(profileId);
+            } catch {
+              return safeResponse(id, "browser_operation_failed");
+            }
           }
 
           const userDataDir = await ensureProfileDirectory(profileRoot, storageKey);
@@ -708,7 +719,10 @@ export function createBrowserWorker({
                     `--load-extension=${extensionDirectories.join(",")}`,
                   ],
                 }
-              : channel ? { channel } : {}),
+              : {
+                  ...(channel ? { channel } : {}),
+                  args: ["--disable-extensions"],
+                }),
             ...(params.proxyServer ? {
               proxy: {
                 server: params.proxyServer,
@@ -717,7 +731,7 @@ export function createBrowserWorker({
               },
             } : {}),
           });
-          const session = { storageKey, context };
+          const session = { storageKey, extensionHashes: extensionAssignmentIdentity, context };
           sessions.set(profileId, session);
           context.on("close", () => {
             if (sessions.get(profileId) === session) sessions.delete(profileId);
