@@ -23,13 +23,13 @@ export default function AgentPreviewPage() {
       />
       <PreviewNotice featureIds={["F03-06"]} />
 
-      <div className="grid min-h-[34rem] gap-4 xl:grid-cols-[17rem_minmax(0,1fr)]">
-        <aside className="flex flex-col rounded-2xl border bg-card p-4" aria-label="Agent sessions">
+      <div className="grid min-h-[28rem] gap-4 xl:grid-cols-[17rem_minmax(0,1fr)]">
+        <aside className="flex flex-col rounded-xl border bg-card p-4" aria-label="Agent sessions">
           <div className="flex items-center justify-between gap-3">
             <SectionTitle title="Conversations" description="Saved in this workspace" />
             <Button variant="outline" size="icon" disabled aria-label="Add conversation"><Plus /></Button>
           </div>
-          <div className="mt-5 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed px-5 py-8 text-center">
+          <div className="mt-4 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed px-5 py-6 text-center">
             <div className="mb-3 flex size-10 items-center justify-center rounded-xl bg-muted"><MessageSquareText className="size-5 text-muted-foreground" /></div>
             <p className="text-sm font-medium">No saved conversations</p>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">Conversation history will appear here after local storage is implemented.</p>
@@ -39,7 +39,7 @@ export default function AgentPreviewPage() {
           </div>
         </aside>
 
-        <section className="flex min-h-[34rem] min-w-0 flex-col overflow-hidden rounded-2xl border bg-card" aria-label="Agent conversation preview">
+        <section className="flex min-h-[28rem] min-w-0 flex-col overflow-hidden rounded-xl border bg-card" aria-label="Agent conversation preview">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
             <div className="flex min-w-0 items-center gap-3">
               <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Bot className="size-5" /></div>
@@ -63,21 +63,21 @@ export default function AgentPreviewPage() {
             </label>
           </div>
 
-          <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+          <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 text-center">
             <div className="flex size-14 items-center justify-center rounded-2xl border bg-muted/60"><Sparkles className="size-6 text-muted-foreground" /></div>
-            <Badge variant="outline" className="mt-5">{mode} mode selected locally</Badge>
+            <Badge variant="outline" className="mt-4">{mode} mode selected locally</Badge>
             <h3 className="mt-3 text-lg font-semibold">Start with a question</h3>
             <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
               The agent provider, company rules, product facts, and registered tools must be ready before a real session can begin.
             </p>
-            <div className="mt-6 grid w-full max-w-2xl gap-2 text-left sm:grid-cols-3">
+            <div className="mt-4 grid w-full max-w-2xl gap-2 text-left sm:grid-cols-3">
               <Prerequisite icon={<CircleHelp />} title="Provider" detail="Configure in Integrations" />
               <Prerequisite icon={<FileText />} title="Knowledge" detail="Approve company facts" />
               <Prerequisite icon={<LockKeyhole />} title="Tools" detail="Allowlisted and reviewed" />
             </div>
           </div>
 
-          <div className="border-t bg-muted/20 p-4 sm:p-5">
+          <div className="border-t bg-muted/20 p-4">
             <label htmlFor="agent-prompt" className="sr-only">Write a message</label>
             <textarea
               id="agent-prompt"

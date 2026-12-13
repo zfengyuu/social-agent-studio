@@ -337,22 +337,22 @@ export default function AutomationPage() {
   const pageTitle = (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-3xl font-semibold tracking-tight">Automation catalog</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Automation catalog</h1>
         <Badge variant="outline">F02-03</Badge>
       </div>
-      <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
+      <p className="max-w-3xl text-sm leading-5 text-muted-foreground">
         Browse the 57 documented workflow references. Every entry is catalog-only; external actions are not available here.
       </p>
     </div>
   );
 
   if (!workspaceLoaded && loading) {
-    return <section className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-5 lg:p-8">{pageTitle}<p role="status">Loading automation catalog…</p></section>;
+    return <section className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6">{pageTitle}<p role="status">Loading automation catalog…</p></section>;
   }
 
   if (workspaceLoaded && !workspace && !error) {
     return (
-      <section className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-5 lg:p-8">
+      <section className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6">
         {pageTitle}
         <Empty>
           <EmptyHeader>
@@ -365,7 +365,7 @@ export default function AutomationPage() {
   }
 
   return (
-    <section className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-5 lg:p-8">
+    <section className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6">
       {pageTitle}
 
       <Alert>

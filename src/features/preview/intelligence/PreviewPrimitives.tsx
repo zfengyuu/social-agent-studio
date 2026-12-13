@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 
 export function PreviewPage({ children }: { children: ReactNode }) {
   return (
-    <section className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-5 lg:gap-7 lg:p-8">
+    <section className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6">
       {children}
     </section>
   );
@@ -24,14 +24,14 @@ export function PreviewIntro({
   action?: ReactNode;
 }) {
   return (
-    <header className="flex flex-col gap-5 rounded-2xl border bg-gradient-to-br from-accent/70 via-card to-card p-5 sm:flex-row sm:items-end sm:justify-between sm:p-7">
+    <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="max-w-3xl">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">{eyebrow}</p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">{description}</p>
-        <div className="mt-4 flex flex-wrap gap-1.5" aria-label="Owning features">
+        <h1 className="mt-1.5 text-2xl font-semibold tracking-tight">{title}</h1>
+        <p className="mt-1.5 max-w-2xl text-sm leading-5 text-muted-foreground">{description}</p>
+        <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Owning features">
           {featureIds.map((featureId) => (
-            <Badge key={featureId} variant="secondary">{featureId}</Badge>
+            <Badge key={featureId} variant="secondary" className="h-5 rounded-md px-1.5 text-[10px]">{featureId}</Badge>
           ))}
         </div>
       </div>

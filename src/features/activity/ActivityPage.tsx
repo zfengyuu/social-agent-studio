@@ -252,15 +252,15 @@ export default function ActivityPage() {
   }
 
   if (loading && !hasLoaded) {
-    return <section className="mx-auto w-full max-w-6xl p-5 lg:p-8" aria-live="polite">Loading activity…</section>;
+    return <section className="mx-auto w-full max-w-7xl p-4 lg:p-6" aria-live="polite">Loading activity…</section>;
   }
 
   return (
-    <section className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-5 lg:p-8" aria-busy={loading}>
+    <section className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6" aria-busy={loading}>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
-          <h1 className="text-3xl font-semibold tracking-tight">Activity</h1>
-          <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight">Activity</h1>
+          <p className="max-w-3xl text-sm leading-5 text-muted-foreground">
             Local audit history and structured run evidence for the selected workspace. Page content and credentials are never stored here.
           </p>
           {workspace && <p className="text-xs text-muted-foreground">Workspace: {workspace.name}</p>}

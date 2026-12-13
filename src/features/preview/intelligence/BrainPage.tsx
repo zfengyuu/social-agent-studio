@@ -32,20 +32,20 @@ export default function BrainPreviewPage() {
       </div>
 
       {tab === "profile" ? (
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(18rem,0.7fr)]">
-          <section className="rounded-2xl border bg-card p-5 sm:p-6" aria-label="Company profile">
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(18rem,0.7fr)]">
+          <section className="rounded-xl border bg-card p-4 sm:p-5" aria-label="Company profile">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <SectionTitle title="Company profile" description="Profile edits are local to this page and disappear when you leave." />
               <Badge variant="outline">No approved profile loaded</Badge>
             </div>
-            <form className="mt-6 space-y-5" onSubmit={(event) => event.preventDefault()}>
+            <form className="mt-4 space-y-4" onSubmit={(event) => event.preventDefault()}>
               <Field label="Company name" htmlFor="brain-company-name" hint="Used as a label only in this preview.">
                 <input id="brain-company-name" value={companyName} onChange={(event) => setCompanyName(event.target.value)} placeholder="Your company name" className={inputStyle} />
               </Field>
               <Field label="Business summary" htmlFor="brain-company-summary" hint="Only verified, approved facts should be available to an agent.">
                 <textarea id="brain-company-summary" value={summary} onChange={(event) => setSummary(event.target.value)} placeholder="Describe the company and what it offers…" rows={4} className={`${inputStyle} h-auto resize-y py-2`} />
               </Field>
-              <div className="grid gap-5 md:grid-cols-2">
+              <div className="grid gap-4 md:grid-cols-2">
                 <Field label="Brand tone" htmlFor="brain-company-tone" hint="Example: warm, concise, practical.">
                   <input id="brain-company-tone" value={tone} onChange={(event) => setTone(event.target.value)} placeholder="Add a tone guide" className={inputStyle} />
                 </Field>
@@ -61,13 +61,13 @@ export default function BrainPreviewPage() {
           </section>
 
           <aside className="space-y-4">
-            <section className="rounded-2xl border bg-card p-5" aria-labelledby="brain-approval-title">
+            <section className="rounded-xl border bg-card p-4" aria-labelledby="brain-approval-title">
               <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><ShieldCheck aria-hidden="true" className="size-5" /></div>
               <h2 id="brain-approval-title" className="mt-4 text-base font-semibold">Approval keeps facts stable</h2>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">Future revisions will be versioned. Agents will read the approved revision only, and a new draft will not change prior approvals.</p>
               <div className="mt-4 flex items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2.5 text-xs text-muted-foreground"><History aria-hidden="true" className="size-4" /> Revision history is not connected</div>
             </section>
-            <section className="rounded-2xl border bg-card p-5">
+            <section className="rounded-xl border bg-card p-4">
               <SectionTitle title="Useful inputs" description="Build a reliable source before using agent features." />
               <ul className="mt-4 space-y-3 text-sm">
                 <ChecklistItem>Verified company description</ChecklistItem>
@@ -78,7 +78,7 @@ export default function BrainPreviewPage() {
           </aside>
         </div>
       ) : (
-        <section className="rounded-2xl border bg-card p-5 sm:p-6" aria-label="Memory and revision history">
+        <section className="rounded-xl border bg-card p-4 sm:p-5" aria-label="Memory and revision history">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <SectionTitle title="Memory & revision history" description="Each memory needs a source, review decision, and version history." />
             <div className="flex gap-2">
@@ -86,12 +86,12 @@ export default function BrainPreviewPage() {
               <Button disabled aria-label="Approve memory">Approve memory</Button>
             </div>
           </div>
-          <div className="mt-6 grid gap-4 md:grid-cols-3">
+          <div className="mt-4 grid gap-3 md:grid-cols-3">
             <MemoryStep icon={<BookOpen />} title="Capture a proposal" description="Imported content remains untrusted and cannot approve itself." />
             <MemoryStep icon={<ShieldCheck />} title="Review the source" description="A person verifies each fact before pinning it." />
             <MemoryStep icon={<Clock3 />} title="Keep revisions" description="History records the source and approval for each change." />
           </div>
-          <div className="mt-6 flex min-h-44 flex-col items-center justify-center rounded-xl border border-dashed px-5 py-8 text-center">
+          <div className="mt-4 flex min-h-36 flex-col items-center justify-center rounded-xl border border-dashed px-5 py-6 text-center">
             <div className="flex size-10 items-center justify-center rounded-xl bg-muted"><BookOpen className="size-5 text-muted-foreground" /></div>
             <h3 className="mt-3 text-sm font-semibold">No memory records displayed</h3>
             <p className="mt-1 max-w-lg text-sm leading-6 text-muted-foreground">A local memory store and source review flow are not connected, so this page does not invent company facts.</p>

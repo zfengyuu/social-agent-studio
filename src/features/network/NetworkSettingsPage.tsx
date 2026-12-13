@@ -273,11 +273,11 @@ export default function NetworkSettingsPage() {
   }
 
   return (
-    <section className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-5 lg:p-8">
+    <section className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
-          <h1 className="text-3xl font-semibold tracking-tight">Network settings</h1>
-          <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight">Network settings</h1>
+          <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
             Configure an authorized proxy for selected browser profiles. A connection check opens a tunnel to example.com:443 only after you select Test connection.
           </p>
         </div>
@@ -296,12 +296,12 @@ export default function NetworkSettingsPage() {
       {loading ? (
         <p role="status" className="text-sm text-muted-foreground">Loading network settings…</p>
       ) : !workspaceId ? (
-        <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+        <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
           Select a workspace before managing network settings.
         </p>
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(20rem,0.8fr)]">
-          <section aria-labelledby="proxy-list-heading" className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(20rem,0.8fr)]">
+          <section aria-labelledby="proxy-list-heading" className="rounded-xl border border-border bg-card p-4 sm:p-5">
             <div className="mb-4 flex items-center justify-between gap-3">
               <div>
                 <h2 id="proxy-list-heading" className="text-lg font-semibold">Saved proxies</h2>
@@ -310,7 +310,7 @@ export default function NetworkSettingsPage() {
               <Badge variant="outline">{configs.length}</Badge>
             </div>
             {configs.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-border p-5 text-sm text-muted-foreground">
+              <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
                 No proxy configurations yet.
               </p>
             ) : (
@@ -349,7 +349,7 @@ export default function NetworkSettingsPage() {
             )}
           </section>
 
-          <section aria-labelledby="proxy-form-heading" className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
+          <section aria-labelledby="proxy-form-heading" className="rounded-xl border border-border bg-card p-4 sm:p-5">
             <div className="mb-4 space-y-1">
               <h2 id="proxy-form-heading" className="text-lg font-semibold">{editingId ? "Edit proxy" : "Add proxy"}</h2>
               <p className="text-sm text-muted-foreground">Credentials are supported only for HTTPS proxy connections.</p>
@@ -405,7 +405,7 @@ export default function NetworkSettingsPage() {
             </form>
           </section>
 
-          <section aria-labelledby="profile-network-heading" className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6 xl:col-span-2">
+          <section aria-labelledby="profile-network-heading" className="rounded-xl border border-border bg-card p-4 sm:p-5 xl:col-span-2">
             <div className="mb-4 space-y-1">
               <h2 id="profile-network-heading" className="text-lg font-semibold">Profile assignments</h2>
               <p className="text-sm text-muted-foreground">Close a profile browser before changing its network assignment.</p>

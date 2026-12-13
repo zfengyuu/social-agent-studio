@@ -44,6 +44,33 @@ const routes = [
   ["skills", "Skills library"],
   ["ads", "Ads studio"],
 ];
+const appRoutes = [
+  ["", "Workspace overview"],
+  ["profiles", "Accounts"],
+  ["profiles/ui-check", "Profile details"],
+  ["automation", "Automation catalog"],
+  ["automation/recorder/ui-check", "Local workflow recorder"],
+  ["jobs", "Job queue"],
+  ["activity", "Activity"],
+  ["inbox", "Inbox & customer care"],
+  ["approvals", "Action approvals"],
+  ["content", "Content studio"],
+  ["posts", "Publishing calendar"],
+  ["targets", "Facebook targets"],
+  ["analysis", "Analysis & insights"],
+  ["agent", "Agent workspace"],
+  ["office", "Agent office"],
+  ["brain", "Company brain"],
+  ["products", "Product knowledge"],
+  ["skills", "Skills library"],
+  ["ads", "Ads studio"],
+  ["network", "Network settings"],
+  ["extensions", "Extension library"],
+  ["integrations", "Integrations"],
+  ["settings", "Workspace settings"],
+  ["diagnostics", "Diagnostics"],
+  ["design-system", "Design system"],
+];
 const pageErrors = [];
 const externalRequests = [];
 let browser;
@@ -124,9 +151,18 @@ try {
   await page.getByRole("region", { name: "Creative preview" }).getByText("Preview copy only").waitFor();
   assert.equal(await page.getByRole("button", { name: /Activate campaign/ }).first().isDisabled(), true);
 
+  for (const [slug, heading] of appRoutes) {
+    await openRoute(slug, heading);
+    assert.equal(await page.getByText("Route unavailable").count(), 0,
+      `${slug || "/"} must not show the route-unavailable state`);
+    assert.equal(await page.getByText("Something went wrong").count(), 0,
+      `${slug || "/"} must not show the app error boundary`);
+  }
+
   assert.deepEqual(pageErrors, [], `Browser errors: ${pageErrors.join(" | ")}`);
   assert.deepEqual(externalRequests, [], `Unexpected external requests: ${externalRequests.join(", ")}`);
   console.log(`UI preview E2E passed: ${routes.length} routes; local interactions and disabled-write checks passed.`);
+  console.log(`All-route UI smoke passed: ${appRoutes.length} navigation and detail routes resolved without route or app error states.`);
   console.log(`Route render latency (ms): ${renderTimes.map(([slug, ms]) => `${slug}=${ms}`).join(", ")}`);
   console.log("External requests: 0; browser errors: 0.");
 } finally {

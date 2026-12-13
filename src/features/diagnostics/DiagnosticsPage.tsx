@@ -140,12 +140,12 @@ export default function DiagnosticsPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-5 lg:p-8">
-      <header className="space-y-3">
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 lg:p-6">
+      <header className="space-y-2">
         <Badge variant="outline" className="w-fit">Local health</Badge>
-        <div className="space-y-2">
-          <h1 className="text-3xl font-semibold tracking-tight">Diagnostics</h1>
-          <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+        <div className="space-y-1.5">
+          <h1 className="text-2xl font-semibold tracking-tight">Diagnostics</h1>
+          <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
             Check local database health and copy a report containing only app and database health fields.
           </p>
         </div>
@@ -154,13 +154,13 @@ export default function DiagnosticsPage() {
       {loading ? (
         <p role="status" className="text-sm text-muted-foreground">Loading local diagnostics…</p>
       ) : error && !report ? (
-        <section className="rounded-xl border border-destructive/40 bg-destructive/5 p-5" aria-labelledby="diagnostics-error-heading">
+        <section className="rounded-xl border border-destructive/40 bg-destructive/5 p-4" aria-labelledby="diagnostics-error-heading">
           <h2 id="diagnostics-error-heading" className="font-semibold">Diagnostics unavailable</h2>
           <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>
           <Button className="mt-4" variant="outline" onClick={() => void loadReport()}>Retry diagnostics</Button>
         </section>
       ) : report ? (
-        <section className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6" aria-labelledby="database-health-heading">
+        <section className="rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="database-health-heading">
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="database-health-heading" className="text-lg font-semibold">Database health</h2>
             <Badge variant={report.database.status === "available" ? "secondary" : "destructive"}>
@@ -203,7 +203,7 @@ export default function DiagnosticsPage() {
         </section>
       ) : null}
 
-      <section className="rounded-xl border border-border bg-muted/30 p-5" aria-labelledby="report-content-heading">
+      <section className="rounded-xl border border-border bg-muted/30 p-4" aria-labelledby="report-content-heading">
         <h2 id="report-content-heading" className="font-medium">Included fields</h2>
         <p className="mt-2 text-sm text-muted-foreground">
           App version, operating system, architecture and database health only. The report omits local paths, workspace content, credentials, tokens and raw error details.

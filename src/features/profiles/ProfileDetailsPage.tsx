@@ -146,7 +146,7 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
 
   if (loading && !profile) {
     return (
-      <section className="mx-auto w-full max-w-5xl space-y-4 p-5 lg:p-8" aria-busy="true">
+      <section className="mx-auto w-full max-w-7xl space-y-4 p-4 lg:p-6" aria-busy="true">
         <p className="text-sm text-muted-foreground">Loading profile details…</p>
       </section>
     );
@@ -154,11 +154,11 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
 
   if (!profile) {
     return (
-      <section className="mx-auto w-full max-w-5xl space-y-4 p-5 lg:p-8">
+      <section className="mx-auto w-full max-w-7xl space-y-4 p-4 lg:p-6">
         <a className="text-sm text-primary underline-offset-4 hover:underline" href={routeHref("/profiles")}>
           Back to accounts
         </a>
-        <h1 className="text-3xl font-semibold tracking-tight">Profile details</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Profile details</h1>
         <p role="alert" className="text-sm text-destructive">
           {loadError ?? "Profile details are unavailable."}
         </p>
@@ -172,14 +172,14 @@ export default function ProfileDetailsPage({ profileId }: { profileId: string })
   const readOnly = profile.status === "archived";
 
   return (
-    <main className="mx-auto w-full max-w-5xl space-y-6 p-5 lg:p-8">
+    <main className="mx-auto w-full max-w-7xl space-y-4 p-4 lg:p-6">
       <a className="text-sm text-primary underline-offset-4 hover:underline" href={routeHref("/profiles")}>
         Back to accounts
       </a>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-3xl font-semibold tracking-tight">{profile.name}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">{profile.name}</h1>
             <Badge variant={readOnly ? "secondary" : "outline"}>
               {readOnly ? "Archived" : "Active"}
             </Badge>

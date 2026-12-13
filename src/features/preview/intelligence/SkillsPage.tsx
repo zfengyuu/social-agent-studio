@@ -68,12 +68,12 @@ export default function SkillsPreviewPage() {
         <StatusTile icon={<Code2 />} label="Tool execution" value="Not enabled" />
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(19rem,0.72fr)]">
-        <section className="rounded-2xl border bg-card p-4 sm:p-5" aria-label="Skills examples">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(19rem,0.72fr)]">
+        <section className="rounded-xl border bg-card p-4" aria-label="Skills examples">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <SectionTitle title="Example guidance" description="Fixtures illustrate the library layout; none are installed or executable." trailing={<Badge variant="outline">Examples only</Badge>} />
           </div>
-          <div className="mt-5 flex flex-col gap-3 sm:flex-row">
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
             <label className="relative block flex-1">
               <Search aria-hidden="true" className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <input type="search" aria-label="Search example skills" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search example skills…" className="h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50" />
@@ -89,7 +89,7 @@ export default function SkillsPreviewPage() {
               </select>
             </label>
           </div>
-          <div className="mt-4 space-y-3">
+          <div className="mt-3 space-y-2">
             {visibleSkills.length ? visibleSkills.map((skill) => (
               <button key={skill.id} type="button" aria-pressed={selectedId === skill.id} onClick={() => setSelectedId(skill.id)} className={`w-full rounded-xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selectedId === skill.id ? "border-primary/50 bg-primary/5" : "hover:bg-muted/20"}`}>
                 <span className="flex items-start gap-3">
@@ -111,7 +111,7 @@ export default function SkillsPreviewPage() {
           </div>
         </section>
 
-        <aside className="rounded-2xl border bg-card p-5 sm:p-6" aria-label="Selected skill preview">
+        <aside className="rounded-xl border bg-card p-4 sm:p-5" aria-label="Selected skill preview">
           {selectedSkill ? (
             <>
               <div className="flex items-start justify-between gap-3">
@@ -121,13 +121,13 @@ export default function SkillsPreviewPage() {
               <p className="mt-5 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">{selectedSkill.category}</p>
               <h2 className="mt-1 text-xl font-semibold">{selectedSkill.name}</h2>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">{selectedSkill.summary}</p>
-              <div className="mt-5 rounded-xl border bg-muted/20 p-4">
+              <div className="mt-4 rounded-xl border bg-muted/20 p-3">
                 <h3 className="text-sm font-semibold">Guidance preview</h3>
                 <ul className="mt-3 space-y-2.5 text-sm text-muted-foreground">
                   {selectedSkill.guidance.map((item) => <li key={item} className="flex items-start gap-2"><Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />{item}</li>)}
                 </ul>
               </div>
-              <div className="mt-5 space-y-3 rounded-xl border p-4">
+              <div className="mt-4 space-y-3 rounded-xl border p-3">
                 <p className="flex items-center gap-2 text-sm font-medium"><LockKeyhole aria-hidden="true" className="size-4 text-muted-foreground" />Permissions</p>
                 <p className="text-xs leading-5 text-muted-foreground">This example declares no tools and grants no account, browser, or network access. Permission review is not connected.</p>
               </div>
@@ -137,7 +137,7 @@ export default function SkillsPreviewPage() {
               </div>
             </>
           ) : (
-            <div className="flex min-h-72 flex-col items-center justify-center text-center"><BookOpenText className="size-6 text-muted-foreground" /><h2 className="mt-3 font-semibold">Select an example</h2><p className="mt-1 text-sm text-muted-foreground">The example detail will appear here.</p></div>
+            <div className="flex min-h-56 flex-col items-center justify-center text-center"><BookOpenText className="size-6 text-muted-foreground" /><h2 className="mt-3 font-semibold">Select an example</h2><p className="mt-1 text-sm text-muted-foreground">The example detail will appear here.</p></div>
           )}
         </aside>
       </div>

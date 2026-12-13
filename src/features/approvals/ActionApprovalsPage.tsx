@@ -292,10 +292,14 @@ export default function ActionApprovalsPage() {
     }
   }
 
-  if (loading) return <p className="text-sm text-muted-foreground">Loading action approvals…</p>;
+  if (loading) return (
+    <main className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6" aria-busy="true">
+      <p role="status" className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">Loading action approvals…</p>
+    </main>
+  );
 
   return (
-    <main className="space-y-6">
+    <main className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:gap-5 lg:p-6">
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight">Action approvals</h1>
         <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
@@ -303,7 +307,7 @@ export default function ActionApprovalsPage() {
         </p>
       </header>
 
-      <Alert>
+      <Alert className="rounded-xl text-sm">
         Approving a request never executes an action. No social write or browser action is available on this page.
       </Alert>
 
@@ -318,9 +322,9 @@ export default function ActionApprovalsPage() {
       {actionError ? <p role="alert" className="text-sm text-destructive">{actionError}</p> : null}
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
 
-      <section aria-labelledby="new-approval-heading" className="space-y-4 rounded-xl border border-border bg-card p-4">
+      <section aria-labelledby="new-approval-heading" className="space-y-3 rounded-xl border border-border bg-card p-4">
         <div className="space-y-1">
-          <h2 id="new-approval-heading" className="text-lg font-semibold">Request an approval</h2>
+          <h2 id="new-approval-heading" className="text-base font-semibold">Request an approval</h2>
           <p className="text-sm text-muted-foreground">
             Only an active profile's verified account and confirmed identity-target link can be selected.
           </p>

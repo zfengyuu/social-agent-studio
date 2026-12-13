@@ -200,11 +200,11 @@ export default function IntegrationsPage() {
     : usage;
 
   return (
-    <section className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-5 lg:p-8">
-      <header className="space-y-2">
-        <Badge variant="outline" className="w-fit">AI provider</Badge>
-        <h1 className="text-3xl font-semibold tracking-tight">Integrations</h1>
-        <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+    <section className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 lg:p-6">
+      <header className="space-y-1.5">
+        <Badge variant="outline" className="w-fit text-[11px] uppercase tracking-[0.12em]">AI provider</Badge>
+        <h1 className="text-2xl font-semibold tracking-tight">Integrations</h1>
+        <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
           Configure one local model provider. The API key stays in macOS Keychain and is used only by Rust when you test or run an approved AI task.
         </p>
       </header>
@@ -217,7 +217,7 @@ export default function IntegrationsPage() {
         <Alert><AlertTitle>No workspace selected</AlertTitle><AlertDescription>Select a workspace before configuring an AI provider.</AlertDescription></Alert>
       ) : (
         <>
-          <section aria-labelledby="provider-config-heading" className="space-y-4 rounded-xl border border-border bg-card p-5">
+          <section aria-labelledby="provider-config-heading" className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
             <div className="space-y-1">
               <h2 id="provider-config-heading" className="text-lg font-semibold">Provider and model</h2>
               <p className="text-sm text-muted-foreground">Provider: OpenAI. Choose one model for this workspace.</p>
@@ -241,7 +241,7 @@ export default function IntegrationsPage() {
             {configuration && <p className="text-sm text-muted-foreground">Saved as {configuration.displayName}. Connection: {statusLabels[connectionStatus]}.</p>}
           </section>
 
-          <section aria-labelledby="provider-credentials-heading" className="space-y-3 rounded-xl border border-border bg-card p-5">
+          <section aria-labelledby="provider-credentials-heading" className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
             <div className="space-y-1">
               <h2 id="provider-credentials-heading" className="text-lg font-semibold">OpenAI API key</h2>
               <p className="text-sm text-muted-foreground">Key status: {keyState === "saved" ? "Saved in macOS Keychain" : keyState === "missing" ? "Missing" : "Keychain unavailable"}</p>
@@ -249,7 +249,7 @@ export default function IntegrationsPage() {
             <SecretSettingsPanel workspaceId={workspaceId} onStatusChange={setKeyState} />
           </section>
 
-          <section aria-labelledby="connection-test-heading" className="space-y-4 rounded-xl border border-border bg-card p-5">
+          <section aria-labelledby="connection-test-heading" className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
             <div className="space-y-1">
               <h2 id="connection-test-heading" className="text-lg font-semibold">Connection test</h2>
               <p className="text-sm leading-6 text-muted-foreground">
@@ -265,7 +265,7 @@ export default function IntegrationsPage() {
             </div>}
           </section>
 
-          <section aria-labelledby="provider-usage-heading" className="space-y-3 rounded-xl border border-border bg-card p-5">
+          <section aria-labelledby="provider-usage-heading" className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
             <div>
               <h2 id="provider-usage-heading" className="text-lg font-semibold">Recent token usage</h2>
               <p className="text-sm text-muted-foreground">Only token counts, model IDs and request latency are retained; prompts and model responses are not.</p>

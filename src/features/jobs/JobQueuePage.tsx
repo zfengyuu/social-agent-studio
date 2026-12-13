@@ -290,17 +290,17 @@ export default function JobQueuePage() {
   }
 
   if (loading) {
-    return <section className="mx-auto w-full max-w-5xl p-5 lg:p-8" aria-live="polite">Loading job queue…</section>;
+    return <section className="mx-auto w-full max-w-7xl p-4 lg:p-6" aria-live="polite">Loading job queue…</section>;
   }
 
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-5 lg:p-8">
+    <section className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6">
       <header className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl font-semibold tracking-tight">Job queue</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Job queue</h1>
           <Badge variant="outline">Read only</Badge>
         </div>
-        <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
+        <p className="max-w-3xl text-sm leading-5 text-muted-foreground">
           Queue supported page reads for one profile. The browser must already be open in worker mode; this page never opens a browser.
         </p>
       </header>

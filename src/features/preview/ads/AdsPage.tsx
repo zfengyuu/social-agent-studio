@@ -97,13 +97,13 @@ export default function AdsPreviewPage() {
     : null;
 
   return (
-    <main className="mx-auto w-full max-w-[1500px] space-y-6 p-5 lg:p-8">
-      <header className="flex flex-col justify-between gap-5 border-b border-border pb-6 xl:flex-row xl:items-end">
-        <div className="space-y-3">
+    <main className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:p-6">
+      <header className="flex flex-col justify-between gap-4 border-b border-border pb-4 xl:flex-row xl:items-end">
+        <div className="space-y-1.5">
           <div>
-            <p className="mb-1 text-sm font-medium text-muted-foreground">Growth / Advertising</p>
-            <h1 className="text-3xl font-semibold tracking-tight">Ads studio</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+            <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">Growth / Advertising</p>
+            <h1 className="mt-1.5 text-2xl font-semibold tracking-tight">Ads studio</h1>
+            <p className="mt-1.5 max-w-2xl text-sm leading-5 text-muted-foreground">
               Shape a campaign and review the creative layout. Changes stay in this screen and are not saved or sent to an ad platform.
             </p>
           </div>
@@ -125,8 +125,8 @@ export default function AdsPreviewPage() {
         detail="Campaign values stay in this screen session. Account connection, draft persistence, reporting, and activation are not available."
       />
 
-      <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-labelledby="ads-reporting-heading">
-        <div className="flex flex-col justify-between gap-4 border-b border-border p-5 sm:flex-row sm:items-start sm:p-6">
+      <section className="overflow-hidden rounded-xl border border-border bg-card" aria-labelledby="ads-reporting-heading">
+        <div className="flex flex-col justify-between gap-4 border-b border-border p-4 sm:flex-row sm:items-start sm:p-5">
           <div className="flex items-start gap-3">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
               <BarChart3 className="size-4" aria-hidden="true" />
@@ -146,7 +146,7 @@ export default function AdsPreviewPage() {
           </Button>
         </div>
         <div className="grid divide-y divide-border lg:grid-cols-[0.8fr_1.2fr] lg:divide-x lg:divide-y-0">
-          <section className="p-5 sm:p-6" aria-labelledby="reporting-state-heading">
+          <section className="p-4 sm:p-5" aria-labelledby="reporting-state-heading">
             <div className="flex items-center gap-2">
               <BarChart3 className="size-4 text-muted-foreground" aria-hidden="true" />
               <h3 id="reporting-state-heading" className="text-sm font-semibold">Reporting</h3>
@@ -160,7 +160,7 @@ export default function AdsPreviewPage() {
             </div>
           </section>
 
-          <section className="p-5 sm:p-6" aria-labelledby="paused-resources-heading">
+          <section className="p-4 sm:p-5" aria-labelledby="paused-resources-heading">
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div className="flex items-center gap-2">
                 <Layers3 className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -188,16 +188,16 @@ export default function AdsPreviewPage() {
         </div>
       </section>
 
-      <section className="grid gap-6 2xl:grid-cols-[minmax(0,1.1fr)_minmax(390px,0.9fr)]">
-        <div className="space-y-5">
-          <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6" aria-labelledby="campaign-setup-heading">
+      <section className="grid gap-4 2xl:grid-cols-[minmax(0,1.1fr)_minmax(390px,0.9fr)]">
+        <div className="space-y-4">
+          <section className="rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="campaign-setup-heading">
             <SectionHeading
               number="01"
               icon={Megaphone}
               title="Campaign setup"
               description="Set the planning context. Account and campaign data are not connected."
             />
-            <div className="mt-6 grid gap-5 sm:grid-cols-2">
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
                 <FieldLabel htmlFor="campaign-name">Campaign name</FieldLabel>
                 <Input
@@ -235,14 +235,14 @@ export default function AdsPreviewPage() {
             </div>
           </section>
 
-          <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6" aria-labelledby="audience-budget-heading">
+          <section className="rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="audience-budget-heading">
             <SectionHeading
               number="02"
               icon={CircleDollarSign}
               title="Audience & budget"
               description="Draft the intended audience and spend boundaries for review."
             />
-            <div className="mt-6 grid gap-5 sm:grid-cols-2">
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
                 <FieldLabel htmlFor="campaign-audience">Audience</FieldLabel>
                 <Input
@@ -295,14 +295,14 @@ export default function AdsPreviewPage() {
             </div>
           </section>
 
-          <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6" aria-labelledby="creative-heading">
+          <section className="rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="creative-heading">
             <SectionHeading
               number="03"
               icon={ImagePlus}
               title="Creative"
               description="Enter copy and a destination to see how a single-image ad could be arranged."
             />
-            <div className="mt-6 space-y-5">
+            <div className="mt-4 space-y-4">
               <div className="space-y-2">
                 <FieldLabel htmlFor="primary-text">Primary text</FieldLabel>
                 <textarea
@@ -314,7 +314,7 @@ export default function AdsPreviewPage() {
                 />
                 <p className="text-right text-xs text-muted-foreground">{primaryText.length} characters · local only</p>
               </div>
-              <div className="grid gap-5 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <FieldLabel htmlFor="creative-headline">Headline</FieldLabel>
                   <Input id="creative-headline" placeholder="A short, clear headline" value={headline} onChange={(event) => setHeadline(event.target.value)} />
@@ -340,9 +340,9 @@ export default function AdsPreviewPage() {
           </section>
         </div>
 
-        <aside className="space-y-5 2xl:sticky 2xl:top-6 2xl:self-start" aria-label="Campaign review">
-          <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-labelledby="preview-heading">
-            <div className="flex items-start justify-between gap-4 border-b border-border p-5">
+        <aside className="space-y-4 2xl:sticky 2xl:top-4 2xl:self-start" aria-label="Campaign review">
+          <section className="overflow-hidden rounded-xl border border-border bg-card" aria-labelledby="preview-heading">
+            <div className="flex items-start justify-between gap-4 border-b border-border p-4">
               <div>
                 <div className="flex items-center gap-2">
                   <Eye className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -352,7 +352,7 @@ export default function AdsPreviewPage() {
               </div>
               <Badge variant="outline" className="shrink-0">Local preview</Badge>
             </div>
-            <div className="bg-muted/35 p-4 sm:p-6">
+            <div className="bg-muted/35 p-3 sm:p-4">
               <div className="mx-auto max-w-[440px] overflow-hidden rounded-xl border border-border bg-background shadow-sm">
                 <div className="flex items-center gap-3 p-4">
                   <div className="flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -393,7 +393,7 @@ export default function AdsPreviewPage() {
             </div>
           </section>
 
-          <section className="rounded-2xl border border-border bg-card p-5 shadow-sm" aria-labelledby="review-heading">
+          <section className="rounded-xl border border-border bg-card p-4" aria-labelledby="review-heading">
             <div className="flex items-center gap-2">
               <ShieldCheck className="size-4 text-muted-foreground" aria-hidden="true" />
               <h2 id="review-heading" className="font-semibold tracking-tight">Review before launch</h2>

@@ -256,10 +256,10 @@ export default function TargetsPage() {
   }
 
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-5 lg:p-8">
+    <section className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 lg:gap-5 lg:p-6">
       <header className="space-y-2">
         <Badge variant="outline" className="w-fit">F04-01 · local registry</Badge>
-        <h1 className="text-3xl font-semibold tracking-tight">Facebook targets</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Facebook targets</h1>
         <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
           Keep authorized Pages and groups in this workspace. Access, posting permission, and membership are manual records; none are verified by Meta. Saved URLs are never opened here.
         </p>
@@ -276,9 +276,9 @@ export default function TargetsPage() {
         </p>
       ) : (
         <>
-          <form onSubmit={saveTarget} className="space-y-4 rounded-xl border border-border bg-card p-5">
+          <form onSubmit={saveTarget} className="space-y-4 rounded-xl border border-border bg-card p-4">
             <div>
-              <h2 className="font-medium">Add a Page or group</h2>
+              <h2 className="text-sm font-semibold">Add a Page or group</h2>
               <p className="mt-1 text-sm text-muted-foreground">The URL is stored locally. This form does not contact Facebook.</p>
             </div>
             <div className="grid gap-4 md:grid-cols-2">
@@ -353,7 +353,7 @@ export default function TargetsPage() {
 
           <section aria-labelledby="target-list-heading" className="space-y-4">
             <div className="flex items-center justify-between gap-3">
-              <h2 id="target-list-heading" className="text-xl font-semibold">Workspace allowlist</h2>
+              <h2 id="target-list-heading" className="text-base font-semibold">Workspace allowlist</h2>
               <Badge variant="secondary">{targets.length} {targets.length === 1 ? "target" : "targets"}</Badge>
             </div>
             {targets.length === 0 ? (
@@ -413,7 +413,7 @@ function TargetCard({
   const targetLabel = `${target.identityName} at ${target.canonicalUrl}`;
 
   return (
-    <article className="space-y-4 rounded-xl border border-border bg-card p-5" aria-labelledby={`target-title-${target.mappingId}`}>
+    <article className="space-y-4 rounded-xl border border-border bg-card p-4" aria-labelledby={`target-title-${target.mappingId}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <h3 id={`target-title-${target.mappingId}`} className="font-semibold">

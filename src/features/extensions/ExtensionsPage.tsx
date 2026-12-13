@@ -274,12 +274,12 @@ export default function ExtensionsPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-5 lg:p-8">
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 lg:p-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-2">
           <Badge variant="outline" className="w-fit">F01-09 · Profiles</Badge>
-          <h1 className="text-3xl font-semibold tracking-tight">Extension library</h1>
-          <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight">Extension library</h1>
+          <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
             Import a local unpacked Manifest V3 extension, review its declared access,
             and approve it before assigning it to a profile.
           </p>

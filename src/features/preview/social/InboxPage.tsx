@@ -25,15 +25,15 @@ export default function InboxPreviewPage() {
           ["Needs a person", "Not connected"],
           ["Waiting on a reply", "Not connected"],
         ].map(([label, value]) => (
-          <PreviewPanel key={label} className="p-4">
+          <PreviewPanel key={label} className="p-3.5">
             <SectionLabel>{label}</SectionLabel>
-            <p className="mt-3 text-xl font-semibold tracking-tight">{value}</p>
+            <p className="mt-2.5 text-lg font-semibold tracking-tight">{value}</p>
           </PreviewPanel>
         ))}
       </div>
 
       <PreviewPanel className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b p-4 lg:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
           <div>
             <h2 className="font-semibold">Conversations</h2>
             <p className="mt-1 text-sm text-muted-foreground">Only connected, authorized messages will appear here.</p>
@@ -63,7 +63,7 @@ export default function InboxPreviewPage() {
             <Input className="pl-8" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search conversations" aria-label="Search conversations" />
           </label>
         </div>
-        <div className="grid min-h-[430px] lg:grid-cols-[minmax(17rem,0.8fr)_minmax(0,1.6fr)]">
+        <div className="grid min-h-[360px] lg:grid-cols-[minmax(16rem,0.8fr)_minmax(0,1.6fr)]">
           <div className="border-b lg:border-b-0 lg:border-r">
             <UnavailableMessage
               title={query ? "No matching conversations" : "No conversations loaded"}
@@ -71,7 +71,7 @@ export default function InboxPreviewPage() {
             />
           </div>
           <div className="flex flex-col">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4 lg:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
               <div className="flex items-center gap-3">
                 <div className="flex size-9 items-center justify-center rounded-full bg-muted text-muted-foreground"><Inbox size={17} aria-hidden="true" /></div>
                 <div>

@@ -21,16 +21,16 @@ export default function ContentPreviewPage() {
       description="Shape a draft, check its platform presentation, and keep media organized before review."
       featureIds={["F04-04", "F05-01"]}
     >
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(19rem,0.8fr)]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(19rem,0.78fr)]">
         <PreviewPanel className="overflow-hidden">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b p-4">
             <div>
               <SectionLabel>New content</SectionLabel>
               <h2 className="mt-2 text-lg font-semibold">Untitled draft</h2>
             </div>
             <Badge variant="outline">Unsaved local preview</Badge>
           </div>
-          <div className="space-y-5 p-5">
+          <div className="space-y-4 p-4">
             <div className="space-y-2">
               <label className="text-sm font-medium" htmlFor="content-title">Draft title</label>
               <Input id="content-title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} placeholder="Give this draft a clear name" />
@@ -48,7 +48,7 @@ export default function ContentPreviewPage() {
             </fieldset>
             <div className="space-y-2">
               <label className="text-sm font-medium" htmlFor="content-caption">Caption</label>
-              <textarea id="content-caption" value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={2_200} rows={9} placeholder="Write a caption for your team to review…" className="w-full resize-y rounded-lg border border-input bg-transparent px-3 py-2 text-sm leading-6 outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50" />
+              <textarea id="content-caption" value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={2_200} rows={7} placeholder="Write a caption for your team to review…" className="w-full resize-y rounded-lg border border-input bg-transparent px-3 py-2 text-sm leading-6 outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50" />
               <div className="flex justify-between text-xs text-muted-foreground"><span>Draft text is held only in this page.</span><span>{remaining} characters left</span></div>
             </div>
             <div className="rounded-xl border border-dashed bg-muted/20 p-4">
@@ -69,12 +69,12 @@ export default function ContentPreviewPage() {
         </PreviewPanel>
 
         <PreviewPanel className="overflow-hidden">
-          <div className="border-b p-5">
+          <div className="border-b p-4">
             <SectionLabel>Live layout preview</SectionLabel>
             <h2 className="mt-2 font-semibold">{channel} post</h2>
             <p className="mt-1 text-sm text-muted-foreground">Layout only · not a platform preview</p>
           </div>
-          <div className="p-5">
+          <div className="p-4">
             <div className="overflow-hidden rounded-2xl border bg-background shadow-sm">
               <div className="flex items-center gap-3 border-b p-4">
                 <div className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-primary"><Sparkles size={16} aria-hidden="true" /></div>
@@ -90,7 +90,7 @@ export default function ContentPreviewPage() {
               </div>
             </div>
           </div>
-          <div className="border-t px-5 py-4 text-xs leading-5 text-muted-foreground">This is a generic layout preview. Platform-specific rendering, version history, and persistence are not available yet.</div>
+          <div className="border-t px-4 py-3 text-xs leading-5 text-muted-foreground">This is a generic layout preview. Platform-specific rendering, version history, and persistence are not available yet.</div>
         </PreviewPanel>
       </div>
     </PreviewPage>

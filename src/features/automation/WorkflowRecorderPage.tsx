@@ -213,17 +213,17 @@ export default function WorkflowRecorderPage({ recordingId }: { recordingId: str
   const canReplay = Boolean(savedRecording?.steps.length && isSafeWorkflowRecording(savedRecording));
 
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-5 p-5 lg:p-8">
+    <section className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 lg:p-6">
       <a className="w-fit text-sm text-primary underline-offset-4 hover:underline" href="#/automation">
         ← Automation
       </a>
       <header className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-3xl font-semibold tracking-tight">Local workflow recorder</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Local workflow recorder</h1>
           <Badge variant="outline">F02-08</Badge>
           {savedRecording ? <Badge variant="secondary">Version {savedRecording.version}</Badge> : null}
         </div>
-        <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
+        <p className="max-w-3xl text-sm leading-5 text-muted-foreground">
           Record and replay the local fixture only. This screen does not open a profile, website, browser worker, queue or social action.
         </p>
       </header>

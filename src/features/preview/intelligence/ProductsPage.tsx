@@ -43,8 +43,8 @@ export default function ProductsPreviewPage() {
         <SummaryTile icon={<FileQuestion />} label="Open questions" value="Unavailable" tone="text-amber-700 bg-amber-500/10" />
       </div>
 
-      <section className="overflow-hidden rounded-2xl border bg-card" aria-label="Product knowledge browser">
-        <div className="flex flex-col gap-4 border-b p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+      <section className="overflow-hidden rounded-xl border bg-card" aria-label="Product knowledge browser">
+        <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Product knowledge sections">
             {(["Products", "FAQs", "Questions"] as const).map((nextTab) => (
               <button key={nextTab} type="button" role="tab" aria-selected={tab === nextTab} onClick={() => setTab(nextTab)} className={`h-8 rounded-lg px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${tab === nextTab ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
@@ -59,8 +59,8 @@ export default function ProductsPreviewPage() {
         </div>
 
         {tab === "Products" ? (
-          <div className="grid min-h-[27rem] lg:grid-cols-[minmax(15rem,0.72fr)_minmax(0,1.28fr)]">
-            <div className="border-b p-4 lg:border-b-0 lg:border-r sm:p-5">
+          <div className="grid min-h-[24rem] lg:grid-cols-[minmax(15rem,0.72fr)_minmax(0,1.28fr)]">
+            <div className="border-b p-4 lg:border-b-0 lg:border-r">
               <SectionTitle title="Products" description="Local preview filter" trailing={<Badge variant="outline">Example fixture</Badge>} />
               <div className="mt-4 space-y-2">
                 {showDemoProduct ? (
@@ -75,7 +75,7 @@ export default function ProductsPreviewPage() {
               <div className="mt-4 rounded-xl bg-muted/30 p-3 text-xs leading-5 text-muted-foreground">Example fixture content is not stored and will never be used to answer a customer.</div>
             </div>
 
-            <div className="p-4 sm:p-6">
+            <div className="p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div><p className="text-xs font-medium uppercase tracking-[0.15em] text-muted-foreground">Product record</p><h2 className="mt-1 text-xl font-semibold">{selectedProductId ? demoProduct.name : "Select a product"}</h2></div>
                 <Badge variant="outline">Not approved</Badge>
@@ -119,5 +119,5 @@ function FactTile({ index, text }: { index: number; text: string }) {
 }
 
 function EmptyCatalog({ icon, title, detail }: { icon: ReactNode; title: string; detail: string }) {
-  return <div className="flex min-h-[24rem] flex-col items-center justify-center px-6 py-12 text-center"><span className="grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground">{icon}</span><h2 className="mt-4 text-base font-semibold">{title}</h2><p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">{detail}</p></div>;
+  return <div className="flex min-h-48 flex-col items-center justify-center px-6 py-8 text-center"><span className="grid size-10 place-items-center rounded-xl bg-muted text-muted-foreground">{icon}</span><h2 className="mt-3 text-base font-semibold">{title}</h2><p className="mt-1 max-w-md text-sm leading-5 text-muted-foreground">{detail}</p></div>;
 }
